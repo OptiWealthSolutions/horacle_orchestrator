@@ -111,7 +111,8 @@ uv run ruff check .
 - **Branches** : une branche par famille de changements (`feature/<axe>-…`, `fix/…`, `docs/…`), dans un worktree,
   fusionnée dans `main` une fois tests et lint verts.
 - Lire `docs/PLAN.md` (feuille de route, décisions) avant une évolution.
-- Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`.
+- Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`,
+  rangée dans une section de `SECTIONS` (pas de nouvel onglet : la barre garde ses huit sections).
 - Toute chaîne venue d'un autre projet passe par `esc()` côté UI ; toute URL par `safeUrl()`.
 - Tester une action start/stop sur un service **arrêté au départ** et le remettre dans son état initial.
 - Dire ce qui n'est pas vérifié. Ne pas présenter un service comme « en ligne » sans la sonde.
