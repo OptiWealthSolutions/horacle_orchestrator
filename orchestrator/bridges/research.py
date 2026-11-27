@@ -13,7 +13,7 @@ TIMEOUT = 8.0
 
 
 # Fenêtres de lecture, communes à la vue Recherche et au digest (l'UI affiche ces valeurs, pas des libellés figés)
-WINDOWS = {"top_hours": 24, "institutional_days": 3, "board_days": 7}
+WINDOWS = {"top_hours": 24, "institutional_days": 3, "board_days": 7, "latest_days": 2, "latest_n": 10}
 
 
 def _get(path: str, **params) -> dict:
@@ -73,6 +73,14 @@ def overview() -> dict:
 def top_papers(hours: int = 24, limit: int = 12) -> dict:
     days = max(1, round(hours / 24))
     d = _get("/mcp/papers_search", horizon_days=days, sort="impact", limit=limit)
+    return {"ok": True, "total": d.get("total"), "papers": [_paper(p) for p in d.get("papers", [])]}
+
+
+@safe
+@cached(120)
+def latest(limit: int = 10, days: int = 2) -> dict:
+    """Dernières publications ingérées, toutes catégories, par date."""
+    d = _get("/mcp/papers_search", horizon_days=days, sort="date", limit=limit)
     return {"ok": True, "total": d.get("total"), "papers": [_paper(p) for p in d.get("papers", [])]}
 
 

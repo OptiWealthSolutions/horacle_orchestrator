@@ -79,8 +79,9 @@ def research_ingest() -> dict:
 
 @mcp.tool()
 def daily_digest(day: str | None = None, refresh: bool = False) -> dict:
-    """Digest quotidien de l'écosystème : daily macro du Hub, papiers à fort impact, PDF arXiv, activité Thanos
-    et PropFirm Lab, journée Horacle OS. day = AAAA-MM-JJ (défaut : aujourd'hui) ; refresh = reconstruire."""
+    """Digest quotidien de l'écosystème : 3 zones et 3 paires au plus fort biais (Hub), 10 dernières news Research
+    Platform, derniers backtests Thanos, paniers et stratégies du PropFirm Lab. day = AAAA-MM-JJ (défaut : aujourd'hui) ;
+    refresh = reconstruire."""
     params = {"refresh": "1"} if refresh else {}
     if day:
         params["day"] = day

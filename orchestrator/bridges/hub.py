@@ -140,6 +140,22 @@ def _elsm(d: dict | None) -> dict | None:
             "pairs": [{k: p.get(k) for k in ELSM_PAIR_KEEP} for p in pairs[:12]]}
 
 
+@safe
+@cached(60)
+def bias_top(n: int = 3) -> dict:
+    """Zones et paires au biais le plus fort (modèle monetary_zones), valeurs du Hub telles quelles."""
+    d, meta = _data("monetary_zones")
+    if not d:
+        return {"ok": False, "error": f"zones monétaires : {meta.get('status') or meta.get('error')}"}
+    zkeep = ("zone", "name", "rang", "bias", "expected_return_21j", "expected_return_5j", "inflation_pct", "growth_pct",
+             "employment_pct", "health_status")
+    pkeep = ("pair", "base", "quote", "spread_21j_pb", "strategic_pb", "tactical_pb", "vol_21j", "conviction", "score_10", "accord")
+    zones = sorted(d.get("zones") or [], key=lambda z: -abs(z.get("expected_return_21j") or 0))[:n]
+    pairs = sorted(d.get("pairs") or [], key=lambda x: -abs(x.get("spread_21j_pb") or 0))[:n]
+    return {"ok": True, "as_of": d.get("as_of"), "zones": [{k: z.get(k) for k in zkeep} for z in zones],
+            "pairs": [{k: x.get(k) for k in pkeep} for x in pairs]}
+
+
 # Séries macro par zone (`macro_data` du modèle monetary_zones) : (clé, libellé, facteur vers %)
 SERIES = (("CPI_YOY", "Inflation a/a", 100.0), ("RATE", "Taux directeur", 1.0), ("REAL_RATE", "Taux réel", 100.0))
 SERIES_WEEKS = 156  # trois ans, un point par semaine (une séance sur cinq)
@@ -188,8 +204,33 @@ def digest(date: str | None = None) -> dict:
     return {"ok": True, "date": rep.get("date"), "available_dates": rep.get("available_dates") or [],
             "generated_utc": d.get("generated_utc"), "title": parsed.get("title"), "subtitle": parsed.get("subtitle"),
             "sections": parsed.get("sections") or [], "theses": (rep.get("theses") or {}).get("theses") or [],
-            "theses_levels": an.get("theses") or {}, "refs": refs, "movers": movers[:16], "window": an.get("window"),
-            "ust_curve": an.get("ust_curve"), "errors": rep.get("errors") or [], "warnings": rep.get("warnings") or []}
+            "theses_levels": an.get("theses") or {}, "refs": refs, "movers": movers, "window": an.get("window"),
+            "ust_curve": an.get("ust_curve"), "analytics": _analytics(an),
+            "errors": rep.get("errors") or [], "warnings": rep.get("warnings") or []}
+
+
+# Analyses du daily macro reprises pour les graphiques (chaque bloc est facultatif : l'UI ne montre que ce qui existe)
+ANALYTICS_KEEP = ("fx_vs_usd_pct", "decomposition_bp", "global_10y_last", "cpi_last", "stock_bond_corr_63d", "net_liquidity_tn",
+                  "rates_context", "cross_correlations", "oil_physical_premium")
+
+
+def _analytics(an: dict) -> dict:
+    out = {k: an[k] for k in ANALYTICS_KEEP if an.get(k)}
+    se = an.get("seasonality") or {}
+    if se.get("assets"):
+        out["seasonality"] = {"window_2w": se.get("window_2w"), "assets": {
+            a: {h: {k: v.get(k) for k in ("n", "mean", "median", "hit_rate_pct", "t_stat", "first_year", "last_year")}
+                for h, v in hs.items() if isinstance(v, dict)} for a, hs in se["assets"].items() if isinstance(hs, dict)}}
+    ex = an.get("extreme_move_study") or {}
+    if ex:
+        out["extreme_move_study"] = {a: {k: ({kk: vv for kk, vv in v.items() if kk != "dates"} if isinstance(v, dict) else v)
+                                         for k, v in st.items()} for a, st in ex.items() if isinstance(st, dict)}
+    if an.get("hub_m2"):
+        out["regimes"] = an["hub_m2"]
+    ens = an.get("hub_m2_ensemble") or {}
+    if ens:
+        out["posture"] = {k: ens.get(k) for k in ("posture", "risk_bias", "asof")}
+    return out
 
 
 THESIS_KEEP = ("id", "ticker", "title", "direction", "status", "horizon", "entry_price", "target_price", "target_price_2",
