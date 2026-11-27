@@ -90,26 +90,54 @@ def _data(model_id: str) -> tuple[dict | None, dict]:
     return (data if d.get("status") == "ready" else None), meta
 
 
+# Composantes du score Edge Finder : on garde les trois plus fortes (valeurs du Hub, telles quelles)
+DRIVER_SKIP = {"crowd_raw", "ef_v2", "ef_mom"}
+EF_KEEP = ("symbol", "kind", "asset_class", "bias", "score", "raw_score", "score_delta_1d", "score_delta_1w",
+           "score_impulse", "mom20", "vol_ann", "macro_score", "convergence", "conv_total", "hrp_weight_pct",
+           "validated")
+
+
+def _drivers(x: dict) -> list:
+    off = set(x.get("no_data") or []) | set(x.get("muted") or []) | DRIVER_SKIP
+    comps = [(k, v) for k, v in (x.get("components") or {}).items()
+             if k not in off and isinstance(v, (int, float)) and v]
+    return [[k, round(v, 2)] for k, v in sorted(comps, key=lambda kv: -abs(kv[1]))[:3]]
+
+
+def _edge_row(x: dict) -> dict:
+    ev, vs, ca = x.get("event_risk") or {}, x.get("vol_sizing") or {}, x.get("carry") or {}
+    return {**{k: x.get(k) for k in EF_KEEP}, "drivers": _drivers(x),
+            "carry": ca.get("value") if ca.get("available") else None,
+            "size": vs.get("leverage"), "vol_regime": vs.get("regime"),
+            "event": {k: ev.get(k) for k in ("level", "next_event", "next_hours", "next_zone", "next_impact")}}
+
+
 def _edge(d: dict | None) -> dict | None:
     if not d:
         return None
     board = sorted(d.get("scoreboard") or [], key=lambda x: -abs(x.get("score") or 0))
-    keep = ("symbol", "kind", "bias", "score", "convergence", "conv_total", "mom20", "macro_score")
     return {"kpis": d.get("kpis") or {}, "regime": (d.get("global_meta") or {}).get("regime"),
             "prob_crise": (d.get("global_meta") or {}).get("prob_crise"),
             "allocation": d.get("hrp_allocation") or [], "degraded": d.get("degraded"),
-            "board": [{k: x.get(k) for k in keep} for x in board[:14]], "n": len(board)}
+            "board": [_edge_row(x) for x in board[:16]], "n": len(board)}
+
+
+ELSM_PILLARS = ("Inflation", "Croissance", "Emploi", "Taux", "Confiance")
+ELSM_PAIR_KEEP = ("pair", "base", "quote", "score", *ELSM_PILLARS, "top_pillar", "q50", "ratio_q50",
+                  "pct_rank_252", "sig_now_q50", "d5", "d21", "acc_21j", "wf_top5")
 
 
 def _elsm(d: dict | None) -> dict | None:
+    """Classement des zones avec la valeur de chaque pilier ; paires validées sans Sharpe ni DSR."""
     if not d:
         return None
+    zones = {z.get("zone"): z for z in d.get("zones") or []}
+    ranks = [{**r, **{k: (zones.get(r.get("zone")) or {}).get(k) for k in (*ELSM_PILLARS, "d5", "data_date")}}
+             for r in d.get("rank_table") or []]
     pairs = [p for p in d.get("pairs") or [] if p.get("edge_validated")]
     pairs.sort(key=lambda p: -abs(p.get("score") or 0))
-    keep = ("pair", "score", "wf_top5", "top_pillar", "sh_oos", "dsr_6", "pct_rank_252", "sig_now_q50")
-    return {"asof": d.get("asof"), "kpis": d.get("kpis") or {}, "ranks": d.get("rank_table") or [],
-            "wf_top5": d.get("wf_top5") or [], "portfolio": (d.get("portfolios") or {}).get("wf5_q50"),
-            "pairs": [{k: p.get(k) for k in keep} for p in pairs[:10]]}
+    return {"asof": d.get("asof"), "ranks": ranks, "wf_top5": d.get("wf_top5") or [], "half_lives": d.get("half_lives") or {},
+            "pairs": [{k: p.get(k) for k in ELSM_PAIR_KEEP} for p in pairs[:12]]}
 
 
 # Séries macro par zone (`macro_data` du modèle monetary_zones) : (clé, libellé, facteur vers %)

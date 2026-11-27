@@ -6,6 +6,10 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **D0** — **Macro en trois sous-onglets** (`#macro/daily|theses|scoreboard`) : Daily macro condensé, cartes de thèses
+  agrandies, Scoreboard (zones, Edge Finder, ELSM). ELSM : valeur de chaque pilier par zone et par paire, sans Sharpe,
+  DSR ni IR. Edge Finder : Δ 1 j / 1 sem., trois moteurs du score, vol., carry, taille, HRP, prochain événement.
+  Police système Apple partout, chiffres compris (`--mono` = `--font`). *(Horacle Orchestrator · feature/macro-onglets · Claude Code)*
 - **D0 / G** — **Barre unique dans tout l'écosystème** (`horacle.js` 1.1) : la même barre sur l'orchestrateur, Thanos,
   PropFirm, Research Platform et Apply (fin des deux barres qui alternaient). Stratégies → Thanos, PropFirm → banc,
   Recherche → Research Platform directement ; Macro, Live, Digest, Perso, Système → vues de l'orchestrateur. Plus

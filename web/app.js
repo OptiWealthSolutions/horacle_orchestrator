@@ -8,7 +8,7 @@ const SECTIONS = [
   { id: "overview", label: "Dashboard" },
   { id: "digest", label: "Digest", parts: ["digest"], scene: "os", sub: "ce qui a bougé dans l'écosystème, jour par jour" },
   { id: "live", label: "Live", parts: ["track"], scene: "track", sub: "comptes MT5 du VPS, relevés par le Track Record" },
-  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "Edge Finder, ELSM, zones monétaires, daily macro" },
+  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
   { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
@@ -778,103 +778,151 @@ function macroStamp(d) {
     (d.models || []).map((m) => m.computed_at), ((d.theses || {}).theses || []).map((t) => `${t.id}:${t.status}`)]);
 }
 
+// Composantes du score Edge Finder (clés du Hub → libellés)
+const EF_DRIVER = { trend: "Tendance", seas: "Saisonnalité", cot: "COT", crowd: "Foule", gdp: "PIB", growth_surp: "Surprise croiss.",
+  cpi: "CPI", inf_surp: "Surprise infl.", jobs: "Emploi", m1_rev: "Révision M1", cb_signal: "Banque centrale", carry: "Carry",
+  yield_slope: "Pente des taux", fx_factor: "Facteur FX", ml_signal: "ML", fair_value: "Juste valeur", decote_21j: "Décote 21 j",
+  pos_cftc: "Position CFTC", mom: "Momentum", regime: "Régime", fincond: "Cond. financières", liquidite: "Liquidité",
+  croissance: "Croissance", inflation: "Inflation", emploi: "Emploi", ton_bc: "Ton BC", taux_reels: "Taux réels" };
+const EF_CLASS = { fx_major: "FX majeure", fx_cross: "FX croisée", index: "Indice", commodity: "Matière", crypto: "Crypto" };
+const EV_CLS = { SAFE: "", CAUTION: "warn", DANGER: "neg" };
+const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
+const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
+const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
+const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
+const MACRO_TABS = [["daily", "Daily macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
+
+function efTable(ef) {
+  const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
+  return table(head, ef.board.map((x) => {
+    const ev = x.event || {};
+    const drv = (x.drivers || []).map(([k, v]) => `<span class="drv"><i>${esc(EF_DRIVER[k] || k)}</i>${sgn(v)}</span>`).join("");
+    const evTxt = ev.next_event ? `<span class="${EV_CLS[ev.level] || ""}">${esc(ev.next_event)}</span> <span class="muted">${esc(ev.next_zone || "")} · ${num(ev.next_hours, 0)} h</span>` : `<span class="faint">—</span>`;
+    return `<tr>
+      <td class="nowrap"><b>${esc(x.symbol)}</b>${x.validated ? ` <span class="badge ink" title="setup validé par le Hub">validé</span>` : ""}<div class="meta">${esc(EF_CLASS[x.asset_class] || x.asset_class || x.kind || "")}</div></td>
+      <td><span class="bias ${BIAS_CLS(x.bias)}">${esc(x.bias)}</span>${x.score_impulse && x.score_impulse !== "Stable" ? `<div class="meta">${esc(x.score_impulse)}</div>` : ""}</td>
+      <td class="r ${sign(x.score)}"><b>${int(x.score)}</b></td><td class="r">${delta(x.score_delta_1d)}</td><td class="r">${delta(x.score_delta_1w)}</td>
+      <td><div class="drvs">${drv || '<span class="faint">—</span>'}</div></td>
+      <td class="r nowrap ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r nowrap">${x.vol_ann != null ? `${num(x.vol_ann, 1)} %` : "—"}</td>
+      <td class="r">${x.carry != null ? sgn(x.carry) : "—"}</td>
+      <td class="nowrap">${esc(x.size || "—")}<div class="meta">${esc(x.vol_regime || "")}</div></td>
+      <td class="r nowrap">${x.hrp_weight_pct ? `${num(x.hrp_weight_pct, 0)} %` : "—"}</td>
+      <td class="nowrap">${evTxt}</td><td class="r muted">${int(x.convergence)}/${int(x.conv_total)}</td></tr>`;
+  }));
+}
+
+function elsmRanks(el2) {
+  return table(["Rang", "Zone", ">Score", ...ELSM_PIL.map((p) => `>${p}`), ">Δ 5 j", ">Δ 1 mois", ">Δ rang 1 m."], el2.ranks.map((x) => `<tr>
+    <td class="r">${int(x.Rank)}</td><td><b>${esc(x.zone)}</b></td><td class="r ${sign(x.Score)}"><b>${num(x.Score)}</b></td>
+    ${ELSM_PIL.map((p) => `<td class="r">${x[p] == null ? "—" : sgn(x[p])}</td>`).join("")}
+    <td class="r">${sgn(x.d5)}</td><td class="r">${sgn(x.Score_d1m)}</td><td class="r">${x.Rank_d1m ? (x.Rank_d1m > 0 ? "+" : "") + int(x.Rank_d1m) : "—"}</td></tr>`));
+}
+
+function elsmPairs(el2) {
+  return table(["Paire", ">Score", ...ELSM_PIL.map((p) => `>${p}`), "Pilier dominant", ">Seuil q50", ">Score / seuil", ">Rang 1 an", "Signal", ">Δ 5 j", ">Δ 21 j", ">Précision 21 j"], el2.pairs.map((x) => `<tr>
+    <td class="nowrap"><b>${esc(x.pair)}</b>${x.wf_top5 ? ` <span class="badge ink">WF top 5</span>` : ""}</td><td class="r ${sign(x.score)}"><b>${num(x.score)}</b></td>
+    ${ELSM_PIL.map((p) => `<td class="r">${x[p] == null ? '<span class="faint">—</span>' : sgn(x[p])}</td>`).join("")}
+    <td>${esc(x.top_pillar || "—")}</td><td class="r">${num(x.q50)}</td><td class="r">${num(x.ratio_q50)}</td>
+    <td class="r">${num(x.pct_rank_252, 0)} %</td><td>${SIG(x.sig_now_q50)}</td><td class="r">${sgn(x.d5)}</td><td class="r">${sgn(x.d21)}</td>
+    <td class="r">${x.acc_21j != null ? `${num(x.acc_21j, 1)} %` : "—"}</td></tr>`), "Aucune paire validée.");
+}
+
 VIEWS.hub = async (el, { refresh = false } = {}) => {
+  const sub = (location.hash.slice(1).split("/")[1] || "");
+  const tab = MACRO_TABS.some(([k]) => k === sub) ? sub : (S.macroTab || "daily");
+  S.macroTab = tab;
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
   const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
   const paint = (d) => {
     const body = $("#v-body", el);
     if (!body) return;
     if (!d.ok) { body.outerHTML = `<div id="v-body">${failed(d, "Hub (démarre l'API :8000)")}${servicesCard("hub")}</div>`; paintServices(); return; }
+    S.hubLast = d;
     S.refOrder = {};
     const g = d.digest || {}, ef = d.edge_finder, el2 = d.elsm, z = d.zones, th = d.theses || {};
-    const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
-    const sync = `<div class="macro-sync"><span>${d.models.map(status).join(" ")}</span>
-      <span class="muted">synchronisé avec le Hub · relu toutes les 60 s</span>
-      ${btn("Recalculer les modèles", { act: "hub-refresh-all" }, "btn-ghost btn-sm")}</div>`;
-
-    // 1. Daily macro
-    let daily;
-    if (g.ok) {
-      const secs = g.sections || [];
-      const lead = secs.find((s) => s.number === 1);
-      const side = new Set([2, 10, 12, 13]);  // chiffres, agenda, risques, sources : colonne de droite / repliés
-      const opts = (g.available_dates || []).map((x) => `<option value="${esc(x)}" ${x === g.date ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
-      const agenda = secs.find((s) => s.number === 10), risks = secs.find((s) => s.number === 12), seance = secs.find((s) => s.number === 2);
-      daily = `<section class="dm">
-        <header class="dm-head">
-          <div><div class="dm-eyebrow">Daily macro · Horacle Hub</div><h3>${esc(g.title || "Daily macro")}</h3><p>${esc(g.subtitle || "")}</p></div>
-          <label class="dm-date"><span>Édition</span><select class="input" id="dm-date">${opts}</select></label>
-        </header>
-        ${lead ? `<div class="dm-lead">${(lead.callouts || []).map((c) => mdBlock(String(c).replace(/([.!?»)])\s+\*\*/g, "$1\n**"), g.refs)).join("")}${(lead.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
-        <div class="dm-grid">
-          <div class="dm-main">${secs.filter((s) => s.number !== 1 && !side.has(s.number)).map((s) => dmSection(s, g.refs, /th[eè]me du jour/i.test(s.title || ""))).join("")}
-            ${secs.filter((s) => s.number === 13).map((s) => dmSection(s, g.refs, false)).join("")}</div>
-          <aside class="dm-side">
-            <div class="dm-box"><div class="dm-box-title">Plus forts écarts de la séance <span>z-score</span></div>${moversChart(g.movers)}</div>
-            ${g.ust_curve ? `<div class="dm-box"><div class="dm-box-title">Courbe US <span>%</span></div>${curveChart(g.ust_curve)}</div>` : ""}
-            ${agenda ? `<div class="dm-box"><div class="dm-box-title">${esc(agenda.title)}</div>${(agenda.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
-            ${risks ? `<div class="dm-box"><div class="dm-box-title">${esc(risks.title)}</div>${(risks.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
-            ${seance ? `<div class="dm-box"><div class="dm-box-title">${esc(seance.title)}</div>${(seance.paragraphs || []).map((p) => `<div class="dm-text small">${mdBlock(p, g.refs)}</div>`).join("")}</div>` : ""}
-          </aside>
-        </div></section>`;
-    } else daily = `<div class="note note-bad">Daily macro du Hub indisponible : ${esc(g.error || "—")}</div>`;
-
-    // 2. Thèses
     const T = th.theses || [];
     const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
-    const theses = th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc(th.error)}</div>` : `
-      <div class="block-head"><h3>Thèses macro</h3><span class="muted">${live.length} active${live.length > 1 ? "s" : ""} · mises à jour par le Hub chaque matin</span></div>
-      ${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="empty">Aucune thèse active.</div>'}
-      ${past.length ? `<details class="th-past"><summary>${past.length} thèse${past.length > 1 ? "s" : ""} close${past.length > 1 ? "s" : ""}</summary>
-        ${table(["Paire", "Thèse", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="mono nowrap">${esc(t.ticker)}</td>
-          <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
-          <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</details>` : ""}`;
+    const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
+    const count = { theses: live.length, scoreboard: z ? z.zones.length : null };
+    const tabs = `<div class="subtabs">
+      <nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === tab ? "on" : ""}">${esc(label)}${count[k] ? `<span>${int(count[k])}</span>` : ""}</a>`).join("")}</nav>
+      <div class="subtabs-right"><span class="macro-sync">${d.models.map(status).join(" ")}<span class="muted">synchronisé avec le Hub · 60 s</span></span>
+        ${btn("Recalculer les modèles", { act: "hub-refresh-all" }, "btn-ghost btn-sm")}</div></div>`;
 
-    // 3. Zones
-    const zones = z ? z.zones : [];
-    const maxEr = Math.max(1, ...zones.map((x) => Math.abs(x.expected_return_21j || 0)));
-    const zk = (z && z.kpis) || {};
-    const zoneBlock = z ? `
-      <div class="block-head"><h3>Scoreboard des 8 zones monétaires</h3><span class="muted">rendement attendu 21 j (pb) · piliers inflation, croissance, emploi (score et percentile) · santé · au ${esc(z.as_of || "—")}</span></div>
-      ${kpis([["Régime", esc(zk["Regime Label"] || "—"), `probabilité ${esc(zk["Regime Prob"] || "—")} · ${esc(zk["Regime Zones On"] || "")} zones actives`],
-        ["Plus haussière", esc(zk["Top Bull Zone"] || "—"), esc(zk["Top Bull Val"] || ""), "pos"], ["Plus baissière", esc(zk["Top Bear Zone"] || "—"), esc(zk["Top Bear Val"] || ""), "neg"],
-        ["Santé", esc(zk["Health Summary"] || "—")]])}
-      <div class="zc-grid">${zones.map((x) => zoneCard(x, maxEr)).join("")}</div>
-      ${card("Inflation, taux directeur et taux réel par zone", zonesCompare(zones), { tag: "dernière valeur · monetary_zones" })}` : `<div class="note note-bad">Zones monétaires non prêtes.</div>`;
-
-    // 4. Edge Finder et ELSM
-    const k = (ef && ef.kpis) || {};
-    const efCard = ef ? card("Edge Finder", `
-      ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
-        ["Meilleur achat", esc(k["Best Buy"] || "—"), "", "pos"], ["Meilleure vente", esc(k["Best Sell"] || "—"), "", "neg"],
-        ["Setups actifs", int(k["Active Setups"]), `${int(ef.n)} actifs notés`],
-        ["Allocation", ef.allocation.map((a) => `<span class="${a.direction === "LONG" ? "pos" : "neg"}">${esc(a.symbol)} ${num(a.weight_pct, 0)} %</span>`).join(" · ") || "—"]], "kpi-grid-5")}
-      ${ef.degraded && ef.degraded.n_missing ? `<div class="note note-warn">${esc(ef.degraded.note || "sources manquantes")}</div>` : ""}
-      ${table(["Actif", "Classe", "Biais", ">Score", ">Convergence", ">Mom. 20 j", ">Macro"], ef.board.map((x) => `<tr>
-        <td class="mono"><b>${esc(x.symbol)}</b></td><td class="muted">${esc(x.kind)}</td><td><span class="bias ${BIAS_CLS(x.bias)}">${esc(x.bias)}</span></td>
-        <td class="r ${sign(x.score)}"><b>${int(x.score)}</b></td><td class="r">${int(x.convergence)}/${int(x.conv_total)}</td>
-        <td class="r ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r ${sign(x.macro_score)}">${num(x.macro_score)}</td></tr>`))}`,
-      { tag: "trié par |score| · tel quel" }) : `<div class="note note-bad">Edge Finder non prêt.</div>`;
-    const elCard = el2 ? card("ELSM — classement des zones", `
-      ${kpis([["Sharpe OOS WF top 5", num(el2.kpis["Sharpe OOS WF Top-5"])], ["Perf. YTD WF top 5", `${num(el2.kpis["Perf YTD WF Top-5"])} %`, "", sign(el2.kpis["Perf YTD WF Top-5"])],
-        ["Paires IR > 0", `${int(el2.kpis["Core IR > 0"])} core`, `${int(el2.kpis["Total IR > 0"])} au total`]], "kpi-grid-3")}
-      ${table(["Rang", "Zone", ">Score", ">Δ 1 mois", ">Δ rang 1 mois"], el2.ranks.map((x) => `<tr><td class="r">${int(x.Rank)}</td><td class="mono"><b>${esc(x.zone)}</b></td>
-        <td class="r ${sign(x.Score)}"><b>${num(x.Score)}</b></td><td class="r ${sign(x.Score_d1m)}">${num(x.Score_d1m)}</td><td class="r">${x.Rank_d1m ? (x.Rank_d1m > 0 ? "+" : "") + int(x.Rank_d1m) : "—"}</td></tr>`))}
-      <div class="muted" style="margin-top:10px">WF top 5 : <span class="mono">${esc(el2.wf_top5.join(" · "))}</span> · au ${esc(el2.asof || "—")}</div>`) : `<div class="note note-bad">ELSM non prêt.</div>`;
-    const pairs = el2 ? card("ELSM — paires validées", table(["Paire", ">Score", "Pilier", ">Sharpe OOS", ">DSR", ">Rang 1 an", "WF"], el2.pairs.map((x) => `<tr>
-        <td class="mono"><b>${esc(x.pair)}</b></td><td class="r ${sign(x.score)}"><b>${num(x.score)}</b></td><td class="muted">${esc(x.top_pillar || "")}</td>
-        <td class="r">${num(x.sh_oos)}</td><td class="r">${num(x.dsr_6)}</td><td class="r">${num(x.pct_rank_252, 0)} %</td><td>${x.wf_top5 ? `<span class="badge ink">top 5</span>` : ""}</td></tr>`), "Aucune paire validée.")) : "";
-
-    body.outerHTML = `<div id="v-body">${sync}${daily}${theses}${zoneBlock}
-      <div class="block-head"><h3>Modèles</h3><span class="muted">Edge Finder et ELSM, chiffres repris tels quels</span></div>
-      ${efCard}<div class="grid-2">${elCard}${pairs}</div>${servicesCard("hub")}</div>`;
+    let content = "";
+    if (tab === "daily") {
+      if (g.ok) {
+        const secs = g.sections || [];
+        const lead = secs.find((s) => s.number === 1);
+        const side = new Set([2, 10, 12, 13]);  // chiffres, agenda, risques, sources : colonne de droite / repliés
+        const opts = (g.available_dates || []).map((x) => `<option value="${esc(x)}" ${x === g.date ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
+        const agenda = secs.find((s) => s.number === 10), risks = secs.find((s) => s.number === 12), seance = secs.find((s) => s.number === 2);
+        content = `<section class="dm">
+          <header class="dm-head">
+            <div><div class="dm-eyebrow">Daily macro · Horacle Hub</div><h3>${esc(g.title || "Daily macro")}</h3><p>${esc(g.subtitle || "")}</p></div>
+            <label class="dm-date"><span>Édition</span><select class="input" id="dm-date">${opts}</select></label>
+          </header>
+          ${lead ? `<div class="dm-lead">${(lead.callouts || []).map((c) => mdBlock(String(c).replace(/([.!?»)])\s+\*\*/g, "$1\n**"), g.refs)).join("")}${(lead.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
+          <div class="dm-grid">
+            <div class="dm-main">${secs.filter((s) => s.number !== 1 && !side.has(s.number)).map((s) => dmSection(s, g.refs, /th[eè]me du jour/i.test(s.title || ""))).join("")}
+              ${secs.filter((s) => s.number === 13).map((s) => dmSection(s, g.refs, false)).join("")}</div>
+            <aside class="dm-side">
+              <div class="dm-box"><div class="dm-box-title">Plus forts écarts de la séance <span>z-score</span></div>${moversChart(g.movers)}</div>
+              ${g.ust_curve ? `<div class="dm-box"><div class="dm-box-title">Courbe US <span>%</span></div>${curveChart(g.ust_curve)}</div>` : ""}
+              ${agenda ? `<div class="dm-box"><div class="dm-box-title">${esc(agenda.title)}</div>${(agenda.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
+              ${risks ? `<div class="dm-box"><div class="dm-box-title">${esc(risks.title)}</div>${(risks.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
+              ${seance ? `<div class="dm-box"><div class="dm-box-title">${esc(seance.title)}</div>${(seance.paragraphs || []).map((p) => `<div class="dm-text small">${mdBlock(p, g.refs)}</div>`).join("")}</div>` : ""}
+            </aside>
+          </div></section>`;
+      } else content = `<div class="note note-bad">Daily macro du Hub indisponible : ${esc(g.error || "—")}</div>`;
+    } else if (tab === "theses") {
+      content = th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc(th.error)}</div>` : `
+        <div class="block-head"><h3>Thèses actives</h3><span class="muted">${live.length} active${live.length > 1 ? "s" : ""} · mises à jour par le Hub chaque matin</span></div>
+        ${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="empty">Aucune thèse active.</div>'}
+        ${past.length ? `<div class="block-head"><h3>Thèses closes</h3><span class="muted">${past.length}</span></div>
+          <div class="card">${table(["Paire", "Thèse", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="nowrap"><b>${esc(t.ticker)}</b></td>
+            <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
+            <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</div>` : ""}`;
+    } else {
+      const zones = z ? z.zones : [];
+      const maxEr = Math.max(1, ...zones.map((x) => Math.abs(x.expected_return_21j || 0)));
+      const zk = (z && z.kpis) || {};
+      const zoneBlock = z ? `
+        <div class="block-head"><h3>Scoreboard des 8 zones monétaires</h3><span class="muted">rendement attendu 21 j (pb) · piliers inflation, croissance, emploi (score et percentile) · santé · au ${esc(z.as_of || "—")}</span></div>
+        ${kpis([["Régime", esc(zk["Regime Label"] || "—"), `probabilité ${esc(zk["Regime Prob"] || "—")} · ${esc(zk["Regime Zones On"] || "")} zones actives`],
+          ["Plus haussière", esc(zk["Top Bull Zone"] || "—"), esc(zk["Top Bull Val"] || ""), "pos"], ["Plus baissière", esc(zk["Top Bear Zone"] || "—"), esc(zk["Top Bear Val"] || ""), "neg"],
+          ["Santé", esc(zk["Health Summary"] || "—")]])}
+        <div class="zc-grid">${zones.map((x) => zoneCard(x, maxEr)).join("")}</div>
+        ${card("Inflation, taux directeur et taux réel par zone", zonesCompare(zones), { tag: "dernière valeur · monetary_zones" })}` : `<div class="note note-bad">Zones monétaires non prêtes.</div>`;
+      const k = (ef && ef.kpis) || {};
+      const efCard = ef ? card("Edge Finder", `
+        ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
+          ["Meilleur achat", esc(k["Best Buy"] || "—"), "", "pos"], ["Meilleure vente", esc(k["Best Sell"] || "—"), "", "neg"],
+          ["Setups actifs", int(k["Active Setups"]), `${int(ef.n)} actifs notés · ${int(k["Events 72h"])} événements 72 h`],
+          ["Allocation", ef.allocation.map((a) => `<span class="${a.direction === "LONG" ? "pos" : "neg"}">${esc(a.symbol)} ${num(a.weight_pct, 0)} %</span>`).join(" · ") || "—"]], "kpi-grid-5")}
+        ${ef.degraded && ef.degraded.n_missing ? `<div class="note note-warn">${esc(ef.degraded.note || "sources manquantes")}</div>` : ""}
+        ${efTable(ef)}`, { tag: `${ef.board.length} plus forts |score| sur ${int(ef.n)} · tel quel` }) : `<div class="note note-bad">Edge Finder non prêt.</div>`;
+      const elCard = el2 ? card("ELSM — classement des zones", `${elsmRanks(el2)}
+        <div class="muted" style="margin-top:10px">WF top 5 : ${esc(el2.wf_top5.join(" · ") || "—")} · au ${esc(el2.asof || "—")}</div>`,
+        { tag: "valeur de chaque pilier" }) : `<div class="note note-bad">ELSM non prêt.</div>`;
+      const pairs = el2 ? card("ELSM — paires validées", elsmPairs(el2), { tag: "écart de piliers base − cotée" }) : "";
+      content = `${zoneBlock}
+        <div class="block-head"><h3>Modèles</h3><span class="muted">Edge Finder et ELSM, chiffres repris tels quels</span></div>
+        ${efCard}${elCard}${pairs}${servicesCard("hub")}`;
+    }
+    body.outerHTML = `<div id="v-body">${tabs}<div class="subtab-body">${content}</div></div>`;
     paintServices();
     const sel = $("#dm-date", el);
     if (sel) sel.onchange = (e) => { S.macroDate = e.target.value === (g.available_dates || [])[0] ? null : e.target.value; render(); };
   };
-  let d = await load();
+  // Changer de sous-onglet repeint aussitôt depuis la dernière lecture (même édition), puis relit le Hub.
+  const key = S.macroDate || "";
+  const cachedOk = S.hubLast && S.hubKey === key && !refresh;
+  let d = cachedOk ? S.hubLast : await load();
   paint(d);
+  S.hubKey = key;
   let stamp = macroStamp(d);
+  if (cachedOk) load().then((nd) => { if (macroStamp(nd) !== stamp) { stamp = macroStamp(nd); d = nd; paint(nd); } }).catch(() => {});
   // Synchro : le Hub (ou Gemini, ou une session) régénère le digest, les modèles ou les thèses → la vue suit.
   S.timers.push(setInterval(async () => {
     if (document.hidden) return;
