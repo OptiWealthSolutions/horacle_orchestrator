@@ -129,28 +129,34 @@ function paintServices() {
   paintTiles();
   document.querySelectorAll("[data-services]").forEach((el) => {
     const p = project(el.dataset.services);
-    if (p) el.innerHTML = p.services.map(svcRow).join("");
+    if (p) setHtml(el, p.services.map(svcRow).join(""));
   });
   const c = S.eco.counts || {};
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const up = (c.up || 0) + (c.idle || 0);
-  $("#summary").innerHTML = `
+  setHtml($("#summary"), `
     <span><i class="dot"></i>${up}/${total} en ligne</span>
     ${c.degraded ? `<span class="warn"><i class="dot degraded"></i>${c.degraded} dégradé</span>` : ""}
-    ${c.down ? `<span class="neg"><i class="dot down"></i>${c.down} arrêté${c.down > 1 ? "s" : ""}</span>` : ""}`;
+    ${c.down ? `<span class="neg"><i class="dot down"></i>${c.down} arrêté${c.down > 1 ? "s" : ""}</span>` : ""}`);
 }
 
 async function pollEco() {
+  clearTimeout(S.ecoTimer);
+  if (document.hidden) { S.ecoTimer = setTimeout(pollEco, 10000); return; }  // onglet caché : pas de sonde
   try {
     S.eco = await api("/api/ecosystem");
     paintServices();
   } catch (e) {
-    $("#summary").innerHTML = `<span class="neg">orchestrateur injoignable</span>`;
+    setHtml($("#summary"), `<span class="neg">orchestrateur injoignable</span>`);
   }
   const pending = S.eco && S.eco.projects.some((p) => p.services.some((s) => ["starting", "stopping"].includes(s.status?.state)));
   clearTimeout(S.ecoTimer);
-  S.ecoTimer = setTimeout(pollEco, pending ? 1000 : 5000);
+  S.ecoTimer = setTimeout(pollEco, pending ? 1000 : 10000);
 }
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollEco(); });
+
+// N'écrit le DOM que si le rendu a changé (évite de reconstruire les tuiles à chaque sonde).
+function setHtml(node, html) { if (node && node._html !== html) { node.innerHTML = html; node._html = html; } }
 
 // ── vues ────────────────────────────────────────────────────────────────────
 const VIEWS = {};
@@ -176,14 +182,70 @@ function coreState(p) {
   return { core, on, busy, state };
 }
 
-function shotHtml(p, primary, on) {
-  const sh = S.shots && S.shots[p.id];
-  if (!sh) return `<div class="tile-shot empty">${on ? "capture à venir" : "pas encore de capture (service éteint)"}</div>`;
-  const when = sh.ts ? ago(sh.ts) : "";
-  const cls = sh.mode === "icon" ? "icon" : "";
-  const img = `<img src="${esc(sh.src)}" alt="${esc(p.name)}" loading="lazy">`;
-  return `<div class="tile-shot ${cls}" ${primary?.open && on ? `data-act="open" data-url="${esc(primary.open)}"` : ""} title="capture ${esc(when)}">${img}
-    ${sh.mode === "url" ? `<span class="tile-shot-age">${esc(when)}</span>` : ""}</div>`;
+// ── paysages des tuiles : SVG génératif, une scène par application ─────────────
+// Une photo déposée dans web/landscapes/<projet>.(jpg|jpeg|png|webp) remplace la scène (GET /api/landscapes).
+const SCENES = {
+  thanos:   { kind: "peaks", sky: ["#1d2b53", "#6b3f8f", "#f0875a"], sun: "#ffd58a", sunAt: [0.72, 0.55], layers: ["#7a4a86", "#56346e", "#3a2452", "#1f1433"] },
+  proplab:  { kind: "dunes", sky: ["#f9d976", "#f39f86"], sun: "#fff4c9", sunAt: [0.25, 0.42], layers: ["#eab06a", "#d98e4f", "#bd6c3c", "#93502e"] },
+  hub:      { kind: "lake", sky: ["#7fb2f0", "#cfe6fb"], sun: "#ffffff", sunAt: [0.8, 0.28], layers: ["#8fa9c7", "#5f7f9f", "#3d5c78"], water: ["#4f7ea6", "#9cc3e0"] },
+  research: { kind: "forest", sky: ["#b8d8c8", "#eef3e2"], sun: "#fffbe8", sunAt: [0.3, 0.3], layers: ["#8fb59a", "#5e8f6e", "#3c6b4e", "#23452f"], fog: true },
+  track:    { kind: "night", sky: ["#070b1f", "#14244a", "#28566b"], sun: "#e8f1ff", sunAt: [0.78, 0.22], layers: ["#1e3550", "#152841", "#0c1a2c"], aurora: "#5ef0b0", stars: true },
+  os:       { kind: "sea", sky: ["#ff9a8b", "#ffd3a5"], sun: "#fff1d6", sunAt: [0.5, 0.58], layers: ["#d9807a"], water: ["#4b6cb7", "#f6a38a"] },
+  apply:    { kind: "hills", sky: ["#fbc2eb", "#a6c1ee"], sun: "#fff6fb", sunAt: [0.68, 0.36], layers: ["#9fc79a", "#79ad7a", "#55915d", "#3b7448"] },
+};
+
+function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+const hashStr = (x) => [...x].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
+
+function ridge(r, W, base, amp, kind) {
+  const f = [0.012 + r() * 0.01, 0.03 + r() * 0.02, 0.07 + r() * 0.04], ph = [r() * 6, r() * 6, r() * 6];
+  let d = `M0 ${180}`;
+  for (let x = 0; x <= W; x += 6) {
+    let y;
+    if (kind === "peaks") y = base - amp * (Math.abs(Math.sin(x * f[0] + ph[0])) * 0.8 + Math.abs(Math.sin(x * f[1] + ph[1])) * 0.35 + Math.sin(x * f[2] + ph[2]) * 0.08);
+    else if (kind === "dunes") y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.6 + Math.sin(x * f[1] * 0.6 + ph[1]) * 0.25);
+    else if (kind === "forest") y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.4 + Math.abs(Math.sin(x * 0.45 + ph[2])) * 0.35 + r() * 0.15);
+    else y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.55 + Math.sin(x * f[1] + ph[1]) * 0.2);
+    d += ` L${x} ${y.toFixed(1)}`;
+  }
+  return d + ` L${W} 180 Z`;
+}
+
+const LAND_CACHE = {};
+function landscape(pid) {
+  if (LAND_CACHE[pid]) return LAND_CACHE[pid];
+  const W = 320, H = 180, r = rng(hashStr(pid));
+  const sc = SCENES[pid] || { kind: "hills", sky: [`hsl(${hashStr(pid) % 360} 60% 70%)`, "#f4efe6"], sun: "#fff", sunAt: [0.7, 0.3], layers: ["#9aa", "#788", "#566"] };
+  const id = `ls-${pid}`;
+  const stops = sc.sky.map((c, i) => `<stop offset="${(i / (sc.sky.length - 1)).toFixed(2)}" stop-color="${c}"/>`).join("");
+  let g = `<defs><linearGradient id="${id}-s" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
+    <radialGradient id="${id}-g"><stop offset="0" stop-color="${sc.sun}" stop-opacity=".55"/><stop offset="1" stop-color="${sc.sun}" stop-opacity="0"/></radialGradient>`;
+  if (sc.water) g += `<linearGradient id="${id}-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.water[1]}"/><stop offset="1" stop-color="${sc.water[0]}"/></linearGradient>`;
+  if (sc.aurora) g += `<linearGradient id="${id}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.aurora}" stop-opacity="0"/><stop offset=".6" stop-color="${sc.aurora}" stop-opacity=".45"/><stop offset="1" stop-color="${sc.aurora}" stop-opacity="0"/></linearGradient>`;
+  g += `</defs><rect width="${W}" height="${H}" fill="url(#${id}-s)"/>`;
+  if (sc.stars) for (let i = 0; i < 46; i++) g += `<circle cx="${(r() * W).toFixed(1)}" cy="${(r() * H * 0.55).toFixed(1)}" r="${(0.3 + r() * 0.8).toFixed(2)}" fill="#fff" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
+  if (sc.aurora) for (let i = 0; i < 3; i++) g += `<path d="M${-20 + i * 30} ${70 + i * 6} C ${80 + i * 20} ${10 + i * 10}, ${190 - i * 15} ${90 - i * 12}, ${W + 20} ${30 + i * 14} L ${W + 20} ${60 + i * 14} C ${190 - i * 15} ${115 - i * 12}, ${80 + i * 20} ${40 + i * 10}, ${-20 + i * 30} ${95 + i * 6} Z" fill="url(#${id}-a)" opacity="${0.8 - i * 0.2}"/>`;
+  const [sx, sy] = [sc.sunAt[0] * W, sc.sunAt[1] * H];
+  g += `<circle cx="${sx}" cy="${sy}" r="46" fill="url(#${id}-g)"/><circle cx="${sx}" cy="${sy}" r="${sc.kind === "night" ? 9 : 15}" fill="${sc.sun}"/>`;
+  const waterTop = sc.water ? (sc.kind === "sea" ? 112 : 128) : null;
+  const n = sc.layers.length;
+  sc.layers.forEach((c, i) => {
+    const base = (sc.water ? waterTop - 4 : 96) + i * (sc.water ? 7 : 22);
+    const amp = sc.kind === "sea" ? 6 : (sc.kind === "peaks" ? 58 : 30) * (1 - i / (n + 1.5));
+    g += `<path d="${ridge(r, W, base, amp, sc.kind)}" fill="${c}"/>`;
+    if (sc.fog && i < n - 1) g += `<rect y="${base - 10}" width="${W}" height="${H}" fill="#fff" opacity=".13"/>`;
+  });
+  if (sc.water) {
+    g += `<rect y="${waterTop}" width="${W}" height="${H - waterTop}" fill="url(#${id}-w)"/>`;
+    for (let i = 0; i < 9; i++) { const y = waterTop + 6 + i * 6.5, w = 16 + r() * 50; g += `<rect x="${(sx - w / 2 + (r() - 0.5) * 30).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="1.4" fill="${sc.sun}" opacity="${(0.55 - i * 0.05).toFixed(2)}"/>`; }
+  }
+  return (LAND_CACHE[pid] = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`);
+}
+
+function landHtml(p, primary, on) {
+  const photo = S.landscapes && S.landscapes[p.id];
+  const art = photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : landscape(p.id);
+  return `<div class="tile-shot land" ${primary?.open && on ? `data-act="open" data-url="${esc(primary.open)}"` : ""}>${art}</div>`;
 }
 
 function projectTile(p) {
@@ -204,9 +266,8 @@ function projectTile(p) {
   if (ui?.open && ["up", "degraded"].includes(st.state)) actions.push(btn("Ouvrir ↗", { act: "open", url: ui.open }));
   if (on && !cs.busy && ui && ui.control !== "app") actions.push(btn("Redémarrer", { act: "svc", id: ui.id, action: "restart" }));
   actions.push(btn("Vue →", { act: "goto", tab }));
-  if (S.shots && ui && ui.role === "ui" && on) actions.push(btn("Capture", { act: "shot", id: p.id }));
   return `<article class="tile project ${on ? "" : "off"}">
-    ${shotHtml(p, ui, on)}
+    ${landHtml(p, ui, on)}
     <div class="tile-body">
       <div class="tile-head"><span class="tile-project mono">${esc(ports)}</span>
         <button class="switch ${on ? "on" : ""} ${cs.busy ? "pending" : ""}" data-act="project" data-scope="core" data-id="${esc(p.id)}"
@@ -261,18 +322,18 @@ function paintTiles() {
       if (s.role === "tool" || s.role === "job" || (s.role === "dev" && isOn(s))) side.push(tile(p, s));
     }
   }
-  el.innerHTML = `<div class="tiles-group"><span>Applications</span><span class="faint">l'interrupteur allume ou éteint l'interface et son API</span></div>
+  setHtml(el, `<div class="tiles-group"><span>Applications</span><span class="faint">l'interrupteur allume ou éteint l'interface et son API</span></div>
     <div class="tiles projects">${main.join("")}</div>
     <div class="tiles-group"><span>Outils et tâches planifiées</span><span class="faint">un serveur de dev n'apparaît que s'il tourne</span></div>
-    <div class="tiles">${side.join("")}</div>`;
+    <div class="tiles">${side.join("")}</div>`);
   const c = S.eco.counts || {};
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const st = $("#os-stats");
-  if (st) st.innerHTML = `<div class="os-stat"><b>${(c.up || 0) + (c.idle || 0)}/${total}</b><span>en ligne</span></div>
+  if (st) setHtml(st, `<div class="os-stat"><b>${(c.up || 0) + (c.idle || 0)}/${total}</b><span>en ligne</span></div>
     <div class="os-stat"><b class="${c.down ? "neg" : ""}">${c.down || 0}</b><span>arrêtés</span></div>
     <div class="os-stat"><b class="${c.degraded ? "warn" : ""}">${c.degraded || 0}</b><span>dégradés</span></div>
     ${S.backups ? `<div class="os-stat" data-act="goto" data-tab="journal" style="cursor:pointer" title="sauvegardes des bases">
-      <b class="${S.backups.ok ? "" : "warn"}">${S.backups.days[0] ? esc(ago(S.backups.days[0].at)) : "jamais"}</b><span>sauvegarde</span></div>` : ""}`;
+      <b class="${S.backups.ok ? "" : "warn"}">${S.backups.days[0] ? esc(ago(S.backups.days[0].at)) : "jamais"}</b><span>sauvegarde</span></div>` : ""}`);
 }
 
 function osClock() {
@@ -294,7 +355,7 @@ VIEWS.overview = async (el) => {
   const loadFacts = async () => {
     try { S.facts = await api("/api/facts"); paintTiles(); } catch { /* tuiles sans chiffres */ }
   };
-  api("/api/shots").then((x) => { S.shots = x; paintTiles(); }).catch(() => { S.shots = {}; });
+  if (!S.landscapes) api("/api/landscapes").then((x) => { S.landscapes = x; paintTiles(); }).catch(() => { S.landscapes = {}; });
   api("/api/backups").then((x) => { S.backups = x; paintTiles(); }).catch(() => {});
   loadFacts();
   S.timers.push(setInterval(loadFacts, 60000));
@@ -516,22 +577,44 @@ VIEWS.proplab = async (el, { refresh = false } = {}) => {
     ${card("Commits", `<ul class="list">${d.git.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>`)}`;
 };
 
-VIEWS.hub = async (el) => {
+const BIAS_CLS = (b) => /bull|buy|long|hauss/i.test(b || "") ? "pos" : /bear|sell|short|baiss/i.test(b || "") ? "neg" : "";
+const HUB_NAMES = { edge_finder: "Edge Finder", elsm: "ELSM", monetary_zones: "Zones monétaires" };
+
+VIEWS.hub = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("hub") + `<div id="v-body" class="skeleton">Interrogation du Hub…</div>`;
   paintServices();
-  const d = await api("/api/hub");
-  const m = d.models;
-  const computing = m.ok && m.models.some((x) => x.status === "computing");
-  const badge = (s) => `<span class="badge ${s === "ready" ? "ink" : s === "error" ? "neg" : s === "computing" ? "warn" : ""}">${esc({ ready: "prêt", computing: "calcul…", idle: "vide", error: "erreur" }[s] || s)}</span>`;
-  $("#v-body").outerHTML = `<div id="v-body">
-    ${m.ok ? card("Modèles", table(["Modèle", "Version", "Statut", "Calculé", ">Âge cache", ""], m.models.map((x) => `<tr>
-      <td><div>${esc(x.name)}</div><div class="muted">${esc(x.description)}</div></td><td class="mono">${esc(x.version)}</td><td>${badge(x.status)}${x.error ? ` <span class="muted mono">${esc(x.error)}</span>` : ""}</td>
-      <td class="nowrap muted">${ago(x.computed_at)}</td><td class="r">${x.cache_age_hours != null ? `${num(x.cache_age_hours, 1)} h` : "—"}</td>
-      <td class="r">${btn("Rafraîchir", { act: "hub-refresh", model: x.id }, "btn-ghost btn-sm", x.status === "computing" ? "disabled" : "")}</td></tr>`)),
-      { actions: btn("Rafraîchir tous les modèles", { act: "hub-refresh-all" }, "btn btn-sm") + btn("Ouvrir le Hub ↗", { act: "open", url: "http://127.0.0.1:8000" }),
-        tag: computing ? "calcul en cours, suivi auto" : "" }) : failed(m, "Hub")}
-    ${macroCard(d.macro, true)}</div>`;
-  if (computing) S.timers.push(setTimeout(() => S.tab === "hub" && VIEWS.hub(el), 4000));
+  const d = await api(`/api/hub${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Hub (démarre l'API :8000)"); return; }
+  const ef = d.edge_finder, el2 = d.elsm, z = d.zones;
+  const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
+  const head = `<div class="card-head" style="margin:-4px 0 14px"><span>${d.models.map(status).join(" ")}</span><div class="card-actions">
+    ${btn("Rafraîchir les modèles du desk", { act: "hub-refresh-all" }, "btn btn-sm")}${btn("Ouvrir le Hub ↗", { act: "open", url: "http://127.0.0.1:8000" })}</div></div>`;
+  const k = (ef && ef.kpis) || {};
+  const efCard = ef ? card("Edge Finder", `
+    ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
+      ["Meilleur achat", esc(k["Best Buy"] || "—"), "", "pos"], ["Meilleure vente", esc(k["Best Sell"] || "—"), "", "neg"],
+      ["Setups actifs", int(k["Active Setups"]), `${int(ef.n)} actifs notés`],
+      ["Allocation", ef.allocation.map((a) => `<span class="${a.direction === "LONG" ? "pos" : "neg"}">${esc(a.symbol)} ${num(a.weight_pct, 0)} %</span>`).join(" · ") || "—"]], "kpi-grid-5")}
+    ${ef.degraded && ef.degraded.n_missing ? `<div class="note note-warn">${esc(ef.degraded.note || "sources manquantes")}</div>` : ""}
+    ${table(["Actif", "Classe", "Biais", ">Score", ">Convergence", ">Mom. 20 j", ">Macro"], ef.board.map((x) => `<tr>
+      <td class="mono">${esc(x.symbol)}</td><td class="muted">${esc(x.kind)}</td><td class="${BIAS_CLS(x.bias)}">${esc(x.bias)}</td>
+      <td class="r ${sign(x.score)}">${int(x.score)}</td><td class="r">${int(x.convergence)}/${int(x.conv_total)}</td>
+      <td class="r ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r ${sign(x.macro_score)}">${num(x.macro_score)}</td></tr>`))}`,
+    { tag: "trié par |score| · tel quel" }) : `<div class="note note-bad">Edge Finder non prêt.</div>`;
+  const elCard = el2 ? card("ELSM — classement des zones", `
+    ${kpis([["Sharpe OOS WF top 5", num(el2.kpis["Sharpe OOS WF Top-5"])], ["Perf. YTD WF top 5", `${num(el2.kpis["Perf YTD WF Top-5"])} %`, "", sign(el2.kpis["Perf YTD WF Top-5"])],
+      ["Paires IR > 0", `${int(el2.kpis["Core IR > 0"])} core`, `${int(el2.kpis["Total IR > 0"])} au total`]])}
+    ${table(["Rang", "Zone", ">Score", ">Δ 1 mois", ">Δ rang 1 mois"], el2.ranks.map((x) => `<tr><td class="r">${int(x.Rank)}</td><td class="mono">${esc(x.zone)}</td>
+      <td class="r ${sign(x.Score)}">${num(x.Score)}</td><td class="r ${sign(x.Score_d1m)}">${num(x.Score_d1m)}</td><td class="r">${x.Rank_d1m ? (x.Rank_d1m > 0 ? "+" : "") + int(x.Rank_d1m) : "—"}</td></tr>`))}
+    <div class="muted" style="margin-top:10px">WF top 5 : <span class="mono">${esc(el2.wf_top5.join(" · "))}</span> · au ${esc(el2.asof || "—")}</div>`) : `<div class="note note-bad">ELSM non prêt.</div>`;
+  const zCard = z ? card("Zones monétaires — ranking", table(["Rang", "Zone", "Biais", ">Attendu 5 j", ">Attendu 21 j", "Santé"], z.zones.map((x) => `<tr>
+      <td class="r">${int(x.rang)}</td><td><span class="mono">${esc(x.zone)}</span> <span class="muted">${esc(x.name || "")}</span></td>
+      <td class="${BIAS_CLS(x.bias)}">${esc(x.bias)}</td><td class="r ${sign(x.expected_return_5j)}">${num(x.expected_return_5j, 1)}</td>
+      <td class="r ${sign(x.expected_return_21j)}">${num(x.expected_return_21j, 1)}</td><td class="muted">${esc(x.health_status || "")}</td></tr>`)), { tag: esc(z.as_of || "") }) : `<div class="note note-bad">Zones monétaires non prêtes.</div>`;
+  const pairs = el2 ? card("ELSM — paires validées", table(["Paire", ">Score", "Pilier", ">Sharpe OOS", ">DSR", ">Rang 1 an", "WF"], el2.pairs.map((x) => `<tr>
+      <td class="mono">${esc(x.pair)}</td><td class="r ${sign(x.score)}">${num(x.score)}</td><td class="muted">${esc(x.top_pillar || "")}</td>
+      <td class="r">${num(x.sh_oos)}</td><td class="r">${num(x.dsr_6)}</td><td class="r">${num(x.pct_rank_252, 0)} %</td><td>${x.wf_top5 ? `<span class="badge ink">top 5</span>` : ""}</td></tr>`), "Aucune paire validée.")) : "";
+  $("#v-body").outerHTML = `<div id="v-body">${head}${efCard}<div class="grid-2">${elCard}${zCard}</div>${pairs}${macroCard(d.macro, true)}</div>`;
 };
 
 VIEWS.research = async (el, { refresh = false } = {}) => {
@@ -912,13 +995,6 @@ async function onAction(t) {
       const bad = res.filter((x) => !x.ok);
       toast(bad.length ? `Échec : ${bad.map((x) => x.name).join(", ")}` : `${res.length} bases sauvegardées`, bad.length > 0);
       render();
-    } else if (a === "shot") {
-      toast("Capture en cours…");
-      const r = await post(`/api/shots/refresh?project=${encodeURIComponent(t.dataset.id)}`);
-      S.shots = r.shots;
-      const v = r.results[t.dataset.id];
-      toast(v === "ok" ? "Capture mise à jour" : v || "rien à capturer", v !== "ok");
-      paintTiles();
     } else if (a === "hub-refresh") {
       const r = await post(`/api/hub/refresh/${encodeURIComponent(t.dataset.model)}`);
       toast(r.ok ? `${t.dataset.model} : ${r.status}` : r.error, !r.ok);
