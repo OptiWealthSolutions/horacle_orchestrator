@@ -81,8 +81,11 @@ def daily_digest(day: str | None = None, refresh: bool = False) -> dict:
 
 @mcp.tool()
 def project_snapshot(project: str) -> dict:
-    """Vue détaillée d'un projet. project ∈ {thanos, proplab, hub, research, os}."""
-    if project not in {"thanos", "proplab", "hub", "research", "os"}:
+    """Vue détaillée d'un projet. project ∈ {thanos, proplab, hub, research, os, apply, track}.
+
+    track = Track Record : comptes live (solde, équité, P&L du jour, TWR, creux, distance aux règles prop firm),
+    agrégat par stratégie. Chiffres lus tels quels depuis le Track Record (:8840)."""
+    if project not in {"thanos", "proplab", "hub", "research", "os", "apply", "track"}:
         return {"ok": False, "error": "projet inconnu"}
     return _get(f"/api/{project}")
 

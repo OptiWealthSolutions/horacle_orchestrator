@@ -5,6 +5,7 @@
 const TABS = [
   { id: "overview", label: "Dashboard" },
   { id: "digest", label: "Digest" },
+  { id: "track", label: "Live", project: "track" },
   { id: "thanos", label: "Thanos", project: "thanos" },
   { id: "proplab", label: "PropFirm Research Lab", project: "proplab" },
   { id: "hub", label: "Horacle Hub", project: "hub" },
@@ -640,6 +641,103 @@ VIEWS.apply = async (el, { refresh = false } = {}) => {
     </div>`;
 };
 
+// ── Live : Track Record (relevés MT5 du VPS) ──────────────────────────────────
+const PHASE = { challenge_1: "phase 1", challenge_2: "phase 2", funded: "financé", personal: "compte propre", demo: "démo" };
+const ageBadge = (a) => a.age_sec == null ? `<span class="badge neg">aucun relevé</span>`
+  : `<span class="badge ${a.stale ? "neg" : "ink"}" title="dernier relevé">${a.stale ? "muet · " : ""}${esc(ago(a.written_utc))}</span>`;
+const ruleCell = (r, key) => {
+  const x = r && r[key];
+  if (!x) return `<td class="r faint">—</td>`;
+  return `<td class="r nowrap ${x.breached ? "neg" : x.distance_pct < 0.01 ? "warn" : ""}">${x.breached ? "violée · " : ""}${pct(x.distance_pct, 2)}</td>`;
+};
+
+function trackRows(accs) {
+  return accs.map((a) => {
+    const r = a.rules || {};
+    const tgt = r.target ? `${bar(r.target.progress)}<div class="muted">${pct(r.target.progress, 0)}</div>` : `<span class="faint">—</span>`;
+    const diff = a.reconciliation && a.reconciliation.diff;
+    return `<tr>
+      <td><a href="#track" data-act="track-acc" data-login="${esc(a.login)}">${esc(a.label)}</a>
+        ${a.synthetic ? ` <span class="badge warn">synthétique</span>` : ""}${a.kind === "tester" ? ` <span class="badge warn">testeur</span>` : ""}
+        <div class="muted mono">${esc(a.login)} · ${esc(a.source || "")}</div></td>
+      <td class="nowrap">${esc(a.firm || a.company || "—")}<div class="muted">${esc(PHASE[a.phase] || a.phase || a.trade_mode || "")}</div></td>
+      <td class="nowrap">${ageBadge(a)}</td>
+      <td class="r nowrap">${num(a.balance)}<div class="muted">${esc(a.currency || "")}</div></td>
+      <td class="r nowrap">${num(a.equity)}<div class="muted">${int(a.positions)} pos.</div></td>
+      <td class="r nowrap ${sign(a.day && a.day.pnl)}">${num(a.day && a.day.pnl)}</td>
+      <td class="r nowrap ${sign(a.twr)}">${pct(a.twr, 2)}</td>
+      <td class="r nowrap neg">${pct(a.dd_balance && a.dd_balance.pct, 2)}</td>
+      ${ruleCell(r, "daily")}${ruleCell(r, "max")}
+      <td style="min-width:90px">${tgt}</td>
+      <td class="r ${diff ? "warn" : "faint"}" title="solde du relevé − solde reconstruit depuis les transactions">${num(diff)}</td>
+    </tr>`;
+  });
+}
+
+async function trackDetail(login) {
+  const box = $("#track-detail");
+  if (!box) return;
+  box.innerHTML = `<div class="skeleton">Compte ${esc(login)}…</div>`;
+  const d = await api(`/api/track/accounts/${encodeURIComponent(login)}`);
+  if (!d.ok) { box.innerHTML = failed(d, "Compte"); return; }
+  const pos = (d.open_positions || []).map((p) => `<tr><td>${esc(p.symbol)}</td><td>${esc(p.type)}</td><td class="r">${num(p.volume)}</td>
+    <td class="r">${num(p.price_open, 2)}</td><td class="r">${num(p.sl, 2)}</td><td class="r">${num(p.tp, 2)}</td>
+    <td class="r ${sign(p.profit)}">${num(p.profit)}</td><td class="mono muted">${esc(p.magic)}</td></tr>`);
+  const days = (d.days || []).slice(-15).reverse().map((x) => `<tr><td class="nowrap">${esc(x.date)}</td><td class="r">${num(x.start)}</td>
+    <td class="r ${sign(x.flows)}">${x.flows ? num(x.flows) : "—"}</td><td class="r ${sign(x.pnl)}">${num(x.pnl)}</td>
+    <td class="r ${sign(x.ret)}">${pct(x.ret, 2)}</td><td class="r">${num(x.end)}</td></tr>`);
+  const strat = (d.strategies || []).map((x) => `<tr><td class="mono">${esc(x.strategy)}</td><td class="r">${int(x.trades)}</td>
+    <td class="r ${sign(x.net)}">${num(x.net)}</td><td class="r">${pct(x.win_rate, 0)}</td><td class="r">${num(x.profit_factor)}</td></tr>`);
+  box.innerHTML = `${card(`${d.label} · ${d.login}`, `
+    ${kpis([["Solde", num(d.balance), esc(d.currency || "")], ["Équité", num(d.equity), `flottant ${num(d.floating)}`, sign(d.floating)],
+      ["Rendement (TWR)", pct(d.twr, 2), `depuis le ${esc(d.first_day || "—")}`, sign(d.twr)],
+      ["Creux", pct(d.dd_balance && d.dd_balance.pct, 2), `équité ${pct(d.dd_equity && d.dd_equity.pct, 2)}`, "neg"],
+      ["Trades", int(d.stats.trades), `gain ${pct(d.stats.win_rate, 0)} · PF ${num(d.stats.profit_factor)}`],
+      ["Jours tradés", int(d.trading_days), `flux ${num(d.flows)}`]], "kpi-grid-6")}
+    <div class="grid-2">
+      ${card("Positions ouvertes", table(["Symbole", "Sens", ">Lots", ">Ouverture", ">SL", ">TP", ">P&L", "Magic"], pos, "Aucune position."))}
+      ${card("Stratégies (par magic)", table(["Stratégie", ">Trades", ">Net", ">Gagnants", ">PF"], strat, "Aucun trade."), { tag: "config/strategies.yaml" })}
+    </div>
+    ${card("15 dernières journées (heure serveur)", table(["Jour", ">Ouverture", ">Flux", ">P&L", ">Rendement", ">Clôture"], days, "Aucune journée."))}`,
+    { tag: esc(`${d.server || ""} · ${d.reporter ? "reporter " + d.reporter : ""}`) })}`;
+}
+
+VIEWS.track = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("track") + `<div id="v-body" class="skeleton">Lecture du Track Record…</div><div id="track-detail"></div>`;
+  paintServices();
+  const d = await api(`/api/track${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Track Record (démarre l'API :8840)"); return; }
+  const accs = d.accounts || [];
+  const real = accs.filter((a) => !a.synthetic && a.kind !== "tester");
+  const margins = real.map((a) => a.rules && a.rules.daily && a.rules.daily.distance_pct).filter((x) => x != null);
+  const breached = real.filter((a) => a.rules && ((a.rules.daily && a.rules.daily.breached) || (a.rules.max && a.rules.max.breached))).length;
+  const mute = real.filter((a) => a.stale).length;
+  const ing = d.ingest || {};
+  const notes = [];
+  if (d.source === "cache") notes.push(`<div class="note note-warn">API Track Record éteinte : dernière lecture ${esc(ago(d.read_at))}.</div>`);
+  if (d.ingest_error) notes.push(`<div class="note note-bad">Ingestion : ${esc(d.ingest_error)}</div>`);
+  if (!accs.length) notes.push(`<div class="note note-info">Aucun relevé reçu pour l'instant. Le pont s'installe sur le VPS
+    (<span class="mono">docs/PONT_VPS.md</span> du dépôt Track Record) ; côté Mac, Syncthing dépose les relevés dans
+    <span class="mono">~/Projets/Horacle Track Record/data/inbox/vps-1/</span>.</div>`);
+  if (d.missing && d.missing.length) notes.push(`<div class="note note-warn">Déclarés dans <span class="mono">accounts.yaml</span> sans relevé :
+    ${d.missing.map((m) => `${esc(m.label || "")} <span class="mono">${esc(m.login)}</span>`).join(", ")}.</div>`);
+  const strat = (d.strategies || []).map((x) => `<tr><td class="mono">${esc(x.strategy)}</td><td>${esc(x.name || "")}<div class="muted">${esc(x.source || "")}</div></td>
+    <td class="r">${int(x.trades)}</td><td class="r">${int(x.open)}</td><td class="r ${sign(x.net)}">${num(x.net)}</td><td class="r">${pct(x.win_rate, 0)}</td>
+    <td class="r">${num(x.profit_factor)}</td><td class="r">${num(x.avg)}</td><td class="mono muted">${esc((x.accounts || []).join(", "))}</td></tr>`);
+  const errs = (d.errors || []).map((e) => `<tr><td class="mono muted cut" title="${esc(e.path)}">${esc(String(e.path).replace(/^\/Users\/[^/]+/, "~"))}</td><td class="neg">${esc(e.msg)}</td><td class="nowrap muted">${esc(ago(e.at))}</td></tr>`);
+  $("#v-body").outerHTML = `${notes.join("")}
+    ${kpis([["Comptes suivis", int(real.length), accs.length > real.length ? `${accs.length - real.length} de test` : ""],
+      ["Muets", int(mute), "relevé > 3 min", mute ? "neg" : ""],
+      ["Règle violée", int(breached), "journalière ou perte max", breached ? "neg" : ""],
+      ["Marge journalière min.", margins.length ? pct(Math.min(...margins), 2) : "—", "équité − plancher du jour", margins.length && Math.min(...margins) < 0.01 ? "warn" : ""],
+      ["Ingestion", ing.at ? esc(ago(ing.at)) : "—", ing.files != null ? `${int(ing.files)} fichier(s) lus` : ""]], "kpi-grid-5")}
+    ${card("Comptes", table(["Compte", "Firme · phase", "Relevé", ">Solde", ">Équité", ">Jour", ">TWR", ">Creux", ">Marge jour", ">Marge max", "Objectif", ">Écart"],
+      trackRows(accs), "Aucun compte."), { tag: "lu tel quel dans le Track Record · heure serveur MT5" })}
+    ${card("Stratégies en live", table(["Stratégie", "Nom", ">Trades", ">Ouverts", ">Net", ">Gagnants", ">PF", ">Moy.", "Comptes"], strat, "Aucun trade relevé."),
+      { tag: "magic → stratégie : config/strategies.yaml" })}
+    ${errs.length ? card("Fichiers illisibles", table(["Fichier", "Erreur", "Quand"], errs)) : ""}`;
+};
+
 function backupsCard(b) {
   if (!b) return "";
   const rows = b.databases.map((d) => {
@@ -788,6 +886,7 @@ async function onAction(t) {
   if (a === "goto") { location.hash = t.dataset.tab; return; }
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
   if (a === "log") { S.logSvc = t.dataset.id; location.hash = "journal"; return; }
+  if (a === "track-acc") { trackDetail(t.dataset.login).catch((e) => toast(e.message, true)); return; }
   if (t.classList.contains("busy")) return;
   t.classList.add("busy");
   try {

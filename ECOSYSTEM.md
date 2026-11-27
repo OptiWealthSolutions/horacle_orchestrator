@@ -1,6 +1,6 @@
 # Écosystème Horacle — mode d'emploi des agents
 
-> Généré par Horacle Orchestrator (http://127.0.0.1:8700) le 2026-11-27 17:13. Ne pas éditer à la main.
+> Généré par Horacle Orchestrator (http://127.0.0.1:8700) le 2026-11-27 17:41. Ne pas éditer à la main.
 
 ## Règles communes (tous les agents : Claude, Gemini, Antigravity, Codex)
 
@@ -16,7 +16,8 @@
    `curl -s -X POST http://127.0.0.1:8700/api/services/<service>/restart` (ou outil MCP `service_action`). Le front statique
    n'a pas besoin de relance ; un front compilé (Vite) demande `npm run build`.
 5. **Committer** avec le trailer `Co-Authored-By:` de l'agent (Claude, Gemini) : le journal ci-dessous attribue
-   chaque commit à son agent.
+   chaque commit à son agent. **Fin de journée / fin de chantier (conseillé)** : vérifier `git status`, lancer les
+   tests, committer puis `git push` vers GitHub (avec accord utilisateur si besoin).
 6. **Noter** chaque modification qui compte pour les autres (nouvelle route, port, migration, décision) :
    `curl -s -X POST http://127.0.0.1:8700/api/changes/note -H 'content-type: application/json' -d '{"project":"<id>","agent":"claude","branch":"<branche>","text":"…"}'`
    (ou outil MCP `log_change`).
@@ -37,14 +38,15 @@
 | Research Platform (`research`) | `/Users/leolombardini/Projets/Research Platform` | `main` | `main` | ok | `research-api` :8001, `research-web` :3001, `research-ingest` |
 | Horacle OS (`os`) | `/Users/leolombardini/Projets/horacle_ecosystem` | `main` | `main` | à faire | `os-app` |
 | Apply Tracker (`apply`) | `/Users/leolombardini/Documents/apply_tracker_H` | `main` | `main` | ok | `apply-api` :8002, `apply-web` :5173 |
+| Track Record (`track`) | `/Users/leolombardini/Projets/Horacle Track Record` | `main` | `main` | ok | `track-api` :8840 |
 
 ### Thanos
 
 - Dossier : `/Users/leolombardini/Projets/Thanos`
-- Branche servie : **`develop`** · actuelle : `develop` · 42 fichier(s) non committé(s)
+- Branche servie : **`develop`** · actuelle : `develop` · 44 fichier(s) non committé(s)
 - Règle : feature/*, strategy/*, hypothesis/*, fix/*, engine/* partent de develop et y reviennent ; develop → main quand stable (CLAUDE.md §12)
 - Service `thanos-ui` — Thanos UI · ui · :8050 · process (orchestrateur) · **code modifié après le lancement : à relancer pour servir la version actuelle**
-- **info** : 32 fichier(s) de code non committé(s) sur « develop »
+- **info** : 34 fichier(s) de code non committé(s) sur « develop »
 
 ### PropFirm Research Lab
 
@@ -91,11 +93,25 @@
 - Service `apply-api` — API + UI · ui · :8002 · process (orchestrateur)
 - Service `apply-web` — Front Vite (dev) · dev · :5173 · process (orchestrateur)
 
+### Track Record
+
+- Dossier : `/Users/leolombardini/Projets/Horacle Track Record`
+- Branche servie : **`main`** · actuelle : `main`
+- Règle : main servie par :8840 ; feature/* et fix/* fusionnés dans main une fois les tests verts
+- Service `track-api` — API Track Record · api · :8840 · process (orchestrateur)
+
 ## Journal (14 jours, plus récent d'abord)
 
 
 #### 2026-11-27
 
+- 17:39 `a9b210e` Track Record · `main` · claude · fusion — Merge fix/inbox-versions
+- 17:39 `7523dd0` Track Record · `fix/inbox-versions` · claude — fix(ingest): ignorer la corbeille Syncthing, la recommander côté Mac
+- 17:38 `d1a357a` Track Record · `fix/inbox-versions` · claude · fusion — Merge feature/pont-vps : reporter MT5, ingestion, API
+- 17:38 `29e3f24` Track Record · `feature/pont-vps` · claude — feat(reporter): EA et service MQL5 de relevé en lecture seule
+- 17:38 `07debc1` Track Record · `feature/pont-vps` · claude — feat(ingest): inbox → base dérivée, métriques, règles prop firm, API :8840
+- 17:38 `a23f323` Track Record · `feature/pont-vps` · claude — docs: installation du pont VPS, contrat des fichiers, journal des mises à jour
+- 17:29 `6cdcb33` Track Record · `fix/inbox-versions` · claude — chore: squelette du dépôt Horacle Track Record
 - 16:20 `1bf63ab` Horacle OS · `main` · gemini — Sync Horacle ecosystem agent rules
 - 16:18 `064cf8f` PropFirm Research Lab · `live-ftmo-horaclepf` · gemini — Sync Horacle UI (sticky/responsive navbar + Dashboard link)
 - 16:18 `8496b70` Thanos · `develop` · gemini — Sync Horacle UI (sticky/responsive navbar + Dashboard link) & agent rules
@@ -441,10 +457,3 @@
 - 22:36 `907a68e` Thanos · `hypothesis/H001-NAS_vol_level` · claude — H001: executed research notebook with holdout confirmation
 - 22:36 `cc06b42` Thanos · `hypothesis/H002-yz_band_reversion` · humain · fusion — Merge branch 'feature/hypothesis-study-engine' into hypothesis/H002-yz_band_reversion
 - 22:36 `3d35857` Thanos · `hypothesis/H001-NAS_vol_level` · humain · fusion — Merge branch 'feature/hypothesis-study-engine' into hypothesis/H001-NAS_vol_level
-- 22:36 `75f0e2f` Thanos · `feature/hypothesis-study-engine` · claude — Notebook builder tolerates results saved before newer grid columns
-- 22:34 `3835e88` Thanos · `hypothesis/H001-NAS_vol_level` · claude — H001: conclusion of the holdout confirmation
-- 22:34 `3ee54de` Thanos · `hypothesis/H002-yz_band_reversion` · claude — H002: conclusion, rejected on US100 2022-2026
-- 22:34 `b90f100` Thanos · `hypothesis/H003-midday_range` · claude — H003: conclusion, rejected on US100 2022-2026
-- 22:33 `1a384ad` Thanos · `hypothesis/H003-midday_range` · claude — H003: 5 pre-registered tests run on US100 MT5 ticks and recorded
-- 22:33 `e98f9b8` Thanos · `hypothesis/H001-NAS_vol_level` · claude — H001: holdout confirmation recorded on US100 (not passed); lesson on ledger branch hygiene
-- 22:33 `4dd316c` Thanos · `hypothesis/H002-yz_band_reversion` · claude — H002: 18 pre-registered cells run on US100 MT5 ticks and recorded
