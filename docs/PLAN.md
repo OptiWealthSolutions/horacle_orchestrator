@@ -67,6 +67,13 @@ recherche publiée, stratégies testées, avancement des projets, journée d'app
   Research Platform et Apply Tracker) : branche servie, worktree pour les chantiers, ports, relance par l'orchestrateur,
   notes. Non committé dans les dépôts.
 
+## v0.7 — salle de marché : Track Record et feuille de route (2026-11-27)
+
+- Feuille de route de l'écosystème par axe : `docs/FEUILLE_DE_ROUTE.md` ; journal : `docs/MISES_A_JOUR.md`.
+- Projet **Track Record** (`~/Projets/Horacle Track Record`, dépôt privé) : reporter MT5 lecture seule sur le VPS,
+  Syncthing vers le Mac, API :8840. Vue **Live** (comptes, règles prop firm, stratégies en live, détail).
+- Orchestrateur versionné par git (local).
+
 ## Prochaines étapes proposées (à valider)
 
 | # | Idée | Pourquoi | Coût |
