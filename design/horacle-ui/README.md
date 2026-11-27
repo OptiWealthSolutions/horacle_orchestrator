@@ -16,7 +16,7 @@ Une seule identité pour l'Orchestrator, Thanos, le PropFirm Research Lab, Resea
 | Fichier | Rôle |
 |---|---|
 | `horacle.css` | jetons (`--ho-*`) et composants préfixés `ho-` (aucune collision avec Tailwind ou les classes d'un projet) |
-| `horacle.js` | injecte la **barre d'écosystème** en haut de chaque page : marque HORACLE → Orchestrator, liens vers chaque app (l'app courante soulignée), date et heure. Aucune requête réseau. |
+| `horacle.js` | injecte la **même barre** en haut de chaque page de chaque application : marque HORACLE → Dashboard, puis les sections du desk (Dashboard · Macro · Live · Stratégies → Thanos · PropFirm · Recherche → Research Platform · Digest · Perso · Système). La section active est reconnue par le port (ou l'ancre dans l'orchestrateur). Pas d'horloge : l'heure n'est affichée qu'une fois, sur le Dashboard. Aucune requête réseau. |
 
 Chaque projet en garde une **copie exacte** (jamais éditée sur place). Source unique ici ; diffusion et contrôle :
 
@@ -28,7 +28,7 @@ scripts/design_sync.sh push    # recopie la source dans chaque projet (puis rebu
 ## Structure de page commune
 
 ```
-┌ barre d'écosystème (30 px, injectée)  HORACLE | Thanos  PropFirm Research Lab  Research  Apply  Hub      mer. 25 nov. · 22:40
+┌ barre d'écosystème (42 px, injectée)  HORACLE | Dashboard  Macro  Live  Stratégies  PropFirm  Recherche  Digest  Perso  Système
 ├ en-tête  .ho-header   h1 nom de l'app + p sous-titre             à droite : état, actions (.ho-header-right)
 ├ onglets  .ho-tabs     Onglet actif souligné 2 px noir, les autres gris
 └ contenu  cartes .ho-card à filet 1 px, titres de section en capitales 11 px

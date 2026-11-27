@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import re
 import time
 from datetime import date, datetime
 from pathlib import Path
@@ -223,8 +224,10 @@ def proplab_baskets(refresh: bool = False):
 
 
 @app.get("/api/hub")
-def hub_view(refresh: bool = False):
-    return hub.desk(refresh=refresh)
+def hub_view(refresh: bool = False, date: str | None = None):
+    if date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+        return {"ok": False, "error": "date attendue au format AAAA-MM-JJ"}
+    return hub.desk(date, refresh=refresh)
 
 
 @app.get("/api/hub/models")

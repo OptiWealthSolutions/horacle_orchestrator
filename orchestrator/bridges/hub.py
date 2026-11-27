@@ -1,8 +1,10 @@
 """Horacle Hub : API FastAPI sur :8000. Modèles (`/api/models`, `/api/status/{id}`, `/api/refresh/{id}`)
 et daily macro (`/api/daily_digest`). Accès admin local via `HH_LOCAL_ADMIN=1` côté Hub (boucle locale).
 
-Le desk ne lit que quatre blocs du Hub : Edge Finder, ELSM, Zones monétaires, Daily Macro (`DESK_MODELS`).
-Les chiffres sont repris tels quels ; seul le tri et la coupe (top N) sont faits ici."""
+Le desk ne lit que quatre blocs du Hub : Edge Finder, ELSM, Zones monétaires, Daily Macro (`DESK_MODELS`),
+plus les thèses du Hub (`/api/theses`). Les chiffres sont repris tels quels ; seuls le tri, la coupe (top N),
+l'échantillonnage hebdomadaire des séries et le passage fraction → % (CPI, taux réel) sont faits ici.
+Caches courts (30 s) : une analyse régénérée côté Hub (Claude, Gemini) apparaît dans la vue Macro à la sonde suivante."""
 
 from __future__ import annotations
 
@@ -60,7 +62,7 @@ def _strip_md(s: str) -> str:
 
 
 @safe
-@cached(600)
+@cached(60)
 def daily_macro() -> dict:
     d = _get("/api/daily_digest")
     rep = d.get("report") or {}
@@ -110,22 +112,86 @@ def _elsm(d: dict | None) -> dict | None:
             "pairs": [{k: p.get(k) for k in keep} for p in pairs[:10]]}
 
 
+# Séries macro par zone (`macro_data` du modèle monetary_zones) : (clé, libellé, facteur vers %)
+SERIES = (("CPI_YOY", "Inflation a/a", 100.0), ("RATE", "Taux directeur", 1.0), ("REAL_RATE", "Taux réel", 100.0))
+SERIES_WEEKS = 156  # trois ans, un point par semaine (une séance sur cinq)
+
+
+def _series(mz: dict) -> dict:
+    dates = mz.get("dates") or []
+    idx = list(range(len(dates) - 1, -1, -5))[:SERIES_WEEKS][::-1]
+    out = {}
+    for key, label, mult in SERIES:
+        vals = (mz.get(key) or {}).get("values") or []
+        if len(vals) != len(dates) or not idx:
+            continue
+        out[key] = {"label": label, "unit": "%", "dates": [dates[i] for i in idx],
+                    "values": [None if vals[i] is None else round(vals[i] * mult, 3) for i in idx]}
+    return out
+
+
 def _zones(d: dict | None) -> dict | None:
     if not d:
         return None
-    keep = ("zone", "name", "rang", "bias", "expected_return_5j", "expected_return_21j", "health_status")
+    keep = ("zone", "name", "rang", "bias", "expected_return_5j", "expected_return_21j",
+            "inflation_score", "inflation_pct", "growth_score", "growth_pct", "employment_score", "employment_pct",
+            "health_score", "health_status", "strategic_pb", "tactical_pb")
+    md = d.get("macro_data") or {}
     zones = sorted(d.get("zones") or [], key=lambda z: z.get("rang") or 99)
-    return {"as_of": d.get("as_of"), "zones": [{k: z.get(k) for k in keep} for z in zones]}
+    return {"as_of": d.get("as_of"), "kpis": d.get("kpis") or {},
+            "zones": [{**{k: z.get(k) for k in keep}, "series": _series(md.get(z.get("zone")) or {})} for z in zones]}
 
 
 @safe
-@cached(120)
-def desk() -> dict:
-    """Les quatre blocs du desk, en parallèle ; un bloc absent n'empêche pas les autres."""
-    with ThreadPoolExecutor(4) as ex:
+@cached(30)
+def digest(date: str | None = None) -> dict:
+    """Daily macro complet, tel que la page Daily Digest du Hub l'affiche (mêmes sections, mêmes thèses)."""
+    d = _get("/api/daily_digest", **({"date": date} if date else {}))
+    rep = d.get("report") or {}
+    if rep.get("status") != "ok":
+        return {"ok": False, "error": f"daily digest du Hub : {rep.get('status') or d.get('status')}"}
+    parsed = rep.get("parsed") or {}
+    an = rep.get("analytics") or {}
+    z, ch = an.get("zscores") or {}, an.get("window_change_pct") or {}
+    movers = [{"name": k, "pct": ch[k], "z": v} for k, v in z.items() if v is not None and ch.get(k) is not None]
+    movers.sort(key=lambda x: -abs(x["z"]))
+    refs = {k: {f: r.get(f) for f in ("title", "institution", "source", "url", "published_date")}
+            for k, r in (rep.get("research_refs") or {}).items() if isinstance(r, dict)}
+    return {"ok": True, "date": rep.get("date"), "available_dates": rep.get("available_dates") or [],
+            "generated_utc": d.get("generated_utc"), "title": parsed.get("title"), "subtitle": parsed.get("subtitle"),
+            "sections": parsed.get("sections") or [], "theses": (rep.get("theses") or {}).get("theses") or [],
+            "theses_levels": an.get("theses") or {}, "refs": refs, "movers": movers[:16], "window": an.get("window"),
+            "ust_curve": an.get("ust_curve"), "errors": rep.get("errors") or [], "warnings": rep.get("warnings") or []}
+
+
+THESIS_KEEP = ("id", "ticker", "title", "direction", "status", "horizon", "entry_price", "target_price", "target_price_2",
+               "invalidation_price", "entry_zone_low", "entry_zone_high", "spot_live", "created_at", "activated_at",
+               "target_date", "closed_at", "exit_reason", "r_multiple", "r_realized", "confidence_pct",
+               "confidence_label", "macro_quality_score", "macro_pure", "quant_pure", "conclusion", "inval_potential",
+               "execution_mode")
+LIVE_STATUS = {"EN_COURS": 0, "EN_ATTENTE": 1}
+
+
+@safe
+@cached(30)
+def theses() -> dict:
+    """Thèses du Hub : actives d'abord (en cours, en attente), puis les plus récentes."""
+    d = _get("/api/theses")
+    lst = [{k: t.get(k) for k in THESIS_KEEP} for t in d.get("theses") or []]
+    lst.sort(key=lambda t: t.get("created_at") or "", reverse=True)
+    lst.sort(key=lambda t: LIVE_STATUS.get(t.get("status"), 9))
+    return {"ok": True, "theses": lst, "kpis": d.get("kpis") or {}}
+
+
+@safe
+@cached(30)
+def desk(date: str | None = None) -> dict:
+    """Les blocs du desk, en parallèle ; un bloc absent n'empêche pas les autres."""
+    with ThreadPoolExecutor(5) as ex:
         futs = {m: ex.submit(_data, m) for m in DESK_MODELS}
-        mac = ex.submit(daily_macro)
+        dig = ex.submit(digest, date)
+        th = ex.submit(theses)
         got = {m: f.result() for m, f in futs.items()}
     return {"ok": True, "models": [got[m][1] for m in DESK_MODELS],
             "edge_finder": _edge(got["edge_finder"][0]), "elsm": _elsm(got["elsm"][0]),
-            "zones": _zones(got["monetary_zones"][0]), "macro": mac.result()}
+            "zones": _zones(got["monetary_zones"][0]), "digest": dig.result(), "theses": th.result()}
