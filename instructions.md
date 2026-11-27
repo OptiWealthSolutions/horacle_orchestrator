@@ -14,6 +14,7 @@ Le cockpit local de l'écosystème Horacle. Il **orchestre** sans rien posséder
 | Horacle Hub | `~/Projets/Horacle Hub` | API+UI :8000 (launchd `io.horacle.hub`), jobs TradingView / M3v4 | HTTP `/api/models`, `/api/status`, `/api/refresh`, `/api/daily_digest` |
 | Research Platform | `~/Projets/Research Platform` | API+MCP :8001, web :3001, ingestion (launchd `io.optiwealth.research.*`) | HTTP `/mcp/*` (voir son `MCP_DOCUMENTATION.md`) |
 | Apply Tracker | `~/Documents/apply_tracker_H` | API+UI :8002, front Vite :5173 (process) | HTTP `/api/analytics`, `/api/digest`, `/api/applications` |
+| Track Record | `~/Projets/Horacle Track Record` | API :8840 (process, `htr serve`) | HTTP `/api/status`, `/api/accounts/{login}`, `/api/strategies` ; relevés MT5 du VPS par Syncthing |
 | Horacle OS | `~/Projets/horacle_ecosystem` | app macOS `Horacle OS.app` | SQLite `~/Library/Application Support/Horacle OS/horacle.db` en **lecture seule** |
 
 L'orchestrateur tourne sur **http://127.0.0.1:8700**, en service launchd `io.horacle.orchestrator` (RunAtLoad,
@@ -103,6 +104,12 @@ uv run ruff check .
 
 ## 7. Façon de travailler
 
+- **Feuille de route** : `docs/FEUILLE_DE_ROUTE.md` (rôle de chaque application, axes A à G, ordre). La lire
+  avant toute évolution qui touche plusieurs projets.
+- **Mises à jour** : chaque changement notable est noté dans `docs/MISES_A_JOUR.md` (date, axe, quoi, dépôt · branche,
+  agent), dans le même commit.
+- **Branches** : une branche par famille de changements (`feature/<axe>-…`, `fix/…`, `docs/…`), dans un worktree,
+  fusionnée dans `main` une fois tests et lint verts.
 - Lire `docs/PLAN.md` (feuille de route, décisions) avant une évolution.
 - Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`.
 - Toute chaîne venue d'un autre projet passe par `esc()` côté UI ; toute URL par `safeUrl()`.
