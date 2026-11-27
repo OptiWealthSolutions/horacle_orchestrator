@@ -87,6 +87,7 @@ class Registry:
     retention_days: int = 7
     backup_hour: int = 3
     backup_days: int = 7
+    refresh_hours: tuple[int, ...] = (7, 12, 20)
     projects: dict[str, Project] = field(default_factory=dict)
     databases: dict[str, Database] = field(default_factory=dict)
     services: dict[str, Service] = field(default_factory=dict)
@@ -109,6 +110,7 @@ def load(path: Path = REGISTRY_PATH) -> Registry:
         retention_days=int(orch.get("retention_days", 7)),
         backup_hour=int(orch.get("backup_hour", 3)),
         backup_days=int(orch.get("backup_days", 7)),
+        refresh_hours=tuple(sorted({int(h) for h in orch.get("refresh_hours", (7, 12, 20)) if 0 <= int(h) <= 23})),
     )
     for p in raw.get("project", []):
         proj = Project(**p)

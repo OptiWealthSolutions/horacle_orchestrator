@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import os
 import re
 import time
 from datetime import date, datetime
@@ -14,12 +15,13 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import backups, changes, control, digest, drift, health, registry, store
+from . import backups, changes, control, digest, drift, health, refresh, registry, store
 from .bridges import applytracker, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
 REG = registry.load()
+PREVIEW = bool(os.environ.get("HORACLE_PREVIEW"))  # copie de prévisualisation : pas d'actualisation planifiée
 DIGEST_HOUR = 7  # le digest du jour se construit seul à partir de 07:00 (heure locale)
 CHANGES_EVERY = 300  # journal git + ECOSYSTEM.md toutes les 5 min
 DRIFT_EVERY = 300    # écarts git (≈ 0,8 s de CPU par passage) : toutes les 5 min, pas à chaque échantillon
@@ -87,6 +89,10 @@ async def _sampler() -> None:
             # sauvegarde quotidienne des bases (lecture seule), à partir de backup_hour ou au réveil du Mac
             if datetime.now().hour >= REG.backup_hour and not backups.has_today():
                 await _backup_once("automatique")
+            # actualisation commune (07:00, 12:00, 20:00) : rattrape le dernier créneau échu non fait
+            slot = refresh.due_slot(REG.refresh_hours)
+            if slot and not PREVIEW and slot != refresh.last_slot() and not _refresh_lock.locked():
+                asyncio.create_task(_refresh_once(slot, "boucle de l'orchestrateur"))
             if datetime.now().hour >= DIGEST_HOUR and store.load_digest(date.today().isoformat()) is None:
                 await asyncio.to_thread(digest.build)
                 store.log_event("digest", "build", True, "construction automatique")
@@ -96,6 +102,26 @@ async def _sampler() -> None:
 
 
 _backup_lock = asyncio.Lock()
+_refresh_lock = asyncio.Lock()
+DIGEST_SECOND_PASS = 600  # le Hub calcule ses modèles en tâche de fond : second digest 10 min après
+
+
+async def _refresh_once(slot: str | None, why: str) -> dict:
+    if _refresh_lock.locked():
+        return {"busy": "actualisation déjà en cours"}
+    async with _refresh_lock:
+        if slot and slot == refresh.last_slot():
+            return {"skipped": f"créneau {slot} déjà fait"}
+        res = await asyncio.to_thread(refresh.run, slot, why)
+
+    async def second_pass():
+        await asyncio.sleep(DIGEST_SECOND_PASS)
+        try:
+            await asyncio.to_thread(digest.build, True)
+        except Exception:
+            log.exception("digest (second passage)")
+    asyncio.create_task(second_pass())
+    return res
 
 
 async def _backup_once(why: str) -> dict:
@@ -251,9 +277,11 @@ def hub_refresh_all():
 
 @app.get("/api/research")
 def research_view(refresh: bool = False):
-    return {"overview": research.overview(refresh=refresh), "top": research.top_papers(24, 15, refresh=refresh),
-            "institutional": research.institutional(3, 15, refresh=refresh),
-            "arxiv": research.arxiv_latest(10, refresh=refresh), "board": research.board(7, refresh=refresh),
+    w = research.WINDOWS
+    return {"windows": w, "overview": research.overview(refresh=refresh),
+            "top": research.top_papers(w["top_hours"], 15, refresh=refresh),
+            "institutional": research.institutional(w["institutional_days"], 15, refresh=refresh),
+            "arxiv": research.arxiv_latest(10, refresh=refresh), "board": research.board(w["board_days"], refresh=refresh),
             "events": research.events(10, refresh=refresh)}
 
 
@@ -356,6 +384,34 @@ def handbook():
         return changes.HANDBOOK.read_text(encoding="utf-8")
     except OSError:
         raise HTTPException(404, "ECOSYSTEM.md pas encore généré")
+
+
+# ── actualisation commune ─────────────────────────────────────────────────
+
+@app.get("/api/refresh")
+async def refresh_status():
+    hours = REG.refresh_hours
+    job = (await health.launchd_table()).get(refresh.LABEL)
+    return {"hours": list(hours), "due": refresh.due_slot(hours), "last_slot": refresh.last_slot(),
+            "next": refresh.next_slot(hours), "running": _refresh_lock.locked(),
+            "actions": [{"project": p, "what": w} for p, w, _ in refresh.ACTIONS],
+            "launchd": {"label": refresh.LABEL, "loaded": job is not None},
+            "runs": store.events_of("refresh", 40)}
+
+
+@app.post("/api/refresh/run")
+async def refresh_run(slot: str = "manual"):
+    """slot=auto : créneau échu du jour, une seule fois (agent launchd) ; sinon actualisation manuelle immédiate."""
+    if _refresh_lock.locked():
+        return {"ok": True, "busy": True}
+    if slot == "auto":
+        due = refresh.due_slot(REG.refresh_hours)
+        if not due or due == refresh.last_slot():
+            return {"ok": True, "skipped": due or "aucun créneau échu"}
+        asyncio.create_task(_refresh_once(due, "agent launchd"))
+        return {"ok": True, "started": due}
+    asyncio.create_task(_refresh_once(None, "manuel"))
+    return {"ok": True, "started": "manuel"}
 
 
 # ── digest ─────────────────────────────────────────────────────────────────

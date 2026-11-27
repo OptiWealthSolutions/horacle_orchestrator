@@ -6,6 +6,14 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **D0 / G** — **Digest dans le Dashboard**, juste au-dessus des serveurs (l'onglet Digest disparaît ; `#digest` mène au
+  Dashboard), repeint dès qu'il est régénéré. **Barre 1.2** : Macro et Recherche côte à côte, 56 px, police 15,5 px,
+  une seule police (`--ho-mono` = police système). **Rien en dur** : sections du daily macro reconnues par leur titre,
+  nombre de zones, fenêtres Research (`windows`), adresses des applications et des API tirées du registre ; la vue
+  Recherche se relit toutes les 60 s. **Actualisation commune** à 07:00, 12:00 et 20:00 (`refresh_hours`) : modèles du
+  desk du Hub, ingestion Research, relevés Track Record, relève des offres Apply, relecture Thanos / banc / Horacle OS,
+  puis digest (second passage 10 min après) ; agent launchd `io.horacle.refresh` (`scripts/refresh_job.sh`), rattrapé
+  au réveil, plus rattrapage par la boucle de l'orchestrateur. *(Horacle Orchestrator · feature/dashboard-refresh · Claude Code)*
 - **D0** — **Macro en trois sous-onglets** (`#macro/daily|theses|scoreboard`) : Daily macro condensé, cartes de thèses
   agrandies, Scoreboard (zones, Edge Finder, ELSM). ELSM : valeur de chaque pilier par zone et par paire, sans Sharpe,
   DSR ni IR. Edge Finder : Δ 1 j / 1 sem., trois moteurs du score, vol., carry, taille, HRP, prochain événement.

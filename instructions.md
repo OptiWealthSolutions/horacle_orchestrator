@@ -51,7 +51,9 @@ orchestrator/
   control.py             start / stop / restart, transitions, journal des logs
   store.py               SQLite data/orchestrator.db : events, health_samples, digests
   backups.py             sauvegarde quotidienne des bases [[database]] (lecture seule), data/backups/
-  digest.py              digest quotidien (SQLite + data/digests/AAAA-MM-JJ.md), auto à 07:00
+  digest.py              digest quotidien (SQLite + data/digests/AAAA-MM-JJ.md), affiché sur le Dashboard au-dessus des serveurs
+  refresh.py             actualisation commune (refresh_hours : 07:00, 12:00, 20:00) : chaque projet relance ce que son API
+                         expose, puis digest ; agent launchd io.horacle.refresh (rattrapé au réveil) + rattrapage par la boucle
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
@@ -83,6 +85,7 @@ uv sync --all-extras          # dépendances (Python 3.12)
 ./start.sh --fg               # premier plan (débogage)
 ./kill.sh                     # arrêt de l'orchestrateur seul
 scripts/orchestrator_service.sh install|restart|status|uninstall   # service launchd io.horacle.orchestrator
+scripts/refresh_job.sh install|status|uninstall                    # agent launchd io.horacle.refresh (07:00, 12:00, 20:00)
 uv run pytest -q              # tests (registre, store, sécurité des actions)
 uv run ruff check .
 ```

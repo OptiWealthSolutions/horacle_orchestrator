@@ -23,6 +23,8 @@ Référence : `DESIGN.md` et `Thanos/src/thanos/ui/assets/style.css`. Les tokens
 2. Couleur = signal : `.pos` bleu, `.neg` rouge, `.warn` ambre. `sign(v)` choisit la classe d'un nombre signé.
 3. Chiffres : `num`, `pct`, `int` (format fr-FR), colonnes numériques alignées à droite.
 4. Toute chaîne externe → `esc()`. Toute URL externe → `safeUrl()` / `link()`. Jamais d'`innerHTML` brut.
-5. Densité : une carte = une question. Pas de sous-onglets dans une vue.
+5. Densité : une carte = une question. Pas de sous-onglets dans une vue (exception : Macro, `#macro/daily|theses|scoreboard`).
+8. Une seule police, la police système Apple, chiffres compris (`--mono` = `--font`, chiffres tabulaires).
+9. Rien en dur : fenêtres, adresses et libellés chiffrés viennent du registre ou des API (`windows`, `refresh_hours`, services).
 6. Mouvement : 0,15 s ease-out (survol), 0,18 s (fondu de vue). Rien d'autre.
 7. Vérifier dans le navigateur (`.claude/launch.json`, port 8700) à 800 px et à 1440 px.

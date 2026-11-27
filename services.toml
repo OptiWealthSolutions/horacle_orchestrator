@@ -22,6 +22,7 @@ sample_seconds = 60        # échantillonnage de la santé pour l'historique
 retention_days = 7
 backup_hour = 3            # sauvegarde quotidienne des bases à partir de 03:00 (ou au réveil du Mac)
 backup_days = 7            # nombre de jours de sauvegardes conservés
+refresh_hours = [7, 12, 20] # actualisation commune de tous les projets (agent launchd io.horacle.refresh + rattrapage au réveil)
 
 # ───────────────────────────── Projets ─────────────────────────────
 

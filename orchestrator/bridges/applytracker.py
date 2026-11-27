@@ -1,6 +1,7 @@
 """Apply Tracker (AlphaTracker, `~/Documents/apply_tracker_H`) : API FastAPI sur :8002.
 
-Lecture seule : `/api/analytics` (candidatures), `/api/digest` (offres scorées), `/api/applications`.
+Lecture : `/api/analytics` (candidatures), `/api/digest` (offres scorées), `/api/applications`.
+Action : `POST /api/sync` (relève des offres), déclenchée par l'actualisation commune.
 """
 
 from __future__ import annotations
@@ -56,3 +57,12 @@ def overview() -> dict:
                          for a in apps],
         "git": git_log(Path(REPO), 5),
     }
+
+
+@safe
+def sync() -> dict:
+    """Relève des offres exposée par l'API (flux ATS, vérification des liens, scoring) : peut durer plusieurs minutes."""
+    r = httpx.post(f"{BASE}/api/sync", timeout=900)
+    r.raise_for_status()
+    body = r.json()
+    return {"ok": True, "result": {k: v for k, v in body.items() if not isinstance(v, (list, dict))} if isinstance(body, dict) else body}

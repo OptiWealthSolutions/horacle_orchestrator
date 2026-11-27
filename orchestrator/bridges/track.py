@@ -52,3 +52,12 @@ def account(login: int) -> dict:
         return {"ok": True, **_get(f"/api/accounts/{int(login)}")}
     except httpx.HTTPStatusError as e:
         return {"ok": False, "error": f"compte {login} : HTTP {e.response.status_code}"}
+
+
+@safe
+def ingest() -> dict:
+    """Relit les relevés MT5 reçus du VPS (action exposée par l'API : POST /api/ingest)."""
+    r = httpx.post(f"{BASE}/api/ingest", timeout=120)
+    r.raise_for_status()
+    body = r.json()
+    return {"ok": True, "result": {k: body.get(k) for k in ("accounts", "files", "new", "errors") if k in body} if isinstance(body, dict) else body}
