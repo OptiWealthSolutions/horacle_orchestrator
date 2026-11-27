@@ -803,10 +803,10 @@ function efTable(ef) {
       <td><span class="bias ${BIAS_CLS(x.bias)}">${esc(x.bias)}</span>${x.score_impulse && x.score_impulse !== "Stable" ? `<div class="meta">${esc(x.score_impulse)}</div>` : ""}</td>
       <td class="r ${sign(x.score)}"><b>${int(x.score)}</b></td><td class="r">${delta(x.score_delta_1d)}</td><td class="r">${delta(x.score_delta_1w)}</td>
       <td><div class="drvs">${drv || '<span class="faint">—</span>'}</div></td>
-      <td class="r ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r">${x.vol_ann != null ? `${num(x.vol_ann, 1)} %` : "—"}</td>
+      <td class="r nowrap ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r nowrap">${x.vol_ann != null ? `${num(x.vol_ann, 1)} %` : "—"}</td>
       <td class="r">${x.carry != null ? sgn(x.carry) : "—"}</td>
       <td class="nowrap">${esc(x.size || "—")}<div class="meta">${esc(x.vol_regime || "")}</div></td>
-      <td class="r">${x.hrp_weight_pct ? `${num(x.hrp_weight_pct, 0)} %` : "—"}</td>
+      <td class="r nowrap">${x.hrp_weight_pct ? `${num(x.hrp_weight_pct, 0)} %` : "—"}</td>
       <td class="nowrap">${evTxt}</td><td class="r muted">${int(x.convergence)}/${int(x.conv_total)}</td></tr>`;
   }));
 }
