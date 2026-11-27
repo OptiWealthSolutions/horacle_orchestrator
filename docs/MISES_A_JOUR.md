@@ -6,6 +6,10 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **G** — **Thanos responsive** (charte 1.2.1) : `horacle.js` déduit l'application du port quand la page ne
+  passe pas `data-app` (cas de Dash), si bien que les règles `html[data-ho-app="thanos"]` s'appliquent enfin ; à moins
+  de 1100 px, tableaux qui défilent dans leur carte, textes longs à la ligne, grilles en une colonne. Vérifié à 375, 800
+  et 1440 px. *(Horacle Orchestrator · fix/thanos-responsive · Claude Code)*
 - **D0 / G** — **Digest dans le Dashboard**, juste au-dessus des serveurs (l'onglet Digest disparaît ; `#digest` mène au
   Dashboard), repeint dès qu'il est régénéré. **Barre 1.2** : Macro et Recherche côte à côte, 56 px, police 15,5 px,
   une seule police (`--ho-mono` = police système). **Rien en dur** : sections du daily macro reconnues par leur titre,
