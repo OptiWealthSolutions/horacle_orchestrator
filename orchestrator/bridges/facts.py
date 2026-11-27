@@ -4,12 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from . import applytracker, cached, horacle_os, hub, proplab, research, thanos, track
-
-
-@cached(60)
-def _hub_models():
-    return hub.models()
+from . import applytracker, horacle_os, hub, proplab, research, thanos, track
 
 
 def _f(label: str, value, sub: str = "") -> dict:
@@ -36,14 +31,15 @@ def _proplab():
 
 
 def _hub():
-    m = _hub_models()
-    mac = hub.daily_macro()
-    if not m.get("ok"):
-        return {"error": m.get("error")}
-    ready = sum(x["status"] == "ready" for x in m["models"])
-    computing = sum(x["status"] == "computing" for x in m["models"])
-    return {"facts": [_f("Modèles prêts", f"{ready}/{len(m['models'])}", f"{computing} en calcul" if computing else ""),
-                      _f("Daily macro", mac.get("date") or "—" if mac.get("ok") else "—")]}
+    d = hub.desk()
+    if not d.get("ok"):
+        return {"error": d.get("error")}
+    ready = sum(m.get("status") == "ready" for m in d["models"])
+    ef = d.get("edge_finder") or {}
+    k = ef.get("kpis") or {}
+    return {"facts": [_f("Régime", ef.get("regime") or "—"),
+                      _f("Meilleur achat", k.get("Best Buy") or "—", f"vente : {k.get('Best Sell') or '—'}"),
+                      _f("Modèles du desk", f"{ready}/{len(d['models'])}")]}
 
 
 def _research():

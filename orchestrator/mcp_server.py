@@ -59,8 +59,16 @@ def hub_refresh_model(model_id: str) -> dict:
 
 @mcp.tool()
 def hub_models() -> dict:
-    """Modèles du Horacle Hub avec statut de cache (ready / computing / idle / error) et âge."""
-    return _get("/api/hub")["models"]
+    """Modèles du Horacle Hub (les 31) avec statut de cache (ready / computing / idle / error) et âge."""
+    return _get("/api/hub/models")
+
+
+@mcp.tool()
+def hub_desk() -> dict:
+    """Les quatre blocs du Hub lus par le desk : Edge Finder (régime, scoreboard trié par |score|, allocation),
+    ELSM (rang des zones, paires validées, portefeuille WF top 5), Zones monétaires (rang, biais, rendement attendu),
+    Daily Macro. Chiffres du Hub tels quels."""
+    return _get("/api/hub")
 
 
 @mcp.tool()
