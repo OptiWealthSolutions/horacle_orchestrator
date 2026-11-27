@@ -50,7 +50,6 @@ orchestrator/
   health.py              sondes parallèles : TCP, HTTP, launchctl print, pgrep
   control.py             start / stop / restart, transitions, journal des logs
   store.py               SQLite data/orchestrator.db : events, health_samples, digests
-  shots.py               captures des interfaces (Chrome headless) pour les tuiles, data/shots/
   backups.py             sauvegarde quotidienne des bases [[database]] (lecture seule), data/backups/
   digest.py              digest quotidien (SQLite + data/digests/AAAA-MM-JJ.md), auto à 07:00
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
@@ -58,7 +57,8 @@ orchestrator/
   bridges/               un module par projet, lecture seule, cache mémoire court
   main.py                FastAPI : /api/* + UI statique
   mcp_server.py          serveur MCP stdio (client mince de l'API)
-web/                     index.html, style.css, app.js : sans build, vanilla JS
+web/                     index.html, style.css, app.js : sans build, vanilla JS ; paysages des tuiles
+                         générés en SVG (photo facultative : web/landscapes/<projet>.jpg)
 design/horacle-ui/       charte commune de l'écosystème (horacle.css, horacle.js, README, démo /ui/demo.html)
 ```
 

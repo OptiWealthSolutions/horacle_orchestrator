@@ -13,7 +13,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import backups, changes, control, digest, drift, health, registry, shots, store
+from . import backups, changes, control, digest, drift, health, registry, store
 from .bridges import applytracker, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
@@ -21,12 +21,22 @@ WEB = Path(__file__).resolve().parents[1] / "web"
 REG = registry.load()
 DIGEST_HOUR = 7  # le digest du jour se construit seul à partir de 07:00 (heure locale)
 CHANGES_EVERY = 300  # journal git + ECOSYSTEM.md toutes les 5 min
+DRIFT_EVERY = 300    # écarts git (≈ 0,8 s de CPU par passage) : toutes les 5 min, pas à chaque échantillon
+HISTORY_TTL = 60     # la bande 24 h ne change qu'à chaque échantillon (60 s)
+_hist_cache: tuple[float, dict] | None = None
+
+
+def history_cached() -> dict:
+    global _hist_cache
+    if _hist_cache is None or time.monotonic() - _hist_cache[0] > HISTORY_TTL:
+        _hist_cache = (time.monotonic(), store.history(24, 48))
+    return _hist_cache[1]
 
 _probe_cache: tuple[float, dict] | None = None
 _probe_lock = asyncio.Lock()
 
 
-async def states(max_age: float = 1.5) -> dict[str, dict]:
+async def states(max_age: float = 8.0) -> dict[str, dict]:
     """Sonde tout l'écosystème ; mutualisé entre onglets/clients pendant `max_age` secondes."""
     global _probe_cache
     async with _probe_lock:
@@ -64,17 +74,18 @@ async def _changes_once(why: str = "") -> dict:
 async def _sampler() -> None:
     while True:
         try:
-            raw = await health.probe_all(REG)
+            global _probe_cache
+            async with _probe_lock:
+                raw = await health.probe_all(REG)
+                _probe_cache = (time.monotonic(), raw)  # l'UI réutilise cette sonde
             if time.time() - _changes_at > CHANGES_EVERY:
                 await _changes_once()
             else:
-                await drift_state(50)
+                await drift_state(DRIFT_EVERY)
             store.add_samples([(sid, st["state"], st["latency_ms"]) for sid, st in raw.items()], REG.retention_days)
             # sauvegarde quotidienne des bases (lecture seule), à partir de backup_hour ou au réveil du Mac
             if datetime.now().hour >= REG.backup_hour and not backups.has_today():
                 await _backup_once("automatique")
-            # captures des interfaces : une fois par jour (seulement les images de plus de 24 h)
-            await _shots_once(raw)
             if datetime.now().hour >= DIGEST_HOUR and store.load_digest(date.today().isoformat()) is None:
                 await asyncio.to_thread(digest.build)
                 store.log_event("digest", "build", True, "construction automatique")
@@ -83,7 +94,6 @@ async def _sampler() -> None:
         await asyncio.sleep(REG.sample_seconds)
 
 
-_shots_lock = asyncio.Lock()
 _backup_lock = asyncio.Lock()
 
 
@@ -96,13 +106,6 @@ async def _backup_once(why: str) -> dict:
     store.log_event("backup", "run", not bad, f"{why} · {len(m['results']) - len(bad)}/{len(m['results'])} bases"
                     + (" · échecs : " + ", ".join(f"{r['id']} ({r.get('error')})" for r in bad) if bad else ""))
     return m
-
-
-async def _shots_once(raw: dict, only: str | None = None, force: bool = False) -> dict:
-    if _shots_lock.locked():
-        return {"busy": "capture déjà en cours"}
-    async with _shots_lock:
-        return await asyncio.to_thread(shots.capture, REG, raw, only, force)
 
 
 @contextlib.asynccontextmanager
@@ -143,7 +146,7 @@ def _svc(sid: str) -> registry.Service:
 @app.get("/api/ecosystem")
 async def ecosystem():
     st = await states()
-    hist = await asyncio.to_thread(store.history, 24, 48)
+    hist = history_cached()
     projects = []
     for p in REG.projects.values():
         svcs = []
@@ -220,8 +223,13 @@ def proplab_baskets(refresh: bool = False):
 
 
 @app.get("/api/hub")
-def hub_view():
-    return {"models": hub.models(), "macro": hub.daily_macro()}
+def hub_view(refresh: bool = False):
+    return hub.desk(refresh=refresh)
+
+
+@app.get("/api/hub/models")
+def hub_models_view():
+    return hub.models()
 
 
 @app.post("/api/hub/refresh/{model_id}")
@@ -233,11 +241,8 @@ def hub_refresh(model_id: str):
 
 @app.post("/api/hub/refresh-all")
 def hub_refresh_all():
-    m = hub.models()
-    if not m.get("ok"):
-        raise HTTPException(502, m.get("error"))
-    out = {x["id"]: hub.refresh(x["id"]) for x in m["models"] if x["status"] != "computing"}
-    store.log_event("hub:*", "refresh", all(v.get("ok") for v in out.values()), f"{len(out)} modèles")
+    out = {mid: hub.refresh(mid) for mid in hub.DESK_MODELS}  # le desk ne rafraîchit que ses modèles
+    store.log_event("hub:*", "refresh", all(v.get("ok") for v in out.values()), f"{len(out)} modèles du desk")
     return {"ok": True, "results": out}
 
 
@@ -281,28 +286,17 @@ def os_view(refresh: bool = False):
     return horacle_os.overview(refresh=refresh)
 
 
-# ── captures des interfaces ────────────────────────────────────────────────
+# ── paysages des tuiles (photos facultatives : web/landscapes/<projet>.jpg) ──────
 
-@app.get("/api/shots")
-def shots_list():
-    return shots.listing(REG)
-
-
-@app.get("/api/shots/{pid}.png")
-def shot_png(pid: str):
-    if pid not in REG.projects or not shots.path(pid).exists():
-        raise HTTPException(404, "pas de capture")
-    return FileResponse(shots.path(pid), media_type="image/png", headers={"Cache-Control": "max-age=86400"})
-
-
-@app.post("/api/shots/refresh")
-async def shots_refresh(project: str | None = None):
-    if project and project not in REG.projects:
-        raise HTTPException(404, f"projet inconnu : {project}")
-    res = await _shots_once(await states(0), only=project, force=True)
-    store.log_event(f"shots:{project or '*'}", "capture", all(v == "ok" or "hors ligne" in v for v in res.values()),
-                    ", ".join(f"{k} {v}" for k, v in res.items())[:300])
-    return {"ok": True, "results": res, "shots": shots.listing(REG)}
+@app.get("/api/landscapes")
+def landscapes():
+    d = WEB / "landscapes"
+    out: dict[str, str] = {}
+    if d.is_dir():
+        for f in sorted(d.iterdir()):
+            if f.suffix.lower() in {".jpg", ".jpeg", ".png", ".webp"} and f.stem in REG.projects:
+                out[f.stem] = f"/static/landscapes/{f.name}"
+    return out
 
 
 # ── sauvegardes des bases ──────────────────────────────────────────────────

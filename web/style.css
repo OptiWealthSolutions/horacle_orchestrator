@@ -233,10 +233,11 @@ select.input:focus, input.input:focus { border-color: var(--ink); }
 .tile-shot { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-bottom: 1px solid var(--line);
   background: var(--soft); cursor: default; }
 .tile-shot[data-act] { cursor: pointer; }
-.tile-shot img { width: 100%; height: 100%; object-fit: cover; object-position: top left; display: block;
-  filter: grayscale(1) contrast(1.02); transition: filter 0.15s ease-out; }
-.tile:hover .tile-shot img { filter: none; }
-.tile.off .tile-shot img { opacity: 0.45; }
+.tile-shot img, .tile-shot svg { width: 100%; height: 100%; object-fit: cover; display: block;
+  transition: filter 0.15s ease-out, opacity 0.15s ease-out; }
+/* paysages en couleur (demande explicite, exception à « couleur = signal ») ; éteint = désaturé */
+.tile.off .tile-shot img, .tile.off .tile-shot svg { filter: grayscale(0.85); opacity: 0.55; }
+.tile.off:hover .tile-shot img, .tile.off:hover .tile-shot svg { filter: grayscale(0.3); opacity: 0.8; }
 .tile-shot.icon { display: flex; align-items: center; justify-content: center; }
 .tile-shot.icon img { width: 34%; height: auto; object-fit: contain; }
 .tile-shot.empty { display: flex; align-items: center; justify-content: center; font-size: 11px; color: var(--faint);

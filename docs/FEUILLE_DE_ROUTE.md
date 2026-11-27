@@ -89,8 +89,9 @@ Où : `Horacle Hub`, `Research Platform` (chacun dans sa session), vue **Macro**
 
 | | Étape | Où |
 |---|---|---|
-| D1 | **Consensus des modèles** : une route du Hub qui expose, par zone / devise / actif, le signal de chaque modèle (sens, force, confiance, date) et leur accord | Hub |
-| D2 | **Faits macro extraits des articles** : chaque article reçu donne des lignes structurées (indicateur, zone, valeur, période, réel / prévision / consensus, source, date). `fxcalls.py` (appels de change des desks) en est le premier cas | Research Platform |
+| D1 | **Consensus des modèles** : une route du Hub qui expose, par zone / devise / actif, le signal de chaque modèle (sens, force, confiance, date) et leur accord. Brief : [`briefs/HUB_D1_consensus_desk.md`](briefs/HUB_D1_consensus_desk.md) | Hub |
+| D2 | **Faits macro extraits des articles** : chaque article reçu donne des lignes structurées (indicateur, zone, valeur, période, réel / prévision / consensus, source, date). `fxcalls.py` (appels de change des desks) en est le premier cas. Brief : [`briefs/RESEARCH_D2_faits_macro.md`](briefs/RESEARCH_D2_faits_macro.md) | Research Platform |
+| D0 | **Desk recentré sur 4 blocs du Hub** : Edge Finder (scoreboard + dashboard), ELSM, ranking des zones, daily macro digest. Les autres modèles restent dans le Hub et nourrissent Edge Finder | **fait** (2026-11-27) |
 | D3 | Le Hub lit les news, le ton des banques centrales et le calendrier chez Research Platform (client `research_mcp` existant) ; retrait de `news/` GDELT + lexique | Hub |
 | D4 | Vue **Macro** : par zone, la ligne des modèles (D1) à côté des faits et prévisions relevés dans les articles (D2) | Orchestrator |
 | D5 | Briefing desk du matin : régime, agenda du jour, positions ouvertes (A), stratégies dont le régime est défavorable | Orchestrator (digest) |

@@ -1,0 +1,2 @@
+Déposer ici une photo par application, nommée par l'identifiant du projet (thanos.jpg, proplab.webp, hub.jpg,
+research.jpg, track.jpg, os.jpg, apply.jpg). Elle remplace le paysage dessiné de la tuile. 16:9, ≤ 300 Ko.

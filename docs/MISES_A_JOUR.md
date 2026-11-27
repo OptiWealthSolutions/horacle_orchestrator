@@ -6,6 +6,19 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **D0** — Vue **Hub** recentrée sur le desk : Edge Finder (régime, crise, allocation HRP, scoreboard), ELSM (classement,
+  top 5 walk-forward, paires validées), ranking des zones, daily macro digest. `/api/hub` → `hub.desk()`, la liste
+  complète reste sur `/api/hub/models` ; « tout rafraîchir » ne touche que ces trois modèles. Outil MCP `hub_desk`.
+  *(Horacle Orchestrator · feature/desk-hub-briefs · Claude Code)*
+- **D1 / D2** — Briefs pour les sessions Hub et Research Platform : `docs/briefs/HUB_D1_consensus_desk.md`
+  (`GET /api/desk/consensus`), `docs/briefs/RESEARCH_D2_faits_macro.md` (`macro_facts`, `/api/macro/board`).
+  *(Horacle Orchestrator · feature/desk-hub-briefs · Claude Code)*
+- **G** — Tuiles du dashboard : paysages en couleur générés en SVG (un par projet, photo facultative dans
+  `web/landscapes/`). Captures Chrome headless retirées (`shots.py`). *(Horacle Orchestrator · feature/desk-hub-briefs · Claude Code)*
+- **G** — Performance : sonde partagée 8 s entre l'UI et l'échantillonneur, un seul `launchctl list` par sonde, PID
+  par port en cache (vérifié par signal 0), client HTTP réutilisé, historique 24 h en cache 60 s, écarts git toutes les
+  5 min, UI sondée toutes les 10 s et en pause onglet caché, DOM réécrit seulement s'il change.
+  *(Horacle Orchestrator · feature/desk-hub-briefs · Claude Code)*
 - **G1** — Orchestrateur versionné : premier commit de l'état v0.6, branches `feature/track-record` et
   `docs/feuille-de-route` fusionnées dans `main`. Pas encore de dépôt distant. *(Horacle Orchestrator · main · Claude Code)*
 - **A1** — Vue **Live** dans l'orchestrateur : projet `track`, service `track-api` (:8840), pont `bridges/track.py`,

@@ -27,7 +27,7 @@ recherche publiée, stratégies testées, avancement des projets, journée d'app
 
 - Rôles de service (`role` : ui, api, app, tool, dev, job). Une tuile par projet ; son interrupteur pilote le cœur
   (ui + api + app) via `POST /api/projects/{id}/{action}?scope=core`. Les serveurs de dev ne sont jamais pilotés en groupe.
-- Captures des interfaces (`orchestrator/shots.py`, Chrome headless) dans `data/shots/`, rafraîchies une fois par jour
+- Tuiles illustrées par des paysages en couleur générés en SVG (`landscape()` dans `web/app.js`), photo facultative dans `web/landscapes/` ; les captures Chrome headless (`shots.py`) sont retirées (v0.7, coût CPU)
   si le service tourne, bouton « Capture » par tuile ; icône de l'app pour Horacle OS.
 - Thanos : les 3 meilleurs Sharpe du ledger (meilleur run par stratégie × actif) et du dernier lot, en cartes.
 - PropFirm : plan d'achat le plus récent, paniers live A/B, attentes Monte-Carlo, portefeuilles enregistrés
