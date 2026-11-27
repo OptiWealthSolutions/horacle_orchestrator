@@ -119,7 +119,7 @@ décisions** : pourquoi on alloue, pourquoi on coupe, règle de retrait.
 
 | | Étape | Statut |
 |---|---|---|
-| G1 | Orchestrateur versionné (git local, branches par famille) | **fait** (2026-11-27) ; dépôt GitHub à créer |
+| G1 | Orchestrateur versionné (git local, branches par famille) | **fait** (2026-11-27) · `OptiWealthSolutions/horacle_orchestrator` |
 | G2 | Travail non committé : Thanos (32 fichiers de code), PropLab (15), `feature/horacle-ui` non poussée | à faire, dans chaque session |
 | G3 | Santé des données : âge du cache du Hub, dernier export MT5, dernier run Thanos, dernier relevé live | à faire |
 | G4 | Notification macOS quand un service tombe | à faire |

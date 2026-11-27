@@ -2,19 +2,24 @@
    Toute chaîne externe passe par esc() ; toute URL externe par safeUrl(). */
 "use strict";
 
-const TABS = [
+// Navigation : une section par fonction du desk (et non plus un onglet par projet).
+// `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
+const SECTIONS = [
   { id: "overview", label: "Dashboard" },
-  { id: "digest", label: "Digest" },
-  { id: "track", label: "Live", project: "track" },
-  { id: "thanos", label: "Thanos", project: "thanos" },
-  { id: "proplab", label: "PropFirm Research Lab", project: "proplab" },
-  { id: "hub", label: "Horacle Hub", project: "hub" },
-  { id: "research", label: "Research Platform", project: "research" },
-  { id: "os", label: "Horacle OS", project: "os" },
-  { id: "apply", label: "Apply Tracker", project: "apply" },
-  { id: "code", label: "Code" },
-  { id: "journal", label: "Journal" },
+  { id: "digest", label: "Digest", parts: ["digest"], scene: "os", sub: "ce qui a bougé dans l'écosystème, jour par jour" },
+  { id: "live", label: "Live", parts: ["track"], scene: "track", sub: "comptes MT5 du VPS, relevés par le Track Record" },
+  { id: "macro", label: "Macro", parts: ["hub"], scene: "hub", sub: "Edge Finder, ELSM, zones monétaires, daily macro" },
+  { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
+  { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
+  { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
+  { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
+const PART_TITLE = { thanos: "Thanos", proplab: "PropFirm Research Lab", os: "Horacle OS", apply: "Apply Tracker",
+  code: "Code et branches", journal: "Actions, logs et sauvegardes" };
+// Anciennes adresses (#thanos, #journal…) → section/partie
+const ALIAS = {};
+for (const sec of SECTIONS) for (const part of sec.parts || []) ALIAS[part] = sec.id;
+const sectionOf = (pid) => { const sec = SECTIONS.find((x) => (x.parts || []).includes(pid)); return sec ? (sec.parts.length > 1 ? `${sec.id}/${pid}` : sec.id) : "overview"; };
 const STATE_LABEL = { up: "en ligne", idle: "planifié", down: "arrêté", degraded: "dégradé",
   starting: "démarrage…", stopping: "arrêt…" };
 
@@ -197,62 +202,71 @@ const SCENES = {
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const hashStr = (x) => [...x].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
 
-function ridge(r, W, base, amp, kind) {
-  const f = [0.012 + r() * 0.01, 0.03 + r() * 0.02, 0.07 + r() * 0.04], ph = [r() * 6, r() * 6, r() * 6];
-  let d = `M0 ${180}`;
-  for (let x = 0; x <= W; x += 6) {
+function ridge(r, W, H, base, amp, kind) {
+  const k = 320 / Math.max(W, 320) * (W > 320 ? 2.2 : 1);  // bannière large : relief plus étiré
+  const f = [(0.012 + r() * 0.01) * k, (0.03 + r() * 0.02) * k, (0.07 + r() * 0.04) * k], ph = [r() * 6, r() * 6, r() * 6];
+  let d = `M0 ${H}`;
+  const step = Math.max(4, W / 60);
+  for (let x = 0; x <= W + step; x += step) {
     let y;
     if (kind === "peaks") y = base - amp * (Math.abs(Math.sin(x * f[0] + ph[0])) * 0.8 + Math.abs(Math.sin(x * f[1] + ph[1])) * 0.35 + Math.sin(x * f[2] + ph[2]) * 0.08);
     else if (kind === "dunes") y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.6 + Math.sin(x * f[1] * 0.6 + ph[1]) * 0.25);
-    else if (kind === "forest") y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.4 + Math.abs(Math.sin(x * 0.45 + ph[2])) * 0.35 + r() * 0.15);
+    else if (kind === "forest") y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.4 + Math.abs(Math.sin(x * 0.45 * k + ph[2])) * 0.35 + r() * 0.15);
     else y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.55 + Math.sin(x * f[1] + ph[1]) * 0.2);
-    d += ` L${x} ${y.toFixed(1)}`;
+    d += ` L${x.toFixed(0)} ${y.toFixed(1)}`;
   }
-  return d + ` L${W} 180 Z`;
+  return d + ` L${W + step} ${H} Z`;
 }
 
+// Scène dessinée pour une tuile (320 × 180) ou pour une bannière (large et basse) : les hauteurs suivent H.
 const LAND_CACHE = {};
-function landscape(pid) {
-  if (LAND_CACHE[pid]) return LAND_CACHE[pid];
-  const W = 320, H = 180, r = rng(hashStr(pid));
+function landscape(pid, W = 320, H = 180) {
+  const key = `${pid}-${W}x${H}`;
+  if (LAND_CACHE[key]) return LAND_CACHE[key];
+  const r = rng(hashStr(pid)), k = H / 180, kx = W / 320;
   const sc = SCENES[pid] || { kind: "hills", sky: [`hsl(${hashStr(pid) % 360} 60% 70%)`, "#f4efe6"], sun: "#fff", sunAt: [0.7, 0.3], layers: ["#9aa", "#788", "#566"] };
-  const id = `ls-${pid}`;
+  const id = `ls-${key}`;
   const stops = sc.sky.map((c, i) => `<stop offset="${(i / (sc.sky.length - 1)).toFixed(2)}" stop-color="${c}"/>`).join("");
   let g = `<defs><linearGradient id="${id}-s" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
     <radialGradient id="${id}-g"><stop offset="0" stop-color="${sc.sun}" stop-opacity=".55"/><stop offset="1" stop-color="${sc.sun}" stop-opacity="0"/></radialGradient>`;
   if (sc.water) g += `<linearGradient id="${id}-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.water[1]}"/><stop offset="1" stop-color="${sc.water[0]}"/></linearGradient>`;
   if (sc.aurora) g += `<linearGradient id="${id}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.aurora}" stop-opacity="0"/><stop offset=".6" stop-color="${sc.aurora}" stop-opacity=".45"/><stop offset="1" stop-color="${sc.aurora}" stop-opacity="0"/></linearGradient>`;
   g += `</defs><rect width="${W}" height="${H}" fill="url(#${id}-s)"/>`;
-  if (sc.stars) for (let i = 0; i < 46; i++) g += `<circle cx="${(r() * W).toFixed(1)}" cy="${(r() * H * 0.55).toFixed(1)}" r="${(0.3 + r() * 0.8).toFixed(2)}" fill="#fff" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
-  if (sc.aurora) for (let i = 0; i < 3; i++) g += `<path d="M${-20 + i * 30} ${70 + i * 6} C ${80 + i * 20} ${10 + i * 10}, ${190 - i * 15} ${90 - i * 12}, ${W + 20} ${30 + i * 14} L ${W + 20} ${60 + i * 14} C ${190 - i * 15} ${115 - i * 12}, ${80 + i * 20} ${40 + i * 10}, ${-20 + i * 30} ${95 + i * 6} Z" fill="url(#${id}-a)" opacity="${0.8 - i * 0.2}"/>`;
+  if (sc.stars) for (let i = 0; i < 46 * Math.max(1, kx / 2); i++) g += `<circle cx="${(r() * W).toFixed(1)}" cy="${(r() * H * 0.55).toFixed(1)}" r="${(0.3 + r() * 0.8).toFixed(2)}" fill="#fff" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
+  if (sc.aurora) for (let i = 0; i < 3; i++) {
+    const X = (v) => (v * kx).toFixed(1), Y = (v) => (v * k).toFixed(1);
+    g += `<path d="M${X(-20 + i * 30)} ${Y(70 + i * 6)} C ${X(80 + i * 20)} ${Y(10 + i * 10)}, ${X(190 - i * 15)} ${Y(90 - i * 12)}, ${X(340)} ${Y(30 + i * 14)} L ${X(340)} ${Y(60 + i * 14)} C ${X(190 - i * 15)} ${Y(115 - i * 12)}, ${X(80 + i * 20)} ${Y(40 + i * 10)}, ${X(-20 + i * 30)} ${Y(95 + i * 6)} Z" fill="url(#${id}-a)" opacity="${0.8 - i * 0.2}"/>`;
+  }
   const [sx, sy] = [sc.sunAt[0] * W, sc.sunAt[1] * H];
-  g += `<circle cx="${sx}" cy="${sy}" r="46" fill="url(#${id}-g)"/><circle cx="${sx}" cy="${sy}" r="${sc.kind === "night" ? 9 : 15}" fill="${sc.sun}"/>`;
-  const waterTop = sc.water ? (sc.kind === "sea" ? 112 : 128) : null;
+  g += `<circle cx="${sx}" cy="${sy}" r="${46 * k}" fill="url(#${id}-g)"/><circle cx="${sx}" cy="${sy}" r="${(sc.kind === "night" ? 9 : 15) * k}" fill="${sc.sun}"/>`;
+  const waterTop = sc.water ? (sc.kind === "sea" ? 112 : 128) * k : null;
   const n = sc.layers.length;
   sc.layers.forEach((c, i) => {
-    const base = (sc.water ? waterTop - 4 : 96) + i * (sc.water ? 7 : 22);
-    const amp = sc.kind === "sea" ? 6 : (sc.kind === "peaks" ? 58 : 30) * (1 - i / (n + 1.5));
-    g += `<path d="${ridge(r, W, base, amp, sc.kind)}" fill="${c}"/>`;
-    if (sc.fog && i < n - 1) g += `<rect y="${base - 10}" width="${W}" height="${H}" fill="#fff" opacity=".13"/>`;
+    const base = sc.water ? waterTop - 4 * k + i * 7 * k : (96 + i * 22) * k;
+    const amp = (sc.kind === "sea" ? 6 : (sc.kind === "peaks" ? 58 : 30) * (1 - i / (n + 1.5))) * k;
+    g += `<path d="${ridge(r, W, H, base, amp, sc.kind)}" fill="${c}"/>`;
+    if (sc.fog && i < n - 1) g += `<rect y="${base - 10 * k}" width="${W}" height="${H}" fill="#fff" opacity=".13"/>`;
   });
   if (sc.water) {
     g += `<rect y="${waterTop}" width="${W}" height="${H - waterTop}" fill="url(#${id}-w)"/>`;
-    for (let i = 0; i < 9; i++) { const y = waterTop + 6 + i * 6.5, w = 16 + r() * 50; g += `<rect x="${(sx - w / 2 + (r() - 0.5) * 30).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="1.4" fill="${sc.sun}" opacity="${(0.55 - i * 0.05).toFixed(2)}"/>`; }
+    for (let i = 0; i < 9; i++) { const y = waterTop + (6 + i * 6.5) * k, w = (16 + r() * 50) * k; g += `<rect x="${(sx - w / 2 + (r() - 0.5) * 30 * k).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0.6, 1.4 * k).toFixed(1)}" fill="${sc.sun}" opacity="${(0.55 - i * 0.05).toFixed(2)}"/>`; }
   }
-  return (LAND_CACHE[pid] = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`);
+  return (LAND_CACHE[key] = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`);
 }
 
-function landHtml(p, primary, on) {
-  const photo = S.landscapes && S.landscapes[p.id];
-  const art = photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : landscape(p.id);
-  return `<div class="tile-shot land" ${primary?.open && on ? `data-act="open" data-url="${esc(primary.open)}"` : ""}>${art}</div>`;
+function landArt(key, wide = false) {
+  const photo = S.landscapes && S.landscapes[key];
+  return photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : wide ? landscape(key, 1600, 60) : landscape(key);
+}
+function landHtml(p, tab) {
+  return `<div class="tile-shot land" data-act="goto" data-tab="${esc(tab)}" title="Vue ${esc(p.name)}">${landArt(p.id)}</div>`;
 }
 
 function projectTile(p) {
   const cs = coreState(p);
   const ui = p.services.find((s) => s.role === "ui") || p.services.find((s) => s.role === "app") || cs.core[0];
   const on = cs.on > 0 || cs.state === "starting";
-  const tab = TABS.find((t) => t.project === p.id)?.id || "overview";
+  const tab = sectionOf(p.id);
   const f = S.facts ? S.facts[p.id] : null;
   const st = ui?.status || {};
   const label = cs.busy ? STATE_LABEL[cs.state] : cs.state === "degraded" && cs.on < cs.core.length ? `partiel ${cs.on}/${cs.core.length}` : STATE_LABEL[cs.state];
@@ -265,9 +279,8 @@ function projectTile(p) {
   const actions = [];
   if (ui?.open && ["up", "degraded"].includes(st.state)) actions.push(btn("Ouvrir ↗", { act: "open", url: ui.open }));
   if (on && !cs.busy && ui && ui.control !== "app") actions.push(btn("Redémarrer", { act: "svc", id: ui.id, action: "restart" }));
-  actions.push(btn("Vue →", { act: "goto", tab }));
   return `<article class="tile project ${on ? "" : "off"}">
-    ${landHtml(p, ui, on)}
+    ${landHtml(p, tab)}
     <div class="tile-body">
       <div class="tile-head"><span class="tile-project mono">${esc(ports)}</span>
         <button class="switch ${on ? "on" : ""} ${cs.busy ? "pending" : ""}" data-act="project" data-scope="core" data-id="${esc(p.id)}"
@@ -283,33 +296,27 @@ function projectTile(p) {
   </article>`;
 }
 
-function tile(p, s) {
+function bgRow(p, s) {
   const st = s.status || { state: "down", detail: "" };
   const state = st.state;
   const busy = state === "starting" || state === "stopping";
   const on = isOn(s);
-  const action = on ? "stop" : "start";
-  const tab = TABS.find((t) => t.project === p.id)?.id || "overview";
-  const meta = [STATE_LABEL[state] || state, st.detail && s.kind === "job" ? st.detail : "", st.pid ? `PID ${st.pid}` : ""].filter(Boolean).join(" · ");
+  const label = STATE_LABEL[state] || state;
+  const detail = [label, st.detail && s.kind === "job" && st.detail !== label ? st.detail : "", st.pid ? `PID ${st.pid}` : ""].filter(Boolean).join(" · ");
   const h = s.history;
-  const actions = [];
-  if (s.open && (state === "up" || state === "degraded")) actions.push(btn("Ouvrir ↗", { act: "open", url: s.open }));
-  if (s.kind === "job" && on && !busy) actions.push(btn("Lancer", { act: "svc", id: s.id, action: "start" }));
-  if (s.control !== "app") actions.push(btn("Logs", { act: "log", id: s.id }));
-  return `<article class="tile compact ${on ? "" : "off"}">
-    <div class="tile-body">
-    <div class="tile-head"><span class="tile-project" data-act="goto" data-tab="${esc(tab)}">${esc(p.name)} · ${esc(ROLE_LABEL[s.role] || s.role)}</span>
-      <button class="switch ${on ? "on" : ""} ${busy ? "pending" : ""}" data-act="svc" data-id="${esc(s.id)}" data-action="${action}"
-        title="${on ? (s.kind === "job" ? "Désactiver" : "Éteindre") : (s.kind === "job" ? "Activer" : "Allumer")}" aria-label="${on ? "Éteindre" : "Allumer"} ${esc(s.name)}" ${busy ? "disabled" : ""}></button></div>
-    <h3 class="tile-name">${esc(s.name)}</h3>
-    <div class="tile-sub"><span class="tile-status"><i class="dot ${state}"></i>${esc(meta)}</span>
-      <span class="mono">${s.port ? ":" + s.port : s.kind === "job" ? "launchd" : ""}</span></div>
-    <div class="tile-desc">${esc(DESCR[s.id] || "")}</div>
-    <div class="tile-foot">
-      ${h ? `<div class="strip" title="disponibilité 24 h : ${h.uptime != null ? pct(h.uptime) : "—"}">${h.strip.map((x) => `<i class="${x || ""}"></i>`).join("")}</div>` : ""}
-      <div class="tile-actions">${actions.join("")}</div>
-    </div></div>
-  </article>`;
+  const acts = [];
+  if (s.open && (state === "up" || state === "degraded")) acts.push(btn("Ouvrir ↗", { act: "open", url: s.open }));
+  if (s.kind === "job" && on && !busy) acts.push(btn("Lancer", { act: "svc", id: s.id, action: "start" }));
+  if (s.control !== "app") acts.push(btn("Logs", { act: "log", id: s.id }));
+  return `<tr class="${on ? "" : "off"}">
+    <td><div class="bg-name"><i class="dot ${state}"></i>${esc(s.name)}</div>${DESCR[s.id] ? `<div class="meta">${esc(DESCR[s.id])}</div>` : ""}</td>
+    <td class="nowrap"><a data-act="goto" data-tab="${esc(sectionOf(p.id))}">${esc(p.name)}</a><div class="meta">${esc(ROLE_LABEL[s.role] || s.role)} · ${s.port ? ":" + s.port : s.kind === "job" ? "launchd" : "process"}</div></td>
+    <td class="muted">${esc(detail)}</td>
+    <td>${h ? `<div class="strip" title="disponibilité 24 h : ${h.uptime != null ? pct(h.uptime) : "—"}">${h.strip.map((x) => `<i class="${x || ""}"></i>`).join("")}</div>` : ""}</td>
+    <td class="r nowrap"><div class="bg-acts">${acts.join("")}
+      <button class="switch ${on ? "on" : ""} ${busy ? "pending" : ""}" data-act="svc" data-id="${esc(s.id)}" data-action="${on ? "stop" : "start"}"
+        title="${on ? (s.kind === "job" ? "Désactiver" : "Éteindre") : (s.kind === "job" ? "Activer" : "Allumer")}" aria-label="${on ? "Éteindre" : "Allumer"} ${esc(s.name)}" ${busy ? "disabled" : ""}></button></div></td>
+  </tr>`;
 }
 
 function paintTiles() {
@@ -319,13 +326,12 @@ function paintTiles() {
   for (const p of S.eco.projects) {
     main.push(projectTile(p));
     for (const s of p.services) {
-      if (s.role === "tool" || s.role === "job" || (s.role === "dev" && isOn(s))) side.push(tile(p, s));
+      if (s.role === "tool" || s.role === "job" || (s.role === "dev" && isOn(s))) side.push(bgRow(p, s));
     }
   }
-  setHtml(el, `<div class="tiles-group"><span>Applications</span><span class="faint">l'interrupteur allume ou éteint l'interface et son API</span></div>
-    <div class="tiles projects">${main.join("")}</div>
-    <div class="tiles-group"><span>Outils et tâches planifiées</span><span class="faint">un serveur de dev n'apparaît que s'il tourne</span></div>
-    <div class="tiles">${side.join("")}</div>`);
+  setHtml(el, `<div class="tiles projects">${main.join("")}</div>
+    <div class="bg-card">${card("Tâches de fond", `<div class="table-wrap"><table class="bg-table"><tbody>${side.join("")}</tbody></table></div>`,
+      { tag: "outils, tâches planifiées, serveurs de dev en marche" })}</div>`);
   const c = S.eco.counts || {};
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const st = $("#os-stats");
@@ -460,9 +466,9 @@ VIEWS.thanos = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("thanos") + `<div id="v-body" class="skeleton">Lecture du dépôt…</div>`;
   paintServices();
   const d = await api(`/api/thanos${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Thanos"); return; }
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Thanos"); return; }
   const st = Object.entries(d.hypothesis_status).map(([k, v]) => `${v} ${k}`).join(" · ");
-  $("#v-body").outerHTML = `
+  $("#v-body", el).outerHTML = `
     ${kpis([["Stratégies", int(d.strategies.length), "versionnées dans strategies/"], ["Hypothèses", int(d.n_hypotheses), esc(st)],
       ["Runs au ledger", int(d.n_runs ?? d.runs.length), d.runs[0] ? `dernier ${ago(d.runs[0].at)}` : ""],
       ["Fichiers modifiés", d.dirty == null ? "—" : int(d.dirty), d.git[0] ? `dernier commit ${ago(d.git[0].at)}` : ""]])}
@@ -548,7 +554,7 @@ VIEWS.proplab = async (el, { refresh = false } = {}) => {
   const q = refresh ? "?refresh=1" : "";
   const [d, bk] = await Promise.all([api(`/api/proplab${q}`),
     api(`/api/proplab/baskets${q}`).catch((e) => ({ ok: false, error: e.message }))]);
-  if (!d.ok) { $("#v-body").outerHTML = failed(d, "PropFirm Research Lab"); return; }
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "PropFirm Research Lab"); return; }
   const src = d.source === "live" ? "" : d.source === "cache"
     ? `<div class="note note-warn">Banc éteint : chiffres du dernier passage (${ago(d.at)}). Allumer « PropFirm Research Lab » pour les rafraîchir.</div>`
     : `<div class="note note-warn">Banc éteint et aucune lecture en cache : allumer « PropFirm Research Lab » ci-dessus.</div>`;
@@ -559,7 +565,7 @@ VIEWS.proplab = async (el, { refresh = false } = {}) => {
     <td class="r ${sign(c["Sharpe IS"])}">${num(c["Sharpe IS"])}</td><td class="r ${sign(c["Sharpe OOS"])}">${num(c["Sharpe OOS"])}</td>
     <td class="r">${num(c["R/an"], 1)}</td><td class="r">${num(c["creux max R"], 1)}</td><td class="r">${num(c["trades/mois"], 1)}</td>
     <td class="r">${pct(c["taux de gain"], 0)}</td><td class="r">${num(c["profit factor"])}</td></tr>`;
-  $("#v-body").outerHTML = `${src}${stale}
+  $("#v-body", el).outerHTML = `${src}${stale}
     ${kpis([["Stratégies au catalogue", int(d.n_strategies), `${int(d.n_visible)} visibles`],
       ["Recommandables", int(d.n_passing), "selon les étages du banc"],
       ["Paniers mesurés", int(bk.ok ? bk.baskets.length : null), bk.plan || ""],
@@ -584,11 +590,11 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("hub") + `<div id="v-body" class="skeleton">Interrogation du Hub…</div>`;
   paintServices();
   const d = await api(`/api/hub${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Hub (démarre l'API :8000)"); return; }
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Hub (démarre l'API :8000)"); return; }
   const ef = d.edge_finder, el2 = d.elsm, z = d.zones;
   const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
   const head = `<div class="card-head" style="margin:-4px 0 14px"><span>${d.models.map(status).join(" ")}</span><div class="card-actions">
-    ${btn("Rafraîchir les modèles du desk", { act: "hub-refresh-all" }, "btn btn-sm")}${btn("Ouvrir le Hub ↗", { act: "open", url: "http://127.0.0.1:8000" })}</div></div>`;
+    ${btn("Rafraîchir les modèles du desk", { act: "hub-refresh-all" }, "btn btn-sm")}</div></div>`;
   const k = (ef && ef.kpis) || {};
   const efCard = ef ? card("Edge Finder", `
     ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
@@ -614,7 +620,7 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
   const pairs = el2 ? card("ELSM — paires validées", table(["Paire", ">Score", "Pilier", ">Sharpe OOS", ">DSR", ">Rang 1 an", "WF"], el2.pairs.map((x) => `<tr>
       <td class="mono">${esc(x.pair)}</td><td class="r ${sign(x.score)}">${num(x.score)}</td><td class="muted">${esc(x.top_pillar || "")}</td>
       <td class="r">${num(x.sh_oos)}</td><td class="r">${num(x.dsr_6)}</td><td class="r">${num(x.pct_rank_252, 0)} %</td><td>${x.wf_top5 ? `<span class="badge ink">top 5</span>` : ""}</td></tr>`), "Aucune paire validée.")) : "";
-  $("#v-body").outerHTML = `<div id="v-body">${head}${efCard}<div class="grid-2">${elCard}${zCard}</div>${pairs}${macroCard(d.macro, true)}</div>`;
+  $("#v-body", el).outerHTML = `<div id="v-body">${head}${efCard}<div class="grid-2">${elCard}${zCard}</div>${pairs}${macroCard(d.macro, true)}</div>`;
 };
 
 VIEWS.research = async (el, { refresh = false } = {}) => {
@@ -623,13 +629,13 @@ VIEWS.research = async (el, { refresh = false } = {}) => {
   const d = await api(`/api/research${refresh ? "?refresh=1" : ""}`);
   const o = d.overview;
   const b = d.board;
-  $("#v-body").outerHTML = `
+  $("#v-body", el).outerHTML = `
     ${o.ok ? kpis([["Documents", int(o.total), `${int(o.with_full_text)} en texte intégral`], ["Nouveaux 24 h", int(o.in_24h)],
       ["Santé des sources", esc(o.health.overall), `${o.health.counts.ingested_sources} sources ingérées · ${o.health.counts.portal} portails`, o.health.overall === "ok" ? "" : "warn"],
       ["Sources en erreur", int(o.health.counts.error), `${o.health.counts.warning} en alerte`, o.health.counts.error ? "neg" : ""],
       ["Sentiment global 7 j", b.ok ? esc(b.global?.regime || "—") : "—", b.ok ? `score ${num(b.global?.raw_score, 3)} · pct ${num(b.global?.historical_percentile, 1)}` : ""]], "kpi-grid-5") : failed(o, "Research Platform")}
     <div class="card-head" style="margin:-4px 0 14px"><span></span><div class="card-actions">
-      ${btn("Lancer une ingestion", { act: "ingest" }, "btn btn-sm")}${btn("Ouvrir le terminal ↗", { act: "open", url: "http://127.0.0.1:3001" })}${btn("API ↗", { act: "open", url: "http://127.0.0.1:8001/docs" })}</div></div>
+      ${btn("Lancer une ingestion", { act: "ingest" }, "btn btn-sm")}${btn("API ↗", { act: "open", url: "http://127.0.0.1:8001/docs" })}</div></div>
     ${b.ok ? card("Sentiment par bloc · 7 j", table(["Bloc", ">Docs", ">Score", "Régime", ">Positifs", ">Négatifs"], b.blocs.map((x) => `<tr>
       <td class="mono">${esc(x.bloc)}</td><td class="r">${int(x.count)}</td><td class="r ${sign(x.score)}">${num(x.score, 3)}</td><td>${esc(x.regime)}</td>
       <td class="r">${int(x.positive)}</td><td class="r">${int(x.negative)}</td></tr>`)), { tag: "FinBERT : ton du texte, pas un signal" }) : ""}
@@ -651,11 +657,11 @@ VIEWS.os = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("os") + `<div id="v-body" class="skeleton">Lecture de la base Horacle OS…</div>`;
   paintServices();
   const d = await api(`/api/os${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Horacle OS"); return; }
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Horacle OS"); return; }
   const maxF = Math.max(60, ...d.focus_week.map((f) => f.minutes));
   const wd = (k) => new Date(k).toLocaleDateString("fr-FR", { weekday: "short" });
   const ck = d.checkin;
-  $("#v-body").outerHTML = `
+  $("#v-body", el).outerHTML = `
     <div class="note note-info">Lecture seule : la base appartient à l'app (migrations versionnées). Saisie et modification dans Horacle OS.</div>
     ${kpis([["Value ratio", pct(d.ratio_today.ratio, 0), `${d.ratio_today.value} value · ${d.ratio_today.waste} waste`],
       ["Créneaux loggés", `${d.ratio_today.logged} / 48`, "demi-heures"], ["Tâches", `${d.tasks.done_today} faites`, `${d.tasks.open} ouvertes`],
@@ -700,15 +706,15 @@ VIEWS.apply = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("apply") + `<div id="v-body" class="skeleton">Interrogation de l'Apply Tracker…</div>`;
   paintServices();
   const d = await api(`/api/apply${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Apply Tracker (démarre l'API :8002)"); return; }
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Apply Tracker (démarre l'API :8002)"); return; }
   const a = d.analytics || {};
-  $("#v-body").outerHTML = `
+  $("#v-body", el).outerHTML = `
     ${kpis([["Offres disponibles", int(d.total_offers), `${int(d.no_login)} sans login`], [`Nouvelles · ${d.window_days} j`, int(d.new_offers)],
       ["Candidatures", int(a.total_applications), `entretiens ${esc(a.interview_conversion_rate || "—")} · offres ${esc(a.offer_rate || "—")}`],
       ["Relances dues", int(d.follow_ups), `${int(d.interviews)} entretiens actifs`, d.follow_ups ? "warn" : ""],
       ["Moteur", esc(d.ollama ? "Ollama actif" : "Ollama inactif"), esc(d.engine || ""), d.ollama ? "" : "neg"]], "kpi-grid-5")}
     <div class="card-head" style="margin:-4px 0 14px"><span class="muted">Cible : début ${esc(d.target || "—")}</span><div class="card-actions">
-      ${btn("Ouvrir le tracker ↗", { act: "open", url: "http://127.0.0.1:8002" }, "btn btn-sm")}${btn("API ↗", { act: "open", url: "http://127.0.0.1:8002/docs" })}</div></div>
+      ${btn("API ↗", { act: "open", url: "http://127.0.0.1:8002/docs" })}</div></div>
     ${card("Meilleures offres (score Qwen)", table(OFFER_HEAD, offerRows(d.top), "Aucune."), { tag: "lu tel quel dans /api/digest" })}
     <div class="grid-2">
       ${card("Pépites (desks adjacents)", table(OFFER_HEAD.slice(0, 4), d.gems.map((o) => `<tr><td>${link(o.url, esc(o.title))}<div class="muted">${esc(o.company)}</div></td>
@@ -789,7 +795,7 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("track") + `<div id="v-body" class="skeleton">Lecture du Track Record…</div><div id="track-detail"></div>`;
   paintServices();
   const d = await api(`/api/track${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Track Record (démarre l'API :8840)"); return; }
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Track Record (démarre l'API :8840)"); return; }
   const accs = d.accounts || [];
   const real = accs.filter((a) => !a.synthetic && a.kind !== "tester");
   const margins = real.map((a) => a.rules && a.rules.daily && a.rules.daily.distance_pct).filter((x) => x != null);
@@ -808,7 +814,7 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
     <td class="r">${int(x.trades)}</td><td class="r">${int(x.open)}</td><td class="r ${sign(x.net)}">${num(x.net)}</td><td class="r">${pct(x.win_rate, 0)}</td>
     <td class="r">${num(x.profit_factor)}</td><td class="r">${num(x.avg)}</td><td class="mono muted">${esc((x.accounts || []).join(", "))}</td></tr>`);
   const errs = (d.errors || []).map((e) => `<tr><td class="mono muted cut" title="${esc(e.path)}">${esc(String(e.path).replace(/^\/Users\/[^/]+/, "~"))}</td><td class="neg">${esc(e.msg)}</td><td class="nowrap muted">${esc(ago(e.at))}</td></tr>`);
-  $("#v-body").outerHTML = `${notes.join("")}
+  $("#v-body", el).outerHTML = `${notes.join("")}
     ${kpis([["Comptes suivis", int(real.length), accs.length > real.length ? `${accs.length - real.length} de test` : ""],
       ["Muets", int(mute), "relevé > 3 min", mute ? "neg" : ""],
       ["Règle violée", int(breached), "journalière ou perte max", breached ? "neg" : ""],
@@ -903,7 +909,7 @@ VIEWS.code = async (el) => {
         <td><span class="mono faint">${esc(x.hash.slice(0, 7))}</span> ${x.merge ? '<span class="faint">fusion</span> ' : ""}${esc(x.subject)}</td>
         <td class="r faint" title="${esc(x.areas || "")}">${int(x.files)}</td></tr>`;
   const projOpts = Object.entries(names).map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
-  $("#v-body").outerHTML = `
+  $("#v-body", el).outerHTML = `
     ${kpis([["Bloquants", int(d.counts.bad), "mauvaise branche, base suivie par git…", d.counts.bad ? "neg" : ""],
       ["À faire", int(d.counts.warn), "serveur à relancer, retard sur l'amont", d.counts.warn ? "warn" : ""],
       [`Commits ${c.days} j`, int(c.n), agents], ["Notes des agents", int(c.notes.length), `${c.days} derniers jours`]])}
@@ -943,32 +949,56 @@ VIEWS.code = async (el) => {
 };
 
 // ── routage, actions ──────────────────────────────────────────────────────────
-function renderTabs() {
-  $("#tabs").innerHTML = TABS.map((t, i) => `<button class="tab ${t.id === S.tab ? "active" : ""}" data-act="goto" data-tab="${t.id}">${esc(t.label)}<kbd>${i + 1}</kbd></button>`).join("");
+// La barre de l'écosystème (horacle.js) devient, dans l'orchestrateur, la seule barre de navigation :
+// marque, sections, état global. Les applications s'ouvrent depuis leurs tuiles (« Ouvrir ↗»).
+function renderNav() {
+  const bar = $(".ho-eco");
+  if (!bar) return;
+  if (!bar._orch) {
+    bar._orch = true;
+    bar.querySelectorAll("a:not(.ho-mark), .ho-eco-right").forEach((n) => n.remove());
+    bar.insertAdjacentHTML("beforeend", `<nav class="ho-sections" id="sections"></nav><span class="ho-eco-right ho-status" id="summary"></span>`);
+    paintServices();
+  }
+  setHtml($("#sections"), SECTIONS.map((x) => `<a href="#${x.id}" class="${x.id === S.tab ? "on" : ""}"${x.id === S.tab ? ' aria-current="page"' : ""}>${esc(x.label)}</a>`).join(""));
 }
 
 async function render(opts = {}) {
   S.timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
   S.timers = [];
-  const id = (location.hash.slice(1) || "overview");
-  S.tab = VIEWS[id] ? id : "overview";
-  renderTabs();
+  let [id, part] = (location.hash.slice(1) || "overview").split("/");
+  if (ALIAS[id]) { part = id; id = ALIAS[id]; }
+  const sec = SECTIONS.find((x) => x.id === id) || SECTIONS[0];
+  S.tab = sec.id;
+  document.documentElement.dataset.sec = sec.id;  // le Dashboard a ses propres compteurs : la barre ne les répète pas
+  renderNav();
   const el = $("#view");
-  el.className = "view";
+  el.className = "";
   void el.offsetWidth; // relance l'animation de fondu
   el.className = "view";
-  try {
-    await VIEWS[S.tab](el, opts);
-  } catch (e) {
-    el.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`;
+  if (!sec.parts) {
+    try { await VIEWS.overview(el, opts); } catch (e) { el.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
+    return;
   }
+  const many = sec.parts.length > 1;
+  el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
+    <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p>
+      ${many ? `<span class="page-jump">${sec.parts.map((x) => `<a href="#${sec.id}/${x}">${esc(PART_TITLE[x])}</a>`).join("")}</span>` : ""}</div>
+    ${sec.parts.map((x) => `<section class="part" id="part-${x}">${many ? `<h3 class="part-title">${esc(PART_TITLE[x])}</h3>` : ""}<div class="part-body"></div></section>`).join("")}`;
+  if (part && sec.parts.includes(part)) $(`#part-${part}`)?.scrollIntoView({ block: "start" });
+  else window.scrollTo(0, 0);
+  await Promise.all(sec.parts.map(async (x) => {
+    const body = $(`#part-${x} .part-body`, el);
+    try { await VIEWS[x](body, opts); } catch (e) { body.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
+  }));
+  if (part && sec.parts.includes(part) && many) $(`#part-${part}`)?.scrollIntoView({ block: "start" });
 }
 
 async function onAction(t) {
   const a = t.dataset.act;
   if (a === "goto") { location.hash = t.dataset.tab; return; }
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
-  if (a === "log") { S.logSvc = t.dataset.id; location.hash = "journal"; return; }
+  if (a === "log") { S.logSvc = t.dataset.id; location.hash = "systeme/journal"; return; }
   if (a === "track-acc") { trackDetail(t.dataset.login).catch((e) => toast(e.message, true)); return; }
   if (t.classList.contains("busy")) return;
   t.classList.add("busy");
@@ -1031,16 +1061,14 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= TABS.length) location.hash = TABS[n - 1].id;
+  if (n >= 1 && n <= SECTIONS.length) location.hash = SECTIONS[n - 1].id;
   if (e.key === "r") render({ refresh: true });
 });
 window.addEventListener("hashchange", () => render());
 
-function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
-setInterval(tick, 1000);
-tick();
-
 (async () => {
+  // horacle.js construit la barre au DOMContentLoaded (son écouteur passe avant celui-ci)
+  if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r));
   await pollEco();
   render();
 })();

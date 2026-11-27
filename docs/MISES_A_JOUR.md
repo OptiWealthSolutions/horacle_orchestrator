@@ -6,6 +6,14 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **G** — Refonte de la navigation de l'orchestrateur : une seule barre (celle de l'écosystème, qui porte ici les
+  sections), plus d'en-tête ni de barre d'onglets. Huit sections par fonction : Dashboard · Digest · Live · Macro ·
+  Recherche · Stratégies (Thanos + PropFirm) · Perso (OS + Apply) · Système (Code + Journal). Anciennes adresses
+  (`#thanos`, `#journal`…) redirigées. Heure et date une seule fois, sous la barre du Dashboard. Bannière fine en
+  paysage sur chaque section. Tâches de fond en table (une ligne par service). Tuile : image et nom mènent à la
+  section, un seul « Ouvrir ↗ ». *(Horacle Orchestrator · feature/ux-navigation · Claude Code)*
+- **G1** — Dépôt distant : `OptiWealthSolutions/horacle_orchestrator` (ancien contenu remplacé, gardé en local sur
+  `archive/ancien-horacle-orchestrator`). *(Horacle Orchestrator · main · Claude Code)*
 - **D0** — Vue **Hub** recentrée sur le desk : Edge Finder (régime, crise, allocation HRP, scoreboard), ELSM (classement,
   top 5 walk-forward, paires validées), ranking des zones, daily macro digest. `/api/hub` → `hub.desk()`, la liste
   complète reste sur `/api/hub/models` ; « tout rafraîchir » ne touche que ces trois modèles. Outil MCP `hub_desk`.
