@@ -6,6 +6,18 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **D0 / G** — **Barre unique dans tout l'écosystème** (`horacle.js` 1.1) : la même barre sur l'orchestrateur, Thanos,
+  PropFirm, Research Platform et Apply (fin des deux barres qui alternaient). Stratégies → Thanos, PropFirm → banc,
+  Recherche → Research Platform directement ; Macro, Live, Digest, Perso, Système → vues de l'orchestrateur. Plus
+  d'horloge dans la barre. Copies diffusées par `scripts/design_sync.sh push`. *(Horacle Orchestrator · feature/macro-desk · Claude Code)*
+- **D0** — Vue **Macro** refaite : daily macro complet du Hub en tête (mêmes sections que la page Daily Digest du Hub,
+  édition au choix, écarts de la séance en z-score, courbe US, agenda, risques), thèses du Hub en cartes (actives,
+  puis closes), scoreboard des 8 zones en cartes (rendement attendu, piliers inflation / croissance / emploi avec
+  percentile, santé, séries 3 ans d'inflation et de taux directeur), comparaison inflation / taux / taux réel, puis
+  Edge Finder et ELSM. Synchro : la vue relit le Hub toutes les 60 s et se redessine si le digest, un modèle ou une
+  thèse change. *(Horacle Orchestrator · feature/macro-desk · Claude Code)*
+- **G** — Bannières 120 px, cartes plus contrastées (filet noir en tête, KPI sur fond gris clair, entêtes de table
+  soulignées). *(Horacle Orchestrator · feature/macro-desk · Claude Code)*
 - **G** — Refonte de la navigation de l'orchestrateur : une seule barre (celle de l'écosystème, qui porte ici les
   sections), plus d'en-tête ni de barre d'onglets. Huit sections par fonction : Dashboard · Digest · Live · Macro ·
   Recherche · Stratégies (Thanos + PropFirm) · Perso (OS + Apply) · Système (Code + Journal). Anciennes adresses

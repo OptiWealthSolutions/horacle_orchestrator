@@ -8,7 +8,7 @@ const SECTIONS = [
   { id: "overview", label: "Dashboard" },
   { id: "digest", label: "Digest", parts: ["digest"], scene: "os", sub: "ce qui a bougé dans l'écosystème, jour par jour" },
   { id: "live", label: "Live", parts: ["track"], scene: "track", sub: "comptes MT5 du VPS, relevés par le Track Record" },
-  { id: "macro", label: "Macro", parts: ["hub"], scene: "hub", sub: "Edge Finder, ELSM, zones monétaires, daily macro" },
+  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "Edge Finder, ELSM, zones monétaires, daily macro" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
   { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
@@ -20,6 +20,9 @@ const PART_TITLE = { thanos: "Thanos", proplab: "PropFirm Research Lab", os: "Ho
 const ALIAS = {};
 for (const sec of SECTIONS) for (const part of sec.parts || []) ALIAS[part] = sec.id;
 const sectionOf = (pid) => { const sec = SECTIONS.find((x) => (x.parts || []).includes(pid)); return sec ? (sec.parts.length > 1 ? `${sec.id}/${pid}` : sec.id) : "overview"; };
+// Destination d'une tuile = celle de la barre : l'application elle-même (Stratégies, PropFirm, Recherche)
+// ou la vue de l'orchestrateur. Application éteinte : sa fiche dans l'orchestrateur, pour la démarrer.
+const APP_DEST = { thanos: "http://127.0.0.1:8050/", proplab: "http://127.0.0.1:8830/", research: "http://127.0.0.1:3001/" };
 const STATE_LABEL = { up: "en ligne", idle: "planifié", down: "arrêté", degraded: "dégradé",
   starting: "démarrage…", stopping: "arrêt…" };
 
@@ -196,6 +199,7 @@ const SCENES = {
   research: { kind: "forest", sky: ["#b8d8c8", "#eef3e2"], sun: "#fffbe8", sunAt: [0.3, 0.3], layers: ["#8fb59a", "#5e8f6e", "#3c6b4e", "#23452f"], fog: true },
   track:    { kind: "night", sky: ["#070b1f", "#14244a", "#28566b"], sun: "#e8f1ff", sunAt: [0.78, 0.22], layers: ["#1e3550", "#152841", "#0c1a2c"], aurora: "#5ef0b0", stars: true },
   os:       { kind: "sea", sky: ["#ff9a8b", "#ffd3a5"], sun: "#fff1d6", sunAt: [0.5, 0.58], layers: ["#d9807a"], water: ["#4b6cb7", "#f6a38a"] },
+  macro:    { kind: "lake", sky: ["#0f2b4c", "#2f6690", "#9ec5e8"], sun: "#ffe9b0", sunAt: [0.82, 0.42], layers: ["#4a7aa6", "#2f5c86", "#1d3f63"], water: ["#16324f", "#6a9cc8"] },
   apply:    { kind: "hills", sky: ["#fbc2eb", "#a6c1ee"], sun: "#fff6fb", sunAt: [0.68, 0.36], layers: ["#9fc79a", "#79ad7a", "#55915d", "#3b7448"] },
 };
 
@@ -256,17 +260,21 @@ function landscape(pid, W = 320, H = 180) {
 
 function landArt(key, wide = false) {
   const photo = S.landscapes && S.landscapes[key];
-  return photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : wide ? landscape(key, 1600, 60) : landscape(key);
+  return photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : wide ? landscape(key, 1600, 150) : landscape(key);
 }
-function landHtml(p, tab) {
-  return `<div class="tile-shot land" data-act="goto" data-tab="${esc(tab)}" title="Vue ${esc(p.name)}">${landArt(p.id)}</div>`;
+function tileDest(p, up) {
+  return APP_DEST[p.id] && up ? { act: "nav", url: APP_DEST[p.id] } : { act: "goto", tab: sectionOf(p.id) };
+}
+const destAttrs = (d) => d.act === "nav" ? `data-act="nav" data-url="${esc(d.url)}"` : `data-act="goto" data-tab="${esc(d.tab)}"`;
+function landHtml(p, dest) {
+  return `<div class="tile-shot land" ${destAttrs(dest)} title="${esc(p.name)}">${landArt(p.id)}</div>`;
 }
 
 function projectTile(p) {
   const cs = coreState(p);
   const ui = p.services.find((s) => s.role === "ui") || p.services.find((s) => s.role === "app") || cs.core[0];
   const on = cs.on > 0 || cs.state === "starting";
-  const tab = sectionOf(p.id);
+  const dest = tileDest(p, ["up", "degraded"].includes(cs.state));
   const f = S.facts ? S.facts[p.id] : null;
   const st = ui?.status || {};
   const label = cs.busy ? STATE_LABEL[cs.state] : cs.state === "degraded" && cs.on < cs.core.length ? `partiel ${cs.on}/${cs.core.length}` : STATE_LABEL[cs.state];
@@ -280,12 +288,12 @@ function projectTile(p) {
   if (ui?.open && ["up", "degraded"].includes(st.state)) actions.push(btn("Ouvrir ↗", { act: "open", url: ui.open }));
   if (on && !cs.busy && ui && ui.control !== "app") actions.push(btn("Redémarrer", { act: "svc", id: ui.id, action: "restart" }));
   return `<article class="tile project ${on ? "" : "off"}">
-    ${landHtml(p, tab)}
+    ${landHtml(p, dest)}
     <div class="tile-body">
       <div class="tile-head"><span class="tile-project mono">${esc(ports)}</span>
         <button class="switch ${on ? "on" : ""} ${cs.busy ? "pending" : ""}" data-act="project" data-scope="core" data-id="${esc(p.id)}"
           data-action="${on ? "stop" : "start"}" title="${on ? "Éteindre" : "Allumer"} ${esc(p.name)}" aria-label="${on ? "Éteindre" : "Allumer"} ${esc(p.name)}" ${cs.busy ? "disabled" : ""}></button></div>
-      <h3 class="tile-name" data-act="goto" data-tab="${esc(tab)}">${esc(p.name)}</h3>
+      <h3 class="tile-name" ${destAttrs(dest)}>${esc(p.name)}</h3>
       <div class="tile-sub"><span class="tile-status"><i class="dot ${cs.state}"></i>${esc(meta)}</span>${driftBadge(p)}</div>
       ${facts}
       <div class="tile-foot">
@@ -583,44 +591,299 @@ VIEWS.proplab = async (el, { refresh = false } = {}) => {
     ${card("Commits", `<ul class="list">${d.git.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>`)}`;
 };
 
-const BIAS_CLS = (b) => /bull|buy|long|hauss/i.test(b || "") ? "pos" : /bear|sell|short|baiss/i.test(b || "") ? "neg" : "";
+const BIAS_CLS = (b) => /bull|buy|long|hauss|achat/i.test(b || "") ? "pos" : /bear|sell|short|baiss|vente/i.test(b || "") ? "neg" : "";
 const HUB_NAMES = { edge_finder: "Edge Finder", elsm: "ELSM", monetary_zones: "Zones monétaires" };
+const signed = (v, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : ""}${num(v, d)}`);
+
+// ── texte du daily macro : markdown léger du Hub (gras, italique, `chiffres`, [RP-…], listes) ──────────────
+// Tout est échappé d'abord ; seules les balises posées ici sont du HTML.
+function mdInline(text, refs) {
+  let h = esc(text);
+  h = h.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  h = h.replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,;:]|$)/g, "$1<em>$2</em>");
+  h = h.replace(/`([^`]+)`/g, '<span class="fig">$1</span>');
+  h = h.replace(/\[(RP-[0-9a-f]{6,})\]/g, (m, id) => {
+    const r = refs && refs[id];
+    if (!r) return "";
+    S.refOrder = S.refOrder || {};
+    if (!S.refOrder[id]) S.refOrder[id] = Object.keys(S.refOrder).length + 1;
+    const tip = esc([r.institution || r.source, r.title].filter(Boolean).join(" · "));
+    const n = S.refOrder[id];
+    return safeUrl(r.url) ? `<a class="ref" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener" title="${tip}">${n}</a>` : `<span class="ref" title="${tip}">${n}</span>`;
+  });
+  return h;
+}
+function mdBlock(text, refs) {
+  const lines = String(text || "").split(/\n+/).map((l) => l.trim()).filter(Boolean);
+  let out = "", list = [];
+  const flush = () => { if (list.length) { out += `<ul class="dm-list">${list.map((l) => `<li>${mdInline(l, refs)}</li>`).join("")}</ul>`; list = []; } };
+  for (const l of lines) {
+    if (/^[-•*]\s+/.test(l)) list.push(l.replace(/^[-•*]\s+/, ""));
+    else { flush(); out += `<p>${mdInline(l, refs)}</p>`; }
+  }
+  flush();
+  return out;
+}
+const NUM_CELL = /^[+\-−]?[\d\s.,]+\s?(%|pb|bp|σ|R|\$\/bbl|\$\/lb)?$/;
+function dmTable(t, refs) {
+  const right = t.headers.map((_, i) => t.rows.length && t.rows.every((r) => NUM_CELL.test(String(r[i] ?? "").replace(/`/g, "").trim())));
+  return `<div class="tbl-wrap dm-tbl"><table class="tbl"><thead><tr>${t.headers.map((h, i) => `<th class="${right[i] ? "r" : ""}">${mdInline(h, refs)}</th>`).join("")}</tr></thead>
+    <tbody>${t.rows.map((r) => `<tr>${r.map((c, i) => {
+      const raw = String(c ?? "");
+      const tone = right[i] ? (/^[+]/.test(raw.replace(/`/g, "")) ? "pos" : /^[-−]/.test(raw.replace(/`/g, "")) ? "neg" : "") : "";
+      return `<td class="${right[i] ? "r nowrap" : ""} ${tone}">${mdInline(raw, refs)}</td>`;
+    }).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+function dmSection(sec, refs, open) {
+  const body = [
+    ...(sec.callouts || []).map((c) => `<div class="dm-callout">${mdBlock(c, refs)}</div>`),
+    ...(sec.paragraphs || []).map((p) => `<div class="dm-text">${mdBlock(p, refs)}</div>`),
+    ...(sec.tables || []).map((t) => dmTable(t, refs)),
+    ...(sec.subsections || []).map((s) => `<div class="dm-sub"><h4>${mdInline(s.title || "", refs)}</h4>
+      ${(s.callouts || []).map((c) => `<div class="dm-callout">${mdBlock(c, refs)}</div>`).join("")}
+      ${(s.paragraphs || []).map((p) => `<div class="dm-text">${mdBlock(p, refs)}</div>`).join("")}
+      ${(s.tables || []).map((t) => dmTable(t, refs)).join("")}</div>`),
+    ...(sec.sources_notes || []).map((n) => `<div class="dm-note">${mdInline(n, refs)}</div>`),
+  ].join("");
+  return `<details class="dm-sec" ${open ? "open" : ""}><summary><span class="dm-num">${int(sec.number)}</span>${mdInline(sec.title || "", refs)}</summary>${body}</details>`;
+}
+
+// ── graphiques (SVG, chiffres du Hub tels quels) ───────────────────────────────────────────────────────────
+function lineChart(s, { w = 260, h = 64, color = "var(--ink)", axis = true } = {}) {
+  const pts = (s.values || []).map((v, i) => [i, v]).filter(([, v]) => v != null);
+  if (pts.length < 2) return `<div class="chart-empty">série absente</div>`;
+  const ys = pts.map(([, v]) => v), lo = Math.min(...ys), hi = Math.max(...ys), span = hi - lo || 1, n = s.values.length - 1;
+  const X = (i) => (i / n) * w, Y = (v) => 4 + (h - 8) * (1 - (v - lo) / span);
+  const line = pts.map(([i, v]) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const zero = lo < 0 && hi > 0 ? `<line x1="0" x2="${w}" y1="${Y(0).toFixed(1)}" y2="${Y(0).toFixed(1)}" stroke="var(--line)" stroke-dasharray="2 3"/>` : "";
+  const [li, lv] = pts[pts.length - 1];
+  return `<svg class="lchart" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}" role="img"
+      aria-label="${esc(s.label)} : dernier ${num(lv, 2)} ${esc(s.unit || "")}">${zero}
+    <polyline fill="none" stroke="${color}" stroke-width="1.5" vector-effect="non-scaling-stroke" points="${line}"/>
+    <circle cx="${X(li).toFixed(1)}" cy="${Y(lv).toFixed(1)}" r="2.6" fill="${color}"/>
+    <title>${esc(s.label)} · ${esc((s.dates || [])[0] || "")} → ${esc((s.dates || [])[n] || "")} · min ${num(lo, 2)} · max ${num(hi, 2)}</title></svg>
+    ${axis ? `<div class="lchart-axis"><span>${esc((s.dates || [])[0] || "").slice(0, 7)}</span><span>min ${num(lo, 2)} · max ${num(hi, 2)}</span><span>${esc((s.dates || [])[n] || "").slice(0, 7)}</span></div>` : ""}`;
+}
+function moversChart(movers) {
+  if (!movers || !movers.length) return '<div class="empty">—</div>';
+  const m = Math.max(3, ...movers.map((x) => Math.abs(x.z)));
+  return `<div class="movers">${movers.map((x) => {
+    const w = (Math.abs(x.z) / m) * 50;
+    return `<div class="mv-row" title="${esc(x.name)} : ${signed(x.pct, 2)} % · ${signed(x.z, 2)} σ">
+      <span class="mv-name">${esc(x.name)}</span>
+      <span class="mv-track"><i class="${x.z >= 0 ? "pos" : "neg"}" style="${x.z >= 0 ? `left:50%` : `right:50%`};width:${w.toFixed(1)}%"></i></span>
+      <span class="mv-val ${sign(x.pct)}">${signed(x.pct, 2)} %</span><span class="mv-z">${signed(x.z, 1)} σ</span></div>`;
+  }).join("")}</div>`;
+}
+function curveChart(c) {
+  if (!c || !c.end) return "";
+  const keys = Object.keys(c.end), w = 300, h = 110, padL = 8, padR = 8;
+  const all = keys.flatMap((k) => [c.end[k], (c.base || {})[k]]).filter((v) => v != null);
+  const lo = Math.min(...all) - 0.05, hi = Math.max(...all) + 0.05;
+  const X = (i) => padL + (i / (keys.length - 1)) * (w - padL - padR), Y = (v) => 14 + (h - 34) * (1 - (v - lo) / (hi - lo));
+  const poly = (o) => keys.map((k, i) => (o[k] == null ? null : `${X(i).toFixed(1)},${Y(o[k]).toFixed(1)}`)).filter(Boolean).join(" ");
+  return `<svg class="curve" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="Courbe des taux US">
+    ${c.base ? `<polyline fill="none" stroke="var(--faint)" stroke-width="1.2" stroke-dasharray="3 3" points="${poly(c.base)}"/>` : ""}
+    <polyline fill="none" stroke="var(--ink)" stroke-width="1.8" points="${poly(c.end)}"/>
+    ${keys.map((k, i) => `<circle cx="${X(i)}" cy="${Y(c.end[k])}" r="2.6" fill="var(--ink)"/>
+      <text x="${X(i)}" y="${Y(c.end[k]) - 7}" text-anchor="${i === 0 ? "start" : i === keys.length - 1 ? "end" : "middle"}" class="cv-v">${num(c.end[k], 2)}</text>
+      <text x="${X(i)}" y="${h - 4}" text-anchor="${i === 0 ? "start" : i === keys.length - 1 ? "end" : "middle"}" class="cv-k">${esc(k.replace("US ", ""))}</text>`).join("")}
+  </svg><div class="lchart-axis"><span>— ${esc(c.end_date || "")}</span><span>- - ${esc(c.base_date || "")}</span>
+    <span>${keys.map((k) => `${esc(k.replace("US ", ""))} ${signed((c.chg_bp || {})[k], 0)}`).join(" · ")} pb</span></div>`;
+}
+
+// ── thèses du Hub ──────────────────────────────────────────────────────────────────────────────────────────
+const TH_STATUS = { EN_COURS: ["en cours", "ink"], EN_ATTENTE: ["en attente", "warn"], INVALIDE: ["invalidée", "neg"], ECHUE: ["échue", ""],
+  ATTEINTE: ["objectif atteint", "pos"], CLOTUREE: ["clôturée", ""] };
+const px = (v, ref) => (v == null ? "—" : (+v).toFixed(String(ref ?? v).split(".")[1]?.length > 3 ? 5 : 3));
+function thesisCard(t) {
+  const long = /bull|achat|long/i.test(t.direction || "");
+  const [stLabel, stCls] = TH_STATUS[t.status] || [String(t.status || "").toLowerCase(), ""];
+  const conf = t.confidence_pct;
+  const pair = esc(t.ticker || "");
+  const title = esc(String(t.title || "").replace(/^[A-Z]{3}\/?[A-Z]{3}\s*:\s*/, ""));
+  return `<article class="th-card">
+    <div class="th-hero ${long ? "long" : "short"}">
+      <div class="th-top"><span class="th-pair">${pair.length === 6 ? `${pair.slice(0, 3)}/${pair.slice(3)}` : pair}</span>
+        <span class="th-dir">${long ? "ACHAT" : "VENTE"}</span></div>
+      <div class="th-title">${title}</div>
+      <div class="th-meta"><span class="th-st">${esc(stLabel)}</span><span>${esc(t.horizon || "")}</span></div>
+    </div>
+    <div class="th-body">
+      <div class="th-levels">
+        <div><span>Entrée</span><b>${px(t.entry_price)}</b>${t.entry_zone_low != null ? `<i>${px(t.entry_zone_low)}–${px(t.entry_zone_high)}</i>` : ""}</div>
+        <div><span>Stop</span><b class="neg">${px(t.invalidation_price)}</b></div>
+        <div><span>Objectif 1</span><b class="pos">${px(t.target_price)}</b></div>
+        <div><span>Objectif 2</span><b class="pos">${px(t.target_price_2)}</b></div>
+        <div><span>Spot</span><b>${px(t.spot_live)}</b></div>
+        <div><span>R:R</span><b>${t.r_multiple != null ? num(t.r_multiple, 1) : "—"}</b></div>
+      </div>
+      ${conf != null ? `<div class="th-conf"><span>${esc(t.confidence_label || "Conviction")}</span><span class="th-conf-bar"><i style="width:${Math.max(0, Math.min(100, conf))}%"></i></span><b>${num(conf, 0)} %</b></div>` : ""}
+      ${t.macro_pure ? `<p class="th-why"><span>Macro</span>${esc(String(t.macro_pure).replace(/\s*\[RP-[0-9a-f]+\]/g, ""))}</p>` : ""}
+      ${t.conclusion ? `<p class="th-why"><span>Plan</span>${esc(t.conclusion)}</p>` : ""}
+      <div class="th-foot"><span>ouverte ${esc(day(t.created_at))}</span><span>échéance ${esc(day(t.target_date))}</span>
+        ${t.macro_quality_score != null ? `<span>qualité macro ${num(t.macro_quality_score, 0)}/100</span>` : ""}</div>
+    </div></article>`;
+}
+
+// ── scoreboard des zones : cartes façon Hub (piliers, percentiles, séries 3 ans) ───────────────────────────
+function pillarRow(label, score, pctile) {
+  const p = pctile == null ? null : Math.round(pctile);
+  return `<div class="zp-row"><span class="zp-name">${label}</span>
+    <span class="zp-track" title="percentile ${p ?? "—"}"><i style="width:${p ?? 0}%"></i><b style="left:50%"></b></span>
+    <span class="zp-val ${sign(score)}">${signed(score, 2)}</span>
+    <span class="zp-pct ${p == null ? "" : p >= 90 ? "hi" : p <= 10 ? "lo" : ""}">${p == null ? "—" : `P${p}`}</span></div>`;
+}
+function zoneCard(z, maxEr) {
+  const tone = /hauss/i.test(z.bias || "") ? "bull" : /baiss/i.test(z.bias || "") ? "bear" : "flat";
+  const er = z.expected_return_21j;
+  const w = maxEr ? Math.max(4, (Math.abs(er || 0) / maxEr) * 100) : 0;
+  const sr = z.series || {};
+  const hs = /robust/i.test(z.health_status || "") ? "pos" : /fragil/i.test(z.health_status || "") ? "neg" : "";
+  const chart = (key, color) => sr[key] ? `<div class="zc-chart"><div class="zc-chart-head"><span>${esc(sr[key].label)}</span>
+      <b>${num(sr[key].values[sr[key].values.length - 1], 2)} %</b></div>${lineChart(sr[key], { h: 40, color, axis: false })}<div class="zc-span">3 ans</div></div>` : `<div class="zc-chart"><div class="zc-chart-head"><span>${key === "RATE" ? "Taux directeur" : "Inflation a/a"}</span><b class="faint">absent</b></div></div>`;
+  return `<article class="zc ${tone}">
+    <div class="zc-hero">
+      <div class="zc-top"><span class="zc-code">${esc(z.zone)}</span><span class="zc-rank">#${int(z.rang)}</span><span class="zc-name">${esc(z.name || "")}</span></div>
+      <div class="zc-bias">${esc(z.bias || "—")}</div>
+      <div class="zc-er"><b>${signed(er, 1)}</b><span>pb · attendu 21 j</span><em>${signed(z.expected_return_5j, 1)} pb à 5 j</em></div>
+      <div class="zc-bar"><i style="width:${w.toFixed(0)}%"></i></div>
+    </div>
+    <div class="zc-body">
+      ${pillarRow("Inflation", z.inflation_score, z.inflation_pct)}
+      ${pillarRow("Croissance", z.growth_score, z.growth_pct)}
+      ${pillarRow("Emploi", z.employment_score, z.employment_pct)}
+      <div class="zc-health"><span>Santé économique</span><span><b class="${sign(z.health_score)}">${signed(z.health_score, 2)}</b> <span class="badge ${hs}">${esc(z.health_status || "—")}</span></span></div>
+      <div class="zc-split"><span>stratégique <b class="${sign(z.strategic_pb)}">${signed(z.strategic_pb, 1)}</b></span><span>tactique <b class="${sign(z.tactical_pb)}">${signed(z.tactical_pb, 1)}</b> pb</span></div>
+      <div class="zc-charts">${chart("CPI_YOY", "var(--neg)")}${chart("RATE", "var(--pos)")}</div>
+    </div></article>`;
+}
+function zonesCompare(zones) {
+  const last = (z, k) => { const s = (z.series || {})[k]; return s ? s.values[s.values.length - 1] : null; };
+  const cols = [["CPI_YOY", "Inflation a/a"], ["RATE", "Taux directeur"], ["REAL_RATE", "Taux réel"]];
+  const max = Object.fromEntries(cols.map(([k]) => [k, Math.max(0.5, ...zones.map((z) => Math.abs(last(z, k) ?? 0)))]));
+  const cell = (z, k) => {
+    const v = last(z, k);
+    if (v == null) return `<td class="cmp"><span class="faint">absent</span></td>`;
+    const w = (Math.abs(v) / max[k]) * 50;
+    return `<td class="cmp"><span class="cmp-track"><i class="${v >= 0 ? "pos" : "neg"}" style="${v >= 0 ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%"></i></span><b class="${k === "REAL_RATE" ? sign(v) : ""}">${num(v, 2)} %</b></td>`;
+  };
+  return `<div class="tbl-wrap"><table class="tbl cmp-tbl"><thead><tr><th>Zone</th>${cols.map(([, l]) => `<th>${l}</th>`).join("")}</tr></thead>
+    <tbody>${zones.map((z) => `<tr><td class="nowrap"><b class="mono">${esc(z.zone)}</b> <span class="muted">${esc(z.name || "")}</span></td>${cols.map(([k]) => cell(z, k)).join("")}</tr>`).join("")}</tbody></table></div>`;
+}
+
+// ── vue Macro ──────────────────────────────────────────────────────────────────────────────────────────────
+function macroStamp(d) {
+  return JSON.stringify([d.digest && d.digest.date, d.digest && (d.digest.available_dates || [])[0], d.digest && d.digest.title,
+    (d.models || []).map((m) => m.computed_at), ((d.theses || {}).theses || []).map((t) => `${t.id}:${t.status}`)]);
+}
 
 VIEWS.hub = async (el, { refresh = false } = {}) => {
-  el.innerHTML = servicesCard("hub") + `<div id="v-body" class="skeleton">Interrogation du Hub…</div>`;
-  paintServices();
-  const d = await api(`/api/hub${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Hub (démarre l'API :8000)"); return; }
-  const ef = d.edge_finder, el2 = d.elsm, z = d.zones;
-  const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
-  const head = `<div class="card-head" style="margin:-4px 0 14px"><span>${d.models.map(status).join(" ")}</span><div class="card-actions">
-    ${btn("Rafraîchir les modèles du desk", { act: "hub-refresh-all" }, "btn btn-sm")}</div></div>`;
-  const k = (ef && ef.kpis) || {};
-  const efCard = ef ? card("Edge Finder", `
-    ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
-      ["Meilleur achat", esc(k["Best Buy"] || "—"), "", "pos"], ["Meilleure vente", esc(k["Best Sell"] || "—"), "", "neg"],
-      ["Setups actifs", int(k["Active Setups"]), `${int(ef.n)} actifs notés`],
-      ["Allocation", ef.allocation.map((a) => `<span class="${a.direction === "LONG" ? "pos" : "neg"}">${esc(a.symbol)} ${num(a.weight_pct, 0)} %</span>`).join(" · ") || "—"]], "kpi-grid-5")}
-    ${ef.degraded && ef.degraded.n_missing ? `<div class="note note-warn">${esc(ef.degraded.note || "sources manquantes")}</div>` : ""}
-    ${table(["Actif", "Classe", "Biais", ">Score", ">Convergence", ">Mom. 20 j", ">Macro"], ef.board.map((x) => `<tr>
-      <td class="mono">${esc(x.symbol)}</td><td class="muted">${esc(x.kind)}</td><td class="${BIAS_CLS(x.bias)}">${esc(x.bias)}</td>
-      <td class="r ${sign(x.score)}">${int(x.score)}</td><td class="r">${int(x.convergence)}/${int(x.conv_total)}</td>
-      <td class="r ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r ${sign(x.macro_score)}">${num(x.macro_score)}</td></tr>`))}`,
-    { tag: "trié par |score| · tel quel" }) : `<div class="note note-bad">Edge Finder non prêt.</div>`;
-  const elCard = el2 ? card("ELSM — classement des zones", `
-    ${kpis([["Sharpe OOS WF top 5", num(el2.kpis["Sharpe OOS WF Top-5"])], ["Perf. YTD WF top 5", `${num(el2.kpis["Perf YTD WF Top-5"])} %`, "", sign(el2.kpis["Perf YTD WF Top-5"])],
-      ["Paires IR > 0", `${int(el2.kpis["Core IR > 0"])} core`, `${int(el2.kpis["Total IR > 0"])} au total`]])}
-    ${table(["Rang", "Zone", ">Score", ">Δ 1 mois", ">Δ rang 1 mois"], el2.ranks.map((x) => `<tr><td class="r">${int(x.Rank)}</td><td class="mono">${esc(x.zone)}</td>
-      <td class="r ${sign(x.Score)}">${num(x.Score)}</td><td class="r ${sign(x.Score_d1m)}">${num(x.Score_d1m)}</td><td class="r">${x.Rank_d1m ? (x.Rank_d1m > 0 ? "+" : "") + int(x.Rank_d1m) : "—"}</td></tr>`))}
-    <div class="muted" style="margin-top:10px">WF top 5 : <span class="mono">${esc(el2.wf_top5.join(" · "))}</span> · au ${esc(el2.asof || "—")}</div>`) : `<div class="note note-bad">ELSM non prêt.</div>`;
-  const zCard = z ? card("Zones monétaires — ranking", table(["Rang", "Zone", "Biais", ">Attendu 5 j", ">Attendu 21 j", "Santé"], z.zones.map((x) => `<tr>
-      <td class="r">${int(x.rang)}</td><td><span class="mono">${esc(x.zone)}</span> <span class="muted">${esc(x.name || "")}</span></td>
-      <td class="${BIAS_CLS(x.bias)}">${esc(x.bias)}</td><td class="r ${sign(x.expected_return_5j)}">${num(x.expected_return_5j, 1)}</td>
-      <td class="r ${sign(x.expected_return_21j)}">${num(x.expected_return_21j, 1)}</td><td class="muted">${esc(x.health_status || "")}</td></tr>`)), { tag: esc(z.as_of || "") }) : `<div class="note note-bad">Zones monétaires non prêtes.</div>`;
-  const pairs = el2 ? card("ELSM — paires validées", table(["Paire", ">Score", "Pilier", ">Sharpe OOS", ">DSR", ">Rang 1 an", "WF"], el2.pairs.map((x) => `<tr>
-      <td class="mono">${esc(x.pair)}</td><td class="r ${sign(x.score)}">${num(x.score)}</td><td class="muted">${esc(x.top_pillar || "")}</td>
-      <td class="r">${num(x.sh_oos)}</td><td class="r">${num(x.dsr_6)}</td><td class="r">${num(x.pct_rank_252, 0)} %</td><td>${x.wf_top5 ? `<span class="badge ink">top 5</span>` : ""}</td></tr>`), "Aucune paire validée.")) : "";
-  $("#v-body", el).outerHTML = `<div id="v-body">${head}${efCard}<div class="grid-2">${elCard}${zCard}</div>${pairs}${macroCard(d.macro, true)}</div>`;
+  el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
+  const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
+  const paint = (d) => {
+    const body = $("#v-body", el);
+    if (!body) return;
+    if (!d.ok) { body.outerHTML = `<div id="v-body">${failed(d, "Hub (démarre l'API :8000)")}${servicesCard("hub")}</div>`; paintServices(); return; }
+    S.refOrder = {};
+    const g = d.digest || {}, ef = d.edge_finder, el2 = d.elsm, z = d.zones, th = d.theses || {};
+    const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
+    const sync = `<div class="macro-sync"><span>${d.models.map(status).join(" ")}</span>
+      <span class="muted">synchronisé avec le Hub · relu toutes les 60 s</span>
+      ${btn("Recalculer les modèles", { act: "hub-refresh-all" }, "btn-ghost btn-sm")}</div>`;
+
+    // 1. Daily macro
+    let daily;
+    if (g.ok) {
+      const secs = g.sections || [];
+      const lead = secs.find((s) => s.number === 1);
+      const side = new Set([2, 10, 12, 13]);  // chiffres, agenda, risques, sources : colonne de droite / repliés
+      const opts = (g.available_dates || []).map((x) => `<option value="${esc(x)}" ${x === g.date ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
+      const agenda = secs.find((s) => s.number === 10), risks = secs.find((s) => s.number === 12), seance = secs.find((s) => s.number === 2);
+      daily = `<section class="dm">
+        <header class="dm-head">
+          <div><div class="dm-eyebrow">Daily macro · Horacle Hub</div><h3>${esc(g.title || "Daily macro")}</h3><p>${esc(g.subtitle || "")}</p></div>
+          <label class="dm-date"><span>Édition</span><select class="input" id="dm-date">${opts}</select></label>
+        </header>
+        ${lead ? `<div class="dm-lead">${(lead.callouts || []).map((c) => mdBlock(String(c).replace(/([.!?»)])\s+\*\*/g, "$1\n**"), g.refs)).join("")}${(lead.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
+        <div class="dm-grid">
+          <div class="dm-main">${secs.filter((s) => s.number !== 1 && !side.has(s.number)).map((s) => dmSection(s, g.refs, /th[eè]me du jour/i.test(s.title || ""))).join("")}
+            ${secs.filter((s) => s.number === 13).map((s) => dmSection(s, g.refs, false)).join("")}</div>
+          <aside class="dm-side">
+            <div class="dm-box"><div class="dm-box-title">Plus forts écarts de la séance <span>z-score</span></div>${moversChart(g.movers)}</div>
+            ${g.ust_curve ? `<div class="dm-box"><div class="dm-box-title">Courbe US <span>%</span></div>${curveChart(g.ust_curve)}</div>` : ""}
+            ${agenda ? `<div class="dm-box"><div class="dm-box-title">${esc(agenda.title)}</div>${(agenda.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
+            ${risks ? `<div class="dm-box"><div class="dm-box-title">${esc(risks.title)}</div>${(risks.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
+            ${seance ? `<div class="dm-box"><div class="dm-box-title">${esc(seance.title)}</div>${(seance.paragraphs || []).map((p) => `<div class="dm-text small">${mdBlock(p, g.refs)}</div>`).join("")}</div>` : ""}
+          </aside>
+        </div></section>`;
+    } else daily = `<div class="note note-bad">Daily macro du Hub indisponible : ${esc(g.error || "—")}</div>`;
+
+    // 2. Thèses
+    const T = th.theses || [];
+    const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
+    const theses = th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc(th.error)}</div>` : `
+      <div class="block-head"><h3>Thèses macro</h3><span class="muted">${live.length} active${live.length > 1 ? "s" : ""} · mises à jour par le Hub chaque matin</span></div>
+      ${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="empty">Aucune thèse active.</div>'}
+      ${past.length ? `<details class="th-past"><summary>${past.length} thèse${past.length > 1 ? "s" : ""} close${past.length > 1 ? "s" : ""}</summary>
+        ${table(["Paire", "Thèse", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="mono nowrap">${esc(t.ticker)}</td>
+          <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
+          <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</details>` : ""}`;
+
+    // 3. Zones
+    const zones = z ? z.zones : [];
+    const maxEr = Math.max(1, ...zones.map((x) => Math.abs(x.expected_return_21j || 0)));
+    const zk = (z && z.kpis) || {};
+    const zoneBlock = z ? `
+      <div class="block-head"><h3>Scoreboard des 8 zones monétaires</h3><span class="muted">rendement attendu 21 j (pb) · piliers inflation, croissance, emploi (score et percentile) · santé · au ${esc(z.as_of || "—")}</span></div>
+      ${kpis([["Régime", esc(zk["Regime Label"] || "—"), `probabilité ${esc(zk["Regime Prob"] || "—")} · ${esc(zk["Regime Zones On"] || "")} zones actives`],
+        ["Plus haussière", esc(zk["Top Bull Zone"] || "—"), esc(zk["Top Bull Val"] || ""), "pos"], ["Plus baissière", esc(zk["Top Bear Zone"] || "—"), esc(zk["Top Bear Val"] || ""), "neg"],
+        ["Santé", esc(zk["Health Summary"] || "—")]])}
+      <div class="zc-grid">${zones.map((x) => zoneCard(x, maxEr)).join("")}</div>
+      ${card("Inflation, taux directeur et taux réel par zone", zonesCompare(zones), { tag: "dernière valeur · monetary_zones" })}` : `<div class="note note-bad">Zones monétaires non prêtes.</div>`;
+
+    // 4. Edge Finder et ELSM
+    const k = (ef && ef.kpis) || {};
+    const efCard = ef ? card("Edge Finder", `
+      ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
+        ["Meilleur achat", esc(k["Best Buy"] || "—"), "", "pos"], ["Meilleure vente", esc(k["Best Sell"] || "—"), "", "neg"],
+        ["Setups actifs", int(k["Active Setups"]), `${int(ef.n)} actifs notés`],
+        ["Allocation", ef.allocation.map((a) => `<span class="${a.direction === "LONG" ? "pos" : "neg"}">${esc(a.symbol)} ${num(a.weight_pct, 0)} %</span>`).join(" · ") || "—"]], "kpi-grid-5")}
+      ${ef.degraded && ef.degraded.n_missing ? `<div class="note note-warn">${esc(ef.degraded.note || "sources manquantes")}</div>` : ""}
+      ${table(["Actif", "Classe", "Biais", ">Score", ">Convergence", ">Mom. 20 j", ">Macro"], ef.board.map((x) => `<tr>
+        <td class="mono"><b>${esc(x.symbol)}</b></td><td class="muted">${esc(x.kind)}</td><td><span class="bias ${BIAS_CLS(x.bias)}">${esc(x.bias)}</span></td>
+        <td class="r ${sign(x.score)}"><b>${int(x.score)}</b></td><td class="r">${int(x.convergence)}/${int(x.conv_total)}</td>
+        <td class="r ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r ${sign(x.macro_score)}">${num(x.macro_score)}</td></tr>`))}`,
+      { tag: "trié par |score| · tel quel" }) : `<div class="note note-bad">Edge Finder non prêt.</div>`;
+    const elCard = el2 ? card("ELSM — classement des zones", `
+      ${kpis([["Sharpe OOS WF top 5", num(el2.kpis["Sharpe OOS WF Top-5"])], ["Perf. YTD WF top 5", `${num(el2.kpis["Perf YTD WF Top-5"])} %`, "", sign(el2.kpis["Perf YTD WF Top-5"])],
+        ["Paires IR > 0", `${int(el2.kpis["Core IR > 0"])} core`, `${int(el2.kpis["Total IR > 0"])} au total`]], "kpi-grid-3")}
+      ${table(["Rang", "Zone", ">Score", ">Δ 1 mois", ">Δ rang 1 mois"], el2.ranks.map((x) => `<tr><td class="r">${int(x.Rank)}</td><td class="mono"><b>${esc(x.zone)}</b></td>
+        <td class="r ${sign(x.Score)}"><b>${num(x.Score)}</b></td><td class="r ${sign(x.Score_d1m)}">${num(x.Score_d1m)}</td><td class="r">${x.Rank_d1m ? (x.Rank_d1m > 0 ? "+" : "") + int(x.Rank_d1m) : "—"}</td></tr>`))}
+      <div class="muted" style="margin-top:10px">WF top 5 : <span class="mono">${esc(el2.wf_top5.join(" · "))}</span> · au ${esc(el2.asof || "—")}</div>`) : `<div class="note note-bad">ELSM non prêt.</div>`;
+    const pairs = el2 ? card("ELSM — paires validées", table(["Paire", ">Score", "Pilier", ">Sharpe OOS", ">DSR", ">Rang 1 an", "WF"], el2.pairs.map((x) => `<tr>
+        <td class="mono"><b>${esc(x.pair)}</b></td><td class="r ${sign(x.score)}"><b>${num(x.score)}</b></td><td class="muted">${esc(x.top_pillar || "")}</td>
+        <td class="r">${num(x.sh_oos)}</td><td class="r">${num(x.dsr_6)}</td><td class="r">${num(x.pct_rank_252, 0)} %</td><td>${x.wf_top5 ? `<span class="badge ink">top 5</span>` : ""}</td></tr>`), "Aucune paire validée.")) : "";
+
+    body.outerHTML = `<div id="v-body">${sync}${daily}${theses}${zoneBlock}
+      <div class="block-head"><h3>Modèles</h3><span class="muted">Edge Finder et ELSM, chiffres repris tels quels</span></div>
+      ${efCard}<div class="grid-2">${elCard}${pairs}</div>${servicesCard("hub")}</div>`;
+    paintServices();
+    const sel = $("#dm-date", el);
+    if (sel) sel.onchange = (e) => { S.macroDate = e.target.value === (g.available_dates || [])[0] ? null : e.target.value; render(); };
+  };
+  let d = await load();
+  paint(d);
+  let stamp = macroStamp(d);
+  // Synchro : le Hub (ou Gemini, ou une session) régénère le digest, les modèles ou les thèses → la vue suit.
+  S.timers.push(setInterval(async () => {
+    if (document.hidden) return;
+    try {
+      const nd = await load();
+      const ns = macroStamp(nd);
+      if (ns !== stamp) { stamp = ns; d = nd; const y = window.scrollY; paint(nd); window.scrollTo(0, y); toast("Macro mise à jour depuis le Hub"); }
+    } catch { /* Hub injoignable : on garde l'affichage */ }
+  }, 60000));
 };
 
 VIEWS.research = async (el, { refresh = false } = {}) => {
@@ -949,18 +1212,11 @@ VIEWS.code = async (el) => {
 };
 
 // ── routage, actions ──────────────────────────────────────────────────────────
-// La barre de l'écosystème (horacle.js) devient, dans l'orchestrateur, la seule barre de navigation :
-// marque, sections, état global. Les applications s'ouvrent depuis leurs tuiles (« Ouvrir ↗»).
+// La barre est celle de l'écosystème (design/horacle-ui/horacle.js), identique dans toutes les applications.
+// L'orchestrateur n'y ajoute que l'état global, dans son emplacement de droite.
 function renderNav() {
-  const bar = $(".ho-eco");
-  if (!bar) return;
-  if (!bar._orch) {
-    bar._orch = true;
-    bar.querySelectorAll("a:not(.ho-mark), .ho-eco-right").forEach((n) => n.remove());
-    bar.insertAdjacentHTML("beforeend", `<nav class="ho-sections" id="sections"></nav><span class="ho-eco-right ho-status" id="summary"></span>`);
-    paintServices();
-  }
-  setHtml($("#sections"), SECTIONS.map((x) => `<a href="#${x.id}" class="${x.id === S.tab ? "on" : ""}"${x.id === S.tab ? ' aria-current="page"' : ""}>${esc(x.label)}</a>`).join(""));
+  const slot = $(".ho-eco [data-ho-slot]");
+  if (slot && !slot.id) { slot.id = "summary"; slot.classList.add("ho-status"); paintServices(); }
 }
 
 async function render(opts = {}) {
@@ -997,6 +1253,7 @@ async function render(opts = {}) {
 async function onAction(t) {
   const a = t.dataset.act;
   if (a === "goto") { location.hash = t.dataset.tab; return; }
+  if (a === "nav") { location.href = t.dataset.url; return; }
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
   if (a === "log") { S.logSvc = t.dataset.id; location.hash = "systeme/journal"; return; }
   if (a === "track-acc") { trackDetail(t.dataset.login).catch((e) => toast(e.message, true)); return; }
