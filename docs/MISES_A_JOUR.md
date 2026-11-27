@@ -6,6 +6,15 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-27
 
+- **D0 / G** — **Digest resserré, daily macro mis en analyse.** Digest du Dashboard (version 2) réduit à quatre blocs
+  en deux colonnes sans vide : 3 zones et 3 paires au plus fort biais attendu (Hub, `bias_top`), 10 dernières news
+  Research Platform (`latest`), derniers backtests Thanos, paniers et stratégies recommandables du banc ; le reste
+  (Apply, Horacle OS, papiers à fort impact, PDF arXiv) quitte le digest. **Daily macro** restructuré : synthèse (points
+  clés numérotés, régime M2 avec probabilités par actif), tuiles de la séance, bandeau d'indicateurs, Marchés (écarts
+  filtrables par classe, z-score ou %), Taux (courbe US, décomposition réel / point mort, percentiles historiques),
+  Corrélations et saisonnalité (horizon au choix), mouvements extrêmes, lecture (thème du jour mis en avant), frise de
+  l'agenda et cartes de risques. Infobulles au survol ; chaque bloc n'apparaît que si le Hub fournit sa donnée ce
+  jour-là (le pont expose `analytics` et tous les écarts). *(Horacle Orchestrator · feature/digest-macro-analyse · Claude Code)*
 - **G** — **Thanos responsive** (charte 1.2.1) : `horacle.js` déduit l'application du port quand la page ne
   passe pas `data-app` (cas de Dash), si bien que les règles `html[data-ho-app="thanos"]` s'appliquent enfin ; à moins
   de 1100 px, tableaux qui défilent dans leur carte, textes longs à la ligne, grilles en une colonne. Vérifié à 375, 800

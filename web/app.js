@@ -435,53 +435,91 @@ function arxivList(papers) {
     <div class="meta">${esc(p.authors)} · ${esc(p.published)} · <span class="mono">${esc(p.category || "")}</span> ${(p.tags || []).slice(0, 4).map((t) => `<span class="badge">${esc(t)}</span>`).join(" ")}</div></li>`).join("")}</ul>`;
 }
 
-function macroCard(m, full = false) {
-  if (!m || m.ok === false) return card("Daily macro · Horacle Hub", failed(m, "Hub"));
-  const secs = full ? m.sections : m.sections.slice(0, 1);
-  return card(m.title || "Daily macro", `<p class="muted">${esc(m.subtitle || "")}</p>
-    ${secs.map((s) => `<div class="section">${esc(s.title)}</div>${s.callouts.map((c) => `<div class="callout">${esc(full || c.length < 700 ? c : c.slice(0, 700) + " …")}</div>`).join("") || '<div class="empty">—</div>'}`).join("")}`,
-  { tag: "Horacle Hub", actions: btn("Daily macro complet →", { act: "goto", tab: "macro/daily" }) });
-}
+// ── Digest du Dashboard : quatre blocs, deux colonnes empilées (pas de trou entre les cartes) ──────────────
+const dgBias = (b) => {
+  if (!b || !b.ok) return card("Biais les plus forts", failed(b || {}, "Horacle Hub"));
+  const maxZ = Math.max(1, ...b.zones.map((z) => Math.abs(z.expected_return_21j || 0)));
+  const maxP = Math.max(1, ...b.pairs.map((p) => Math.abs(p.spread_21j_pb || 0)));
+  const zone = (z) => {
+    const v = z.expected_return_21j || 0, cls = v > 0 ? "bull" : v < 0 ? "bear" : "";
+    return `<a class="bz ${cls}" data-act="goto" data-tab="macro/scoreboard" title="voir le scoreboard">
+      <div class="bz-top"><b>${esc(z.zone)}</b><span>${esc(z.name || "")}</span><em>rang ${int(z.rang)}</em></div>
+      <div class="bz-bias">${esc(z.bias || "")}</div>
+      <div class="bz-val"><b>${signed(v, 1)}</b><span>pb · 21 j</span><em>${signed(z.expected_return_5j, 1)} pb · 5 j</em></div>
+      <div class="bz-bar"><i style="width:${(Math.abs(v) / maxZ) * 100}%"></i></div>
+      <div class="bz-pct"><span>infl. <b>${num(z.inflation_pct, 0)}</b></span><span>croiss. <b>${num(z.growth_pct, 0)}</b></span><span>emploi <b>${num(z.employment_pct, 0)}</b></span></div>
+    </a>`;
+  };
+  const pair = (p) => {
+    const v = p.spread_21j_pb || 0, long = v >= 0;
+    const st = Math.abs(p.strategic_pb || 0), ta = Math.abs(p.tactical_pb || 0), tot = st + ta || 1;
+    return `<div class="bp">
+      <div class="bp-name"><b>${esc(p.base)}/${esc(p.quote)}</b><span class="bp-dir ${long ? "pos" : "neg"}">${long ? "ACHAT" : "VENTE"}</span>${p.accord ? '<span class="badge ink" title="stratégique et tactique dans le même sens">accord</span>' : ""}</div>
+      <div class="bp-val ${long ? "pos" : "neg"}">${signed(v, 1)} <span>pb · 21 j</span></div>
+      <div class="bp-bar" title="stratégique ${num(p.strategic_pb, 1)} pb · tactique ${num(p.tactical_pb, 1)} pb"><i class="st" style="width:${(st / tot) * (Math.abs(v) / maxP) * 100}%"></i><i class="ta" style="width:${(ta / tot) * (Math.abs(v) / maxP) * 100}%"></i></div>
+      <div class="bp-meta"><span>strat. <b>${signed(p.strategic_pb, 1)}</b></span><span>tact. <b>${signed(p.tactical_pb, 1)}</b></span><span>conviction <b>${num(p.conviction, 2)}</b></span><span>score <b>${num(p.score_10, 1)}/10</b></span></div>
+    </div>`;
+  };
+  return card("Biais les plus forts", `<div class="bz-grid">${b.zones.map(zone).join("")}</div>
+    <div class="dg-sub">Paires · écart de rendement attendu</div><div class="bp-list">${b.pairs.map(pair).join("")}</div>`,
+  { tag: `zones monétaires · au ${esc(b.as_of || "—")}` });
+};
+
+const dgNews = (n) => {
+  if (!n || !n.ok) return card("Research Platform · dernières news", failed(n || {}, "Research Platform"));
+  return card("Research Platform · dernières news", `<ol class="news">${n.papers.map((p) => `<li>
+      <span class="news-t">${esc(ago(p.published))}</span>
+      <div class="news-b">${link(p.url, esc(p.title))}
+        <div class="meta">${esc(p.source || "")}${p.zone ? ` · <b>${esc(p.zone)}</b>` : ""}${p.impact != null ? ` · impact ${num(p.impact, 0)}` : ""} ${sentBadge(p.sentiment)}</div></div></li>`).join("")}</ol>`,
+  { actions: btn("Recherche ↗", { act: "nav", url: appUrl("research") || "#recherche" }) });
+};
+
+const dgThanos = (t) => {
+  if (!t || !t.ok) return card("Thanos · derniers backtests", failed(t || {}, "Thanos"));
+  const mx = Math.max(1, ...t.runs.map((r) => Math.abs((r.metrics || {}).Sharpe || 0)));
+  return card("Thanos · derniers backtests", `<div class="runs">${t.runs.map((r) => {
+    const m = r.metrics || {}, sh = m.Sharpe;
+    return `<div class="run">
+      <div class="run-head"><b>${esc(r.strategy)}</b><span class="faint">@${esc(r.version)}</span><span class="run-ago">${esc(ago(r.at))}</span></div>
+      <div class="run-sub">${esc(r.symbol)} · ${esc(r.kind)} · ${esc((r.window || [])[0] || "")} → ${esc((r.window || [])[1] || "")}</div>
+      <div class="run-kpis"><span>Sharpe <b class="${sign(sh)}">${num(sh)}</b></span><span>CAGR <b class="${sign(m.CAGR)}">${pct(m.CAGR)}</b></span>
+        <span>Max DD <b>${pct(m["Max drawdown"])}</b></span>${m.DSR != null ? `<span>DSR <b class="${m.DSR >= 0.95 ? "pos" : ""}">${num(m.DSR)}</b></span>` : ""}</div>
+      <div class="run-bar"><i class="${sign(sh)}" style="width:${(Math.abs(sh || 0) / mx) * 100}%"></i></div>
+    </div>`;
+  }).join("")}</div>`, { tag: `${int(t.n_runs)} runs au ledger`, actions: btn("Thanos ↗", { act: "nav", url: appUrl("thanos") || "#strategies" }) });
+};
+
+const dgPropfirm = (p) => {
+  if (!p || !p.ok) return card("PropFirm · paniers et stratégies", failed(p || {}, "PropFirm Research Lab"));
+  const basket = (b) => `<div class="bk">
+    <div class="bk-head"><b>${esc(b.name)}</b></div>
+    <div class="bk-legs">${(b.legs || []).map((l) => `<span class="badge">${esc(l)}</span>`).join(" ")}</div>
+    ${sparkSvg(b.spark, 300, 40)}
+    <div class="bk-kpis"><span>Sharpe IS <b class="${sign(b.sharpe_is)}">${num(b.sharpe_is)}</b></span><span>Sharpe OOS <b class="${sign(b.sharpe_oos)}">${num(b.sharpe_oos)}</b></span>
+      <span>R IS <b>${num(b.r_is, 0)}</b></span><span>R OOS <b class="${sign(b.r_oos)}">${num(b.r_oos, 1)}</b></span><span>creux <b>${num(b.dd_r, 1)} R</b></span><span>trades/mois <b>${num(b.trades_month, 0)}</b></span></div>
+  </div>`;
+  const rec = p.recommendation;
+  return card("PropFirm · paniers et stratégies", `
+    ${rec && rec.verdict ? `<div class="note">${esc(rec.verdict)}</div>` : ""}
+    ${p.baskets.length ? `<div class="bk-list">${p.baskets.map(basket).join("")}</div>` : '<div class="empty">Aucun panier mesuré.</div>'}
+    <div class="dg-sub">Stratégies recommandables · ${int(p.n_passing)} sur ${int(p.n_strategies)}</div>
+    ${table(["Stratégie", ">Sharpe IS", ">Sharpe OOS", ">R/an", ">Trades/mois", ""], p.strategies.map((s) => `<tr>
+      <td><b>${esc(s.nom)}</b><div class="meta">${esc(s.actif || "")} · ${esc(s.UT || "")}</div></td>
+      <td class="r">${num(s["Sharpe IS"])}</td><td class="r ${sign(s["Sharpe OOS"])}"><b>${num(s["Sharpe OOS"])}</b></td>
+      <td class="r">${num(s["R/an"], 1)}</td><td class="r">${num(s["trades/mois"], 1)}</td><td style="width:110px">${sparkSvg(s.spark, 110, 24)}</td></tr>`), "Aucune stratégie recommandable.")}`,
+  { tag: esc(p.plan || p.source || ""), actions: btn("PropFirm ↗", { act: "nav", url: appUrl("proplab") || "#strategies" }) });
+};
 
 function digestHtml(d, days) {
-  const R = d.research, T = d.thanos, P = d.proplab, O = d.os;
-  const opts = days.map((x) => `<option ${x === d.day ? "selected" : ""}>${esc(x)}</option>`).join("");
-  return `
-    <div class="block-head"><h3>Digest du ${esc(new Date(d.day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</h3>
-      <span class="muted">généré ${ago(d.generated_at)} · ce qui a bougé dans l'écosystème</span>
-      <div class="card-actions" style="margin-left:auto"><select class="input" id="digest-day">${opts}</select>${btn("Régénérer", { act: "digest-refresh" }, "btn btn-sm")}</div></div>
-    <div class="grid-2">
-      <div>
-        ${macroCard(d.macro)}
-        ${card(`Research Platform · impact ${int((R.windows || {}).top_hours ?? 24)} h`, failed(R.top, "Research") + paperList((R.top || {}).papers), { tag: R.top && R.top.total != null ? `${int(R.top.total)} docs` : "" })}
-        ${card(`Banques centrales & institutions · ${int((R.windows || {}).institutional_days ?? 3)} j`, failed(R.institutional, "Research") + paperList((R.institutional || {}).papers, { showImpact: false }))}
-      </div>
-      <div>
-        ${card("arXiv q-fin · derniers PDF", failed(R.arxiv, "arXiv") + arxivList((R.arxiv || {}).papers))}
-        ${card("Thanos · activité", T.ok ? `
-          ${table(["Quand", "Run", "Actif", ">Sharpe", ">Max DD"], (T.recent_runs || []).map((x) => `<tr><td class="nowrap">${ago(x.at)}</td>
-            <td class="nowrap">${esc(x.strategy)}@${esc(x.version)} <span class="faint">${esc(x.kind)}</span></td><td>${esc(x.symbol)}</td>
-            <td class="r ${sign((x.metrics || {}).Sharpe)}">${num((x.metrics || {}).Sharpe)}</td><td class="r">${pct((x.metrics || {})["Max drawdown"])}</td></tr>`), "Aucun run.")}
-          <div class="section">Hypothèses touchées ${d.window_hours ? `(${int(d.window_hours)} h)` : "depuis hier"}</div>
-          ${(T.recent_hypotheses || []).length ? `<ul class="list">${T.recent_hypotheses.map((h) => `<li><span class="mono">${esc(h.id)}</span> ${esc(h.title)} <span class="badge">${esc(h.status)}</span></li>`).join("")}</ul>` : '<div class="empty">Aucune.</div>'}
-          ${(T.commits || []).length ? `<div class="section">Commits</div><ul class="list">${T.commits.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}</li>`).join("")}</ul>` : ""}
-        ` : failed({ ok: false, error: T.error }, "Thanos"))}
-        ${card("PropFirm Lab · avancement", P.ok ? `
-          <p class="muted">${P.source ? `banc (${esc(P.source)}) · ` : ""}${int(P.n_strategies)} stratégies cataloguées · ${int(P.n_passing)} passent IS+OOS et les contrôles (hors DSR)${Array.isArray(P.deployed) ? ` · ${P.deployed.length} placées sur un compte` : ""}</p>
-          <ul class="list">${(P.commits || []).map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>
-        ` : failed({ ok: false, error: P.error }, "PropFirm Lab"))}
-        ${d.apply ? card("Apply Tracker · stages", d.apply.ok ? `
-          <p class="muted">${int(d.apply.new_offers)} nouvelles offres sur ${d.apply.window_days} j · ${int(d.apply.total_offers)} au total · ${d.apply.applications} candidatures · ${int(d.apply.follow_ups)} relances dues</p>
-          <ul class="list">${d.apply.top.map((o) => `<li>${link(o.url, esc(o.title))}<div class="meta">${esc(o.company)} · ${esc(o.location || "")} · score ${num(o.score, 1)} · ${esc(o.fresh || "")}</div></li>`).join("")}</ul>
-        ` : failed(d.apply, "Apply Tracker")) : ""}
-        ${card("Horacle OS · aujourd'hui", O.ok ? `
-          ${kpis([["Value ratio", pct(O.ratio_today.ratio, 0), `${O.ratio_today.logged} créneaux`], ["Tâches", `${O.tasks.done_today} faites`, `${O.tasks.open} ouvertes`],
-            ["Anki", int(O.anki.due), "à réviser"], ["Quant", `${O.quant.done}/${O.quant.total}`, "modules faits"]])}
-          ${O.goals.slice(0, 5).map((g) => `<div style="display:grid;grid-template-columns:1fr 110px 44px;gap:10px;align-items:center;padding:5px 0;font-size:12.5px">
-            <span>${esc(g.title)}</span>${bar(g.progress)}<span class="num muted" style="text-align:right">${pct(g.progress, 0)}</span></div>`).join("")}
-        ` : failed(O, "Horacle OS"))}
-      </div>
-    </div>`;
+  const opts = days.map((x) => `<option value="${esc(x)}" ${x === d.day ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
+  const head = `<div class="block-head"><h3>Digest du ${esc(new Date(d.day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</h3>
+      <span class="muted">généré ${ago(d.generated_at)}</span>
+      <div class="card-actions" style="margin-left:auto"><select class="input" id="digest-day">${opts}</select>${btn("Régénérer", { act: "digest-refresh" }, "btn btn-sm")}</div></div>`;
+  if (d.version !== 2) return `${head}<div class="note">Ce digest date d'avant la nouvelle mise en forme : « Régénérer » reconstruit celui du jour.</div>`;
+  return `${head}<div class="dg-cols">
+    <div class="dg-col">${dgBias(d.bias)}${dgThanos(d.thanos)}</div>
+    <div class="dg-col">${dgNews(d.news)}${dgPropfirm(d.proplab)}</div>
+  </div>`;
 }
 
 function stratPick(r, rank) {
@@ -666,20 +704,6 @@ function dmTable(t, refs) {
       return `<td class="${right[i] ? "r nowrap" : ""} ${tone}">${mdInline(raw, refs)}</td>`;
     }).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
-function dmSection(sec, refs, open) {
-  const body = [
-    ...(sec.callouts || []).map((c) => `<div class="dm-callout">${mdBlock(c, refs)}</div>`),
-    ...(sec.paragraphs || []).map((p) => `<div class="dm-text">${mdBlock(p, refs)}</div>`),
-    ...(sec.tables || []).map((t) => dmTable(t, refs)),
-    ...(sec.subsections || []).map((s) => `<div class="dm-sub"><h4>${mdInline(s.title || "", refs)}</h4>
-      ${(s.callouts || []).map((c) => `<div class="dm-callout">${mdBlock(c, refs)}</div>`).join("")}
-      ${(s.paragraphs || []).map((p) => `<div class="dm-text">${mdBlock(p, refs)}</div>`).join("")}
-      ${(s.tables || []).map((t) => dmTable(t, refs)).join("")}</div>`),
-    ...(sec.sources_notes || []).map((n) => `<div class="dm-note">${mdInline(n, refs)}</div>`),
-  ].join("");
-  return `<details class="dm-sec" ${open ? "open" : ""}><summary><span class="dm-num">${int(sec.number)}</span>${mdInline(sec.title || "", refs)}</summary>${body}</details>`;
-}
-
 // ── graphiques (SVG, chiffres du Hub tels quels) ───────────────────────────────────────────────────────────
 function lineChart(s, { w = 260, h = 64, color = "var(--ink)", axis = true } = {}) {
   const pts = (s.values || []).map((v, i) => [i, v]).filter(([, v]) => v != null);
@@ -696,34 +720,6 @@ function lineChart(s, { w = 260, h = 64, color = "var(--ink)", axis = true } = {
     <title>${esc(s.label)} · ${esc((s.dates || [])[0] || "")} → ${esc((s.dates || [])[n] || "")} · min ${num(lo, 2)} · max ${num(hi, 2)}</title></svg>
     ${axis ? `<div class="lchart-axis"><span>${esc((s.dates || [])[0] || "").slice(0, 7)}</span><span>min ${num(lo, 2)} · max ${num(hi, 2)}</span><span>${esc((s.dates || [])[n] || "").slice(0, 7)}</span></div>` : ""}`;
 }
-function moversChart(movers) {
-  if (!movers || !movers.length) return '<div class="empty">—</div>';
-  const m = Math.max(3, ...movers.map((x) => Math.abs(x.z)));
-  return `<div class="movers">${movers.map((x) => {
-    const w = (Math.abs(x.z) / m) * 50;
-    return `<div class="mv-row" title="${esc(x.name)} : ${signed(x.pct, 2)} % · ${signed(x.z, 2)} σ">
-      <span class="mv-name">${esc(x.name)}</span>
-      <span class="mv-track"><i class="${x.z >= 0 ? "pos" : "neg"}" style="${x.z >= 0 ? `left:50%` : `right:50%`};width:${w.toFixed(1)}%"></i></span>
-      <span class="mv-val ${sign(x.pct)}">${signed(x.pct, 2)} %</span><span class="mv-z">${signed(x.z, 1)} σ</span></div>`;
-  }).join("")}</div>`;
-}
-function curveChart(c) {
-  if (!c || !c.end) return "";
-  const keys = Object.keys(c.end), w = 300, h = 110, padL = 8, padR = 8;
-  const all = keys.flatMap((k) => [c.end[k], (c.base || {})[k]]).filter((v) => v != null);
-  const lo = Math.min(...all) - 0.05, hi = Math.max(...all) + 0.05;
-  const X = (i) => padL + (i / (keys.length - 1)) * (w - padL - padR), Y = (v) => 14 + (h - 34) * (1 - (v - lo) / (hi - lo));
-  const poly = (o) => keys.map((k, i) => (o[k] == null ? null : `${X(i).toFixed(1)},${Y(o[k]).toFixed(1)}`)).filter(Boolean).join(" ");
-  return `<svg class="curve" viewBox="0 0 ${w} ${h}" width="100%" height="${h}" role="img" aria-label="Courbe des taux US">
-    ${c.base ? `<polyline fill="none" stroke="var(--faint)" stroke-width="1.2" stroke-dasharray="3 3" points="${poly(c.base)}"/>` : ""}
-    <polyline fill="none" stroke="var(--ink)" stroke-width="1.8" points="${poly(c.end)}"/>
-    ${keys.map((k, i) => `<circle cx="${X(i)}" cy="${Y(c.end[k])}" r="2.6" fill="var(--ink)"/>
-      <text x="${X(i)}" y="${Y(c.end[k]) - 7}" text-anchor="${i === 0 ? "start" : i === keys.length - 1 ? "end" : "middle"}" class="cv-v">${num(c.end[k], 2)}</text>
-      <text x="${X(i)}" y="${h - 4}" text-anchor="${i === 0 ? "start" : i === keys.length - 1 ? "end" : "middle"}" class="cv-k">${esc(k.replace("US ", ""))}</text>`).join("")}
-  </svg><div class="lchart-axis"><span>— ${esc(c.end_date || "")}</span><span>- - ${esc(c.base_date || "")}</span>
-    <span>${keys.map((k) => `${esc(k.replace("US ", ""))} ${signed((c.chg_bp || {})[k], 0)}`).join(" · ")} pb</span></div>`;
-}
-
 // ── thèses du Hub ──────────────────────────────────────────────────────────────────────────────────────────
 const TH_STATUS = { EN_COURS: ["en cours", "ink"], EN_ATTENTE: ["en attente", "warn"], INVALIDE: ["invalidée", "neg"], ECHUE: ["échue", ""],
   ATTEINTE: ["objectif atteint", "pos"], CLOTUREE: ["clôturée", ""] };
@@ -860,6 +856,305 @@ function elsmPairs(el2) {
     <td class="r">${x.acc_21j != null ? `${num(x.acc_21j, 1)} %` : "—"}</td></tr>`), "Aucune paire validée.");
 }
 
+// ── Daily macro : structure d'analyse (synthèse → marchés → taux → corrélations → lecture → agenda) ─────────
+// Chaque bloc n'apparaît que si le Hub fournit sa donnée ce jour-là ; chiffres repris tels quels.
+// Infobulles : tout élément [data-tip] (texte échappé, affiché par textContent).
+function ensureTip() {
+  if (document.getElementById("ho-tip")) return;
+  const tip = document.createElement("div");
+  tip.id = "ho-tip";
+  tip.className = "ho-tip";
+  document.body.appendChild(tip);
+  const move = (e) => {
+    const t = e.target.closest && e.target.closest("[data-tip]");
+    if (!t) { tip.style.display = "none"; return; }
+    tip.textContent = t.getAttribute("data-tip");
+    tip.style.display = "block";
+    const r = tip.getBoundingClientRect();
+    tip.style.left = `${Math.min(innerWidth - r.width - 8, e.clientX + 14)}px`;
+    tip.style.top = `${Math.max(8, e.clientY - r.height - 12)}px`;
+  };
+  document.addEventListener("mousemove", move, { passive: true });
+  document.addEventListener("scroll", () => { tip.style.display = "none"; }, { passive: true });
+}
+
+const MV_CLASSES = [
+  ["fx", "Devises", (n) => /^[A-Z]{3}\/[A-Z]{3}$/.test(n) || n === "DXY"],
+  ["taux", "Taux et crédit", (n) => /bond|UST|TLT|MOVE/i.test(n)],
+  ["mat", "Matières", (n) => /gold|silver|copper|platinum|brent|wti|gas|oil|rbob|corn|wheat/i.test(n)],
+  ["crypto", "Crypto", (n) => /bitcoin|ether/i.test(n)],
+  ["vol", "Volatilité", (n) => /^VIX/.test(n)],
+  ["actions", "Actions", () => true],
+];
+const mvClass = (n) => MV_CLASSES.find(([, , f]) => f(n))[0];
+
+function mvChart(movers, cls, metric) {
+  let rows = movers.filter((x) => cls === "all" || mvClass(x.name) === cls);
+  const val = (x) => (metric === "z" ? x.z : x.pct);
+  rows = rows.slice().sort((a, b) => Math.abs(val(b)) - Math.abs(val(a))).slice(0, cls === "all" ? 18 : 24);
+  if (!rows.length) return '<div class="empty">Rien dans cette classe.</div>';
+  const m = Math.max(metric === "z" ? 2 : 0.5, ...rows.map((x) => Math.abs(val(x))));
+  return `<div class="mvx">${rows.map((x) => {
+    const v = val(x), w = (Math.abs(v) / m) * 50;
+    return `<div class="mvx-row" data-tip="${esc(`${x.name} · ${signed(x.pct, 2)} % · ${signed(x.z, 2)} σ`)}">
+      <span class="mvx-name">${esc(x.name)}</span>
+      <span class="mvx-track"><i class="${v >= 0 ? "pos" : "neg"}" style="${v >= 0 ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%"></i></span>
+      <span class="mvx-val ${sign(v)}">${metric === "z" ? `${signed(v, 1)} σ` : `${signed(v, 2)} %`}</span></div>`;
+  }).join("")}</div>`;
+}
+
+function hbars(entries, { unit = "", digits = 2, tip = (k, v) => `${k} · ${signed(v, digits)} ${unit}` } = {}) {
+  if (!entries.length) return "";
+  const m = Math.max(...entries.map(([, v]) => Math.abs(v || 0))) || 1;
+  return `<div class="hb">${entries.map(([k, v]) => `<div class="hb-row" data-tip="${esc(tip(k, v))}">
+    <span class="hb-k">${esc(k)}</span><span class="hb-track"><i class="${v >= 0 ? "pos" : "neg"}" style="${v >= 0 ? "left:50%" : "right:50%"};width:${((Math.abs(v || 0) / m) * 50).toFixed(1)}%"></i></span>
+    <span class="hb-v ${sign(v)}">${signed(v, digits)}${unit ? ` ${esc(unit)}` : ""}</span></div>`).join("")}</div>`;
+}
+
+function regimeCard(a) {
+  const p = a.posture, R = a.regimes;
+  if (!p && !R) return "";
+  const rb = p && p.risk_bias != null ? Math.max(-1, Math.min(1, p.risk_bias)) : null;
+  return `<div class="dm-panel dm-regime">
+    <div class="dm-ptitle">Régime de marché <span>M2${p && p.asof ? ` · ${esc(p.asof)}` : ""}</span></div>
+    ${p ? `<div class="rg-posture ${BIAS_CLS(/on/i.test(p.posture || "") ? "long" : /off/i.test(p.posture || "") ? "short" : "")}">${esc(p.posture || "—")}</div>` : ""}
+    ${rb != null ? `<div class="rg-gauge" data-tip="${esc(`biais de risque ${signed(p.risk_bias, 3)} (−1 refuges · +1 risque)`)}">
+      <span>refuges</span><div class="rg-track"><i style="left:${((rb + 1) / 2) * 100}%"></i></div><span>risque</span></div>` : ""}
+    ${R ? `<div class="rg-list">${Object.entries(R).map(([k, r]) => {
+      const lab = r.zone || k.replace(/^Indice Devise\s*/, "");
+      return `<div class="rg-row" data-tip="${esc(`${k} · ${r.regime} · on ${pct(r.p_on, 0)} · neutre ${pct(r.p_neut, 0)} · off ${pct(r.p_off, 0)}`)}">
+        <span class="rg-k">${esc(lab)}</span>
+        <span class="rg-bar"><i class="on" style="width:${(r.p_on || 0) * 100}%"></i><i class="ne" style="width:${(r.p_neut || 0) * 100}%"></i><i class="off" style="width:${(r.p_off || 0) * 100}%"></i></span>
+        <span class="rg-r ${/on/i.test(r.regime) ? "pos" : /off/i.test(r.regime) ? "neg" : ""}">${esc(r.regime || "")}</span></div>`;
+    }).join("")}</div><div class="rg-legend"><span><i class="on"></i>risk-on</span><span><i class="ne"></i>neutre</span><span><i class="off"></i>risk-off</span></div>` : ""}
+  </div>`;
+}
+
+function kpiStrip(a) {
+  const rc = a.rates_context || {}, out = [];
+  const ctx = (k, label) => { const r = rc[k]; if (r && r.last != null) out.push([label, `${num(r.last, 2)} %`, r.pctile != null ? `percentile ${num(r.pctile, 0)} depuis ${esc(String(r.since || "").slice(0, 4))}` : "", `${k} · dernier ${r.last} au ${r.date} · max ${r.max} le ${r.max_date}`]); };
+  ctx("UST 10Y", "US 10 ans"); ctx("2s10s", "Pente 2s10s"); ctx("TIPS 10Y real", "Taux réel 10 ans");
+  const c = a.cpi_last; if (c) out.push(["Inflation sous-jacente", `${signed(c.core_mom, 2)} % m/m`, `globale ${signed(c.headline_mom, 2)} % · ${esc(String(c.month || "").slice(0, 7))}`, "CPI US, dernier mois publié"]);
+  const l = a.net_liquidity_tn; if (l) out.push(["Liquidité nette Fed", `${num(l.last, 2)} Tn$`, `${signed(l.chg_13w_bn, 1)} Md$ sur 13 sem.`, `au ${l.date}`]);
+  const sb = a.stock_bond_corr_63d; if (sb) out.push(["Corr. actions / obligations", num(sb.last, 2), `il y a 1 mois ${num(sb["1m_ago"], 2)} · 1 an ${num(sb["1y_ago"], 2)}`, `63 j · positive ${num(sb.share_positive_since_2016_pct, 0)} % du temps depuis 2016`]);
+  const o = a.oil_physical_premium; if (o && o.brent_dated_eia != null) out.push(["Brent daté (EIA)", `${num(o.brent_dated_eia, 2)} $`, `future le même jour ${num(o.brent_fut_same_day, 2)} $`, `au ${o.brent_dated_date}`]);
+  if (!out.length) return "";
+  return `<div class="dm-kpis">${out.map(([k, v, sub, tip]) => `<div class="dm-kpi" data-tip="${esc(tip)}"><span>${esc(k)}</span><b>${v}</b><em>${sub}</em></div>`).join("")}</div>`;
+}
+
+function leadTiles(t, refs) {
+  // tableau « Actif · Clôture · Séance · Depuis janvier » → tuiles ; reconnu par ses en-têtes
+  const H = t.headers.map((h) => String(h));
+  const iS = H.findIndex((h) => /s[ée]ance|jour|var/i.test(h)), iY = H.findIndex((h) => /janvier|ytd|depuis/i.test(h)), iC = H.findIndex((h) => /cl[ôo]ture|niveau|dernier/i.test(h));
+  if (iS < 0) return dmTable(t, refs);
+  const tone = (s) => (/^[+]/.test(String(s).replace(/`/g, "").trim()) ? "pos" : /^[-−]/.test(String(s).replace(/`/g, "").trim()) ? "neg" : "");
+  return `<div class="dm-tiles">${t.rows.map((r) => `<div class="dm-tile">
+    <span class="dm-tile-k">${mdInline(r[0], refs)}</span>
+    ${iC >= 0 ? `<b>${mdInline(r[iC], refs)}</b>` : ""}
+    <span class="dm-tile-v ${tone(r[iS])}">${mdInline(r[iS], refs)}<em>séance</em></span>
+    ${iY >= 0 ? `<span class="dm-tile-y ${tone(r[iY])}">${mdInline(r[iY], refs)}<em>depuis janvier</em></span>` : ""}</div>`).join("")}</div>`;
+}
+
+function keyPoints(lead, refs) {
+  // « L'essentiel » : chaque titre en gras ouvre un point clé numéroté
+  const txt = (lead.callouts || []).join("\n");
+  const parts = txt.replace(/(^|[.!?»)\]]\s+)\*\*/g, "$1\u0000**").split("\u0000").map((x) => x.trim()).filter(Boolean);
+  if (parts.length < 2) return `<div class="dm-text">${mdBlock(txt, refs)}</div>`;
+  return `<ol class="kp">${parts.map((p) => {
+    const m = p.match(/^\*\*(.+?)\*\*\s*[:.]?\s*([\s\S]*)$/);
+    return `<li><b>${mdInline(m ? m[1] : "", refs)}</b>${m ? `<p>${mdInline(m[2], refs)}</p>` : mdBlock(p, refs)}</li>`;
+  }).join("")}</ol>`;
+}
+
+function curvePanel(a, c) {
+  if (!c || !c.end) return "";
+  const keys = Object.keys(c.end), w = 320, h = 178, pad = 26, base0 = h - 38;
+  const all = keys.flatMap((k) => [c.end[k], (c.base || {})[k]]).filter((v) => v != null);
+  const lo = Math.min(...all) - 0.04, hi = Math.max(...all) + 0.04;
+  const X = (i) => pad + (i / (keys.length - 1)) * (w - 2 * pad), Y = (v) => 20 + (h - 84) * (1 - (v - lo) / (hi - lo));
+  const poly = (o) => keys.map((k, i) => (o[k] == null ? null : `${X(i).toFixed(1)},${Y(o[k]).toFixed(1)}`)).filter(Boolean).join(" ");
+  const ch = c.chg_bp || {}, mc = Math.max(1, ...keys.map((k) => Math.abs(ch[k] || 0)));
+  return `<div class="dm-panel"><div class="dm-ptitle">Courbe des taux US <span>${esc(c.base_date || "")} → ${esc(c.end_date || "")}</span></div>
+    <svg class="curve2" viewBox="0 0 ${w} ${h}" width="100%" role="img" aria-label="Courbe des taux US">
+      ${c.base ? `<polyline fill="none" stroke="var(--faint)" stroke-width="1.2" stroke-dasharray="3 3" points="${poly(c.base)}"/>` : ""}
+      <polyline fill="none" stroke="var(--ink)" stroke-width="2" points="${poly(c.end)}"/>
+      <line x1="${pad - 12}" x2="${w - pad + 12}" y1="${base0}" y2="${base0}" stroke="var(--line)"/>
+      ${keys.map((k, i) => {
+        const v = ch[k] || 0, bh = (Math.abs(v) / mc) * 13;
+        return `<g data-tip="${esc(`${k} · ${c.end[k]} % · ${signed(ch[k], 0)} pb (base ${(c.base || {})[k] ?? "—"} %)`)}">
+          <rect x="${X(i) - 16}" y="0" width="32" height="${h}" fill="transparent"/>
+          <circle cx="${X(i)}" cy="${Y(c.end[k])}" r="3.4" fill="var(--ink)"/>
+          <text x="${X(i)}" y="${Y(c.end[k]) - 8}" text-anchor="middle" class="cv-v">${num(c.end[k], 2)}</text>
+          <rect x="${X(i) - 6}" y="${v >= 0 ? base0 - bh : base0}" width="12" height="${Math.max(1, bh)}" fill="${v >= 0 ? "var(--pos)" : "var(--neg)"}"/>
+          <text x="${X(i)}" y="${h - 14}" text-anchor="middle" class="cv-k">${esc(k.replace("US ", ""))}</text>
+          <text x="${X(i)}" y="${h - 2}" text-anchor="middle" class="cv-k ${v > 0 ? "pos" : v < 0 ? "neg" : ""}">${signed(ch[k], 0)}</text></g>`;
+      }).join("")}
+    </svg><div class="dm-legend"><span><i class="ln"></i>${esc(c.end_date || "fin")}</span><span><i class="ln dash"></i>${esc(c.base_date || "base")}</span><span><i class="sq"></i>variation (pb)</span></div></div>`;
+}
+function decompPanel(a) {
+  const d = a.decomposition_bp;
+  if (!d) return "";
+  const rows = Object.entries(d), m = Math.max(1, ...rows.flatMap(([, v]) => [v.nominal, v.real, v.breakeven].map((x) => Math.abs(x || 0))));
+  const bar = (v, cls, lab, k) => `<div class="dc-b" data-tip="${esc(`${k} · ${lab} ${signed(v, 0)} pb`)}"><span>${esc(lab)}</span><span class="dc-track"><i class="${cls} ${v >= 0 ? "up" : "dn"}" style="${v >= 0 ? "left:50%" : "right:50%"};width:${((Math.abs(v || 0) / m) * 50).toFixed(1)}%"></i></span><b class="${sign(v)}">${signed(v, 0)}</b></div>`;
+  return `<div class="dm-panel"><div class="dm-ptitle">Nominal = réel + inflation anticipée <span>pb</span></div>
+    ${rows.map(([k, v]) => `<div class="dc"><div class="dc-k">${esc(k)}</div>${bar(v.nominal, "nom", "nominal", k)}${bar(v.real, "rea", "réel", k)}${bar(v.breakeven, "bei", "point mort", k)}</div>`).join("")}</div>`;
+}
+
+function ratesContext(a) {
+  const rc = a.rates_context;
+  if (!rc) return "";
+  return `<div class="dm-panel"><div class="dm-ptitle">Niveaux dans l'histoire <span>percentile depuis le début de la série</span></div>
+    <div class="pc">${Object.entries(rc).map(([k, r]) => `<div class="pc-row" data-tip="${esc(`${k} · ${r.last} au ${r.date} · max ${r.max} le ${r.max_date} · dernier niveau plus haut ${r.last_time_higher || "—"}`)}">
+      <span class="pc-k">${esc(k)}</span><span class="pc-v">${num(r.last, 2)}</span>
+      <span class="pc-track"><i style="left:${Math.max(0, Math.min(100, r.pctile || 0))}%" class="${(r.pctile || 0) >= 90 ? "hi" : (r.pctile || 0) <= 10 ? "lo" : ""}"></i></span>
+      <span class="pc-p">${num(r.pctile, 0)}<em>e</em></span></div>`).join("")}</div></div>`;
+}
+
+function corrPanel(a) {
+  const cc = a.cross_correlations;
+  if (!cc) return "";
+  const X = (v) => ((Math.max(-1, Math.min(1, v || 0)) + 1) / 2) * 100;
+  return `<div class="dm-panel"><div class="dm-ptitle">Corrélations croisées <span>26 sem. · 52 sem. · 5 ans</span></div>
+    <div class="cc">${Object.entries(cc).map(([k, r]) => `<div class="cc-row" data-tip="${esc(`${k} · 26 sem. ${num(r.corr_26w, 2)} · 52 sem. ${num(r.corr_52w, 2)} · 5 ans ${num(r.corr_5y, 2)} · bêta 26 sem. ${num(r.beta_x_on_y_26w, 3)} (${r.unit || ""})`)}">
+      <span class="cc-k">${esc(k)}</span><span class="cc-track"><b></b>
+        <i class="y5" style="left:${X(r.corr_5y)}%"></i><i class="w52" style="left:${X(r.corr_52w)}%"></i><i class="w26 ${(r.corr_26w || 0) >= 0 ? "pos" : "neg"}" style="left:${X(r.corr_26w)}%"></i></span>
+      <span class="cc-v ${sign(r.corr_26w)}">${num(r.corr_26w, 2)}</span></div>`).join("")}</div>
+    <div class="dm-legend"><span><i class="dot"></i>26 sem.</span><span><i class="dot hollow"></i>52 sem.</span><span><i class="dot sqr"></i>5 ans</span><span>−1 · 0 · +1</span></div></div>`;
+}
+
+const SEAS_LABEL = { next_2w_all: "2 semaines · tout l'historique", next_2w_last20y: "2 semaines · 20 ans", to_year_end_all: "fin d'année · tout", to_year_end_midterm: "fin d'année · années de mi-mandat" };
+function seasChart(se, h) {
+  const rows = Object.entries(se.assets).map(([k, v]) => [k, v[h]]).filter(([, v]) => v && v.hit_rate_pct != null);
+  if (!rows.length) return '<div class="empty">—</div>';
+  return `<div class="ss">${rows.map(([k, v]) => `<div class="ss-row" data-tip="${esc(`${k} · ${SEAS_LABEL[h] || h} · moyenne ${signed(v.mean, 2)} % · médiane ${signed(v.median, 2)} % · ${v.hit_rate_pct} % de hausses sur ${v.n} ans (${v.first_year}–${v.last_year}) · t ${num(v.t_stat, 2)}`)}">
+    <span class="ss-k">${esc(k)}</span><span class="ss-track"><b></b><i class="${v.hit_rate_pct >= 50 ? "pos" : "neg"}" style="width:${v.hit_rate_pct}%"></i></span>
+    <span class="ss-h">${num(v.hit_rate_pct, 0)} %</span><span class="ss-m ${sign(v.mean)}">${signed(v.mean, 2)} %</span></div>`).join("")}</div>`;
+}
+function seasPanel(a) {
+  const se = a.seasonality;
+  if (!se || !se.assets) return "";
+  const hs = [...new Set(Object.values(se.assets).flatMap((v) => Object.keys(v)))];
+  const cur = hs.includes(S.dmSeas) ? S.dmSeas : hs[0];
+  return `<div class="dm-panel"><div class="dm-ptitle">Saisonnalité <span>${se.window_2w ? `fenêtre ${esc(se.window_2w.join(" → "))}` : ""}</span></div>
+    <div class="seg" data-seg="seas">${hs.map((h) => `<button class="${h === cur ? "on" : ""}" data-val="${esc(h)}">${esc(SEAS_LABEL[h] || h)}</button>`).join("")}</div>
+    <div data-slot="seas">${seasChart(se, cur)}</div>
+    <div class="dm-legend"><span>barre : part des années en hausse (ligne = 50 %)</span><span>à droite : rendement moyen</span></div></div>`;
+}
+
+function extremePanel(a) {
+  const ex = a.extreme_move_study;
+  if (!ex || !Object.keys(ex).length) return "";
+  return `<div class="dm-panel dm-wide"><div class="dm-ptitle">Après un mouvement extrême <span>ce qui a suivi historiquement</span></div>
+    <div class="xm">${Object.entries(ex).map(([k, st]) => `<div class="xm-card"><div class="xm-h"><b>${esc(k)}</b><span>seuil ${signed(st.threshold_pct, 2)} % · ${int(st.n_raw_hits)} cas</span></div>
+      ${Object.entries(st).filter(([, v]) => v && typeof v === "object").map(([hz, v]) => `<div class="xm-row" data-tip="${esc(`${k} · ${hz.replace("fwd_", "")} · moyenne ${signed(v.mean, 2)} % · médiane ${signed(v.median, 2)} % · ${v.hit_rate_pct} % positifs · n ${v.n} · t ${num(v.t_stat, 2)}`)}">
+        <span>${esc(hz.replace("fwd_", "+").replace("d", " j"))}</span><span class="xm-track"><i class="${(v.mean || 0) >= 0 ? "pos" : "neg"}" style="width:${Math.min(100, v.hit_rate_pct || 0)}%"></i></span>
+        <b class="${sign(v.mean)}">${signed(v.mean, 2)} %</b></div>`).join("")}</div>`).join("")}</div></div>`;
+}
+
+function dmTimeline(t, refs) {
+  return `<ol class="tl">${t.rows.map((r) => `<li><span class="tl-t">${mdInline(r[0], refs)}</span><div class="tl-b">
+    <div class="tl-h">${mdInline(r[1] || "", refs)}</div>${r.slice(2).filter((c) => String(c || "").trim() && String(c).trim() !== "—").map((c, i) => `<div class="tl-d"><em>${mdInline(t.headers[i + 2] || "", refs)}</em> ${mdInline(c, refs)}</div>`).join("")}</div></li>`).join("")}</ol>`;
+}
+function dmRisks(t, refs) {
+  const iP = t.headers.findIndex((h) => /probabilit/i.test(h));
+  return `<div class="rk">${t.rows.map((r) => {
+    const p = String(r[iP] || "");
+    const lvl = /[ée]lev|haute|forte|high/i.test(p) ? "neg" : /moyen|mod[ée]r|medium/i.test(p) ? "warn" : "";
+    return `<div class="rk-card ${lvl ? `rk-${lvl}` : ""}"><div class="rk-h"><b>${mdInline(r[0], refs)}</b>${iP >= 0 ? `<span class="badge ${lvl}">${mdInline(p, refs)}</span>` : ""}</div>
+      ${r.map((c, i) => (i === 0 || i === iP || !String(c || "").trim() ? "" : `<div class="rk-d"><em>${mdInline(t.headers[i], refs)}</em>${mdInline(c, refs)}</div>`)).join("")}</div>`;
+  }).join("")}</div>`;
+}
+// Tableau d'une section : chronologie / agenda → frise ; risques (Risque · Probabilité …) → cartes ; sinon tableau
+const dmSmartTable = (t, refs) => (/heure|date/i.test(t.headers[0] || "") && t.headers.length >= 2 ? dmTimeline(t, refs)
+  : /risque/i.test(t.headers[0] || "") && t.headers.some((h) => /probabilit/i.test(h)) ? dmRisks(t, refs) : dmTable(t, refs));
+
+function readCard(sec, refs, featured = false) {
+  const paras = sec.paragraphs || [], tables = sec.tables || [];
+  const first = paras[0] || (sec.callouts || [])[0] || "";
+  const rest = [...(sec.callouts || []).slice(paras.length ? 0 : 1).map((c) => `<div class="dm-callout">${mdBlock(c, refs)}</div>`),
+    ...paras.slice(1).map((p) => `<div class="dm-text">${mdBlock(p, refs)}</div>`), ...tables.map((t) => dmSmartTable(t, refs)),
+    ...(sec.subsections || []).map((s) => `<div class="dm-sub"><h4>${mdInline(s.title || "", refs)}</h4>${(s.paragraphs || []).map((p) => `<div class="dm-text">${mdBlock(p, refs)}</div>`).join("")}${(s.tables || []).map((t) => dmSmartTable(t, refs)).join("")}</div>`),
+    ...(sec.sources_notes || []).map((n) => `<div class="dm-note">${mdInline(n, refs)}</div>`)].join("");
+  const title = String(sec.title || "").replace(/^Th[eè]me du jour\s*:\s*/i, "");
+  return `<article class="rd ${featured ? "rd-feat" : ""}">
+    <div class="rd-eyebrow">${featured ? "Thème du jour" : `Section ${int(sec.number)}`}</div>
+    <h4>${mdInline(title, refs)}</h4>
+    ${first ? `<div class="rd-lead">${mdBlock(first, refs)}</div>` : ""}
+    ${rest ? (featured || !first ? rest : `<details class="rd-more"><summary>Lire la suite</summary>${rest}</details>`) : ""}</article>`;
+}
+
+function dailyMacro(g) {
+  const secs = g.sections || [], a = g.analytics || {}, refs = g.refs;
+  const find = (re) => secs.find((s) => re.test(s.title || ""));
+  const lead = find(/essentiel|en bref|synth[eè]se/i) || secs[0];
+  const agenda = find(/agenda|calendrier/i), risks = find(/risque/i), seance = find(/s[ée]ance|en chiffres/i), sources = find(/^sources|r[ée]f[ée]rences/i);
+  const theme = find(/th[eè]me du jour/i), thesesSec = find(/th[eè]ses/i);
+  const used = new Set([lead, agenda, risks, seance, sources, theme, thesesSec].filter(Boolean));
+  const narrative = secs.filter((s) => !used.has(s));
+  const opts = (g.available_dates || []).map((x) => `<option value="${esc(x)}" ${x === g.date ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
+  const leadTables = lead ? (lead.tables || []) : [];
+  const tilesT = leadTables.find((t) => t.headers.some((h) => /s[ée]ance/i.test(h)));
+  const movers = g.movers || [];
+  const classes = MV_CLASSES.filter(([k]) => movers.some((x) => mvClass(x.name) === k));
+  const cls = S.dmCls && (S.dmCls === "all" || classes.some(([k]) => k === S.dmCls)) ? S.dmCls : "all";
+  const metric = S.dmMetric || "z";
+  const fx = a.fx_vs_usd_pct ? Object.entries(a.fx_vs_usd_pct).sort((x, y) => y[1] - x[1]) : [];
+  const g10 = a.global_10y_last ? Object.entries(a.global_10y_last).map(([k, v]) => [k, v.value, v.date]) : [];
+  const section = (title, sub, body) => (body.trim() ? `<section class="dm-block"><div class="dm-h"><h4>${esc(title)}</h4><span>${esc(sub)}</span></div>${body}</section>` : "");
+
+  return `<section class="dm dm2">
+    <header class="dm-head">
+      <div><div class="dm-eyebrow">Daily macro · Horacle Hub${g.window ? ` · ${esc(g.window.mode === "daily" ? "séance du" : "fenêtre")} ${esc(g.window.end || "")}` : ""}</div><h3>${esc(g.title || "Daily macro")}</h3><p>${esc(g.subtitle || "")}</p></div>
+      <label class="dm-date"><span>Édition</span><select class="input" id="dm-date">${opts}</select></label>
+    </header>
+    <div class="dm-body">
+      <div class="dm-synth">
+        <div class="dm-panel dm-essentiel"><div class="dm-ptitle">L'essentiel</div>${lead ? keyPoints(lead, refs) : ""}
+          ${leadTables.filter((t) => t !== tilesT).map((t) => `<div class="dm-ptitle sub">Positions du jour</div>${dmTable(t, refs)}`).join("")}</div>
+        ${regimeCard(a)}
+      </div>
+      ${tilesT ? leadTiles(tilesT, refs) : ""}
+      ${kpiStrip(a)}
+      ${section("Marchés", "plus forts écarts de la séance · survoler pour le détail", `
+        <div class="dm-grid2">
+          <div class="dm-panel"><div class="dm-ptitle">Écarts de la séance</div>
+            <div class="seg-row"><div class="seg" data-seg="cls"><button class="${cls === "all" ? "on" : ""}" data-val="all">Tout</button>${classes.map(([k, l]) => `<button class="${cls === k ? "on" : ""}" data-val="${k}">${esc(l)}</button>`).join("")}</div>
+              <div class="seg" data-seg="metric"><button class="${metric === "z" ? "on" : ""}" data-val="z">z-score</button><button class="${metric === "pct" ? "on" : ""}" data-val="pct">variation %</button></div></div>
+            <div data-slot="movers">${mvChart(movers, cls, metric)}</div>
+            ${seance && (seance.paragraphs || []).length ? `<div class="dm-note-box">${(seance.paragraphs || []).map((p) => mdBlock(p, refs)).join("")}</div>` : ""}</div>
+          <div class="dm-stack">
+            ${fx.length ? `<div class="dm-panel"><div class="dm-ptitle">Devises contre dollar <span>% sur la fenêtre</span></div>${hbars(fx, { unit: "%", digits: 2 })}</div>` : ""}
+            ${g10.length ? `<div class="dm-panel"><div class="dm-ptitle">Taux à 10 ans dans le monde <span>%</span></div>
+              <div class="g10">${g10.map(([k, v, dt]) => `<div class="g10-row" data-tip="${esc(`${k} · ${v} % au ${dt}`)}"><span>${esc(k)}</span><span class="g10-track"><i style="width:${(v / Math.max(...g10.map((x) => x[1]))) * 100}%"></i></span><b>${num(v, 2)}</b></div>`).join("")}</div></div>` : ""}
+          </div>
+        </div>`)}
+      ${section("Taux", "courbe, décomposition et niveaux historiques", `<div class="dm-grid3">${curvePanel(a, g.ust_curve)}${decompPanel(a)}${ratesContext(a)}</div>`)}
+      ${section("Corrélations et saisonnalité", "relations entre actifs et tendances calendaires", `<div class="dm-grid2">${corrPanel(a)}${seasPanel(a)}</div>${extremePanel(a)}`)}
+      ${section("Lecture du jour", "analyse du Hub", `${theme ? readCard(theme, refs, true) : ""}<div class="rd-grid">${narrative.map((s) => readCard(s, refs)).join("")}${thesesSec ? readCard(thesesSec, refs) : ""}</div>`)}
+      ${section("Agenda et risques", "ce qui peut faire bouger la journée", `<div class="dm-grid2">
+        ${agenda ? `<div class="dm-panel"><div class="dm-ptitle">${mdInline(agenda.title, refs)}</div>${(agenda.tables || []).map((t) => dmSmartTable(t, refs)).join("")}</div>` : ""}
+        ${risks ? `<div class="dm-panel"><div class="dm-ptitle">${mdInline(risks.title, refs)}</div>${(risks.tables || []).map((t) => dmSmartTable(t, refs)).join("")}</div>` : ""}</div>`)}
+      ${sources ? `<details class="dm-sources"><summary>${mdInline(sources.title, refs)} · ${int(Object.keys(S.refOrder || {}).length)} références citées</summary>${(sources.tables || []).map((t) => dmTable(t, refs)).join("")}${(sources.paragraphs || []).map((p) => `<div class="dm-note">${mdInline(p, refs)}</div>`).join("")}</details>` : ""}
+    </div></section>`;
+}
+
+function bindDaily(root, g) {
+  ensureTip();
+  root.querySelectorAll(".seg[data-seg]").forEach((seg) => {
+    seg.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-val]");
+      if (!b) return;
+      seg.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      const kind = seg.dataset.seg, v = b.dataset.val;
+      if (kind === "cls") S.dmCls = v;
+      if (kind === "metric") S.dmMetric = v;
+      if (kind === "seas") { S.dmSeas = v; const slot = root.querySelector('[data-slot="seas"]'); if (slot) slot.innerHTML = seasChart(g.analytics.seasonality, v); return; }
+      const slot = root.querySelector('[data-slot="movers"]');
+      if (slot) slot.innerHTML = mvChart(g.movers || [], S.dmCls || "all", S.dmMetric || "z");
+    });
+  });
+}
+
 VIEWS.hub = async (el, { refresh = false } = {}) => {
   const sub = (location.hash.slice(1).split("/")[1] || "");
   const tab = MACRO_TABS.some(([k]) => k === sub) ? sub : (S.macroTab || "daily");
@@ -885,30 +1180,7 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     let content = "";
     if (tab === "daily") {
       if (g.ok) {
-        // Sections reconnues par leur titre (et non par leur numéro) : le Hub peut en ajouter, en retirer ou les renuméroter.
-        const secs = g.sections || [];
-        const find = (re) => secs.find((s) => re.test(s.title || ""));
-        const lead = find(/essentiel|en bref|synth[eè]se/i) || secs[0];
-        const agenda = find(/agenda|calendrier/i), risks = find(/risque/i), seance = find(/s[ée]ance|en chiffres/i), sources = find(/^sources|r[ée]f[ée]rences/i);
-        const side = new Set([lead, agenda, risks, seance, sources].filter(Boolean));
-        const opts = (g.available_dates || []).map((x) => `<option value="${esc(x)}" ${x === g.date ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
-        content = `<section class="dm">
-          <header class="dm-head">
-            <div><div class="dm-eyebrow">Daily macro · Horacle Hub</div><h3>${esc(g.title || "Daily macro")}</h3><p>${esc(g.subtitle || "")}</p></div>
-            <label class="dm-date"><span>Édition</span><select class="input" id="dm-date">${opts}</select></label>
-          </header>
-          ${lead ? `<div class="dm-lead">${(lead.callouts || []).map((c) => mdBlock(String(c).replace(/([.!?»)])\s+\*\*/g, "$1\n**"), g.refs)).join("")}${(lead.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
-          <div class="dm-grid">
-            <div class="dm-main">${secs.filter((s) => !side.has(s)).map((s) => dmSection(s, g.refs, /th[eè]me du jour/i.test(s.title || ""))).join("")}
-              ${sources ? dmSection(sources, g.refs, false) : ""}</div>
-            <aside class="dm-side">
-              <div class="dm-box"><div class="dm-box-title">Plus forts écarts de la séance <span>z-score</span></div>${moversChart(g.movers)}</div>
-              ${g.ust_curve ? `<div class="dm-box"><div class="dm-box-title">Courbe US <span>%</span></div>${curveChart(g.ust_curve)}</div>` : ""}
-              ${agenda ? `<div class="dm-box"><div class="dm-box-title">${esc(agenda.title)}</div>${(agenda.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
-              ${risks ? `<div class="dm-box"><div class="dm-box-title">${esc(risks.title)}</div>${(risks.tables || []).map((t) => dmTable(t, g.refs)).join("")}</div>` : ""}
-              ${seance ? `<div class="dm-box"><div class="dm-box-title">${esc(seance.title)}</div>${(seance.paragraphs || []).map((p) => `<div class="dm-text small">${mdBlock(p, g.refs)}</div>`).join("")}</div>` : ""}
-            </aside>
-          </div></section>`;
+        content = dailyMacro(g);
       } else content = `<div class="note note-bad">Daily macro du Hub indisponible : ${esc(g.error || "—")}</div>`;
     } else if (tab === "theses") {
       content = th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc(th.error)}</div>` : `
@@ -947,6 +1219,8 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     }
     body.outerHTML = `<div id="v-body">${tabs}<div class="subtab-body">${content}</div></div>`;
     paintServices();
+    const dm = $(".dm2", el);
+    if (dm) bindDaily(dm, g);
     const sel = $("#dm-date", el);
     if (sel) sel.onchange = (e) => { S.macroDate = e.target.value === (g.available_dates || [])[0] ? null : e.target.value; render(); };
   };
