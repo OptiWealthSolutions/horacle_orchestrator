@@ -1,0 +1,124 @@
+"""Research Platform : API HTTP-MCP sur :8001 (`/mcp/*`). Voir `Research Platform/MCP_DOCUMENTATION.md`."""
+
+from __future__ import annotations
+
+import ast
+
+import httpx
+
+from . import cached, safe
+
+BASE = "http://127.0.0.1:8001"
+TIMEOUT = 8.0
+
+
+def _get(path: str, **params) -> dict:
+    r = httpx.get(f"{BASE}{path}", params=params, timeout=TIMEOUT)
+    r.raise_for_status()
+    return r.json()
+
+
+def _list(v) -> list:
+    """La recherche arXiv renvoie parfois une liste sérialisée en chaîne (« ['Equities'] »)."""
+    if isinstance(v, str):
+        try:
+            v = ast.literal_eval(v)
+        except (ValueError, SyntaxError):
+            return [v] if v else []
+    return list(v or [])
+
+
+def _paper(p: dict) -> dict:
+    return {
+        "ref": p.get("ref"),
+        "title": p.get("title"),
+        "source": p.get("institution") or p.get("source"),
+        "category": p.get("category"),
+        "zone": p.get("zone"),
+        "published": p.get("published_date"),
+        "sentiment": p.get("sentiment_label"),
+        "impact": p.get("impact_score"),
+        "url": p.get("source_url"),
+        "pdf": p.get("pdf_url"),
+    }
+
+
+@safe
+@cached(120)
+def overview() -> dict:
+    stats = _get("/mcp/get_stats", horizon_days=1)
+    health = _get("/mcp/platform_health")
+    return {
+        "ok": True,
+        "total": stats.get("total"),
+        "in_24h": stats.get("in_window"),
+        "with_full_text": stats.get("with_full_text"),
+        "sentiment": stats.get("sentiment"),
+        "health": {"overall": health.get("overall"), "counts": health.get("counts"),
+                   "zones": health.get("zones_summary")},
+        "failing": [
+            {"name": s["name"], "status": s["status"], "days_since_last": s.get("days_since_last"),
+             "error": s.get("last_error")}
+            for s in health.get("sources", []) if s.get("status") == "error"
+        ][:25],
+    }
+
+
+@safe
+@cached(180)
+def top_papers(hours: int = 24, limit: int = 12) -> dict:
+    days = max(1, round(hours / 24))
+    d = _get("/mcp/papers_search", horizon_days=days, sort="impact", limit=limit)
+    return {"ok": True, "total": d.get("total"), "papers": [_paper(p) for p in d.get("papers", [])]}
+
+
+@safe
+@cached(300)
+def institutional(days: int = 3, limit: int = 12) -> dict:
+    """Publications des banques centrales, multilatérales et académiques : les « PDF » de la plateforme."""
+    d = _get("/mcp/papers_search", horizon_days=days, sort="date", limit=limit,
+             categories=["central_bank", "multilateral", "academic"])
+    return {"ok": True, "total": d.get("total"), "papers": [_paper(p) for p in d.get("papers", [])]}
+
+
+@safe
+@cached(1800)
+def arxiv_latest(limit: int = 10) -> dict:
+    d = _get("/mcp/quant_search", sort="date", limit=limit)
+    papers = []
+    for p in d.get("papers", []):
+        aid = p.get("id", "")
+        papers.append({
+            "id": aid,
+            "title": p.get("title"),
+            "authors": p.get("authors"),
+            "published": p.get("published") or p.get("updated"),
+            "url": p.get("abs_url") or f"https://arxiv.org/abs/{aid}",
+            "pdf": p.get("pdf_url") or f"https://arxiv.org/pdf/{aid}",
+            "category": p.get("primary_cat"),
+            "tags": _list(p.get("strategies")) + _list(p.get("assets")) + _list(p.get("methods")),
+        })
+    return {"ok": True, "query": d.get("query"), "papers": papers}
+
+
+@safe
+@cached(600)
+def board(days: int = 7) -> dict:
+    d = _get("/mcp/get_board", days=days)
+    return {"ok": True, "global": d.get("global_indicator"),
+            "blocs": [{k: b.get(k) for k in ("bloc", "count", "score", "regime", "positive", "negative")}
+                      for b in d.get("blocs", [])]}
+
+
+@safe
+@cached(600)
+def events(limit: int = 10) -> dict:
+    d = _get("/mcp/get_events", limit=limit)
+    return {"ok": True, "error": d.get("error"), "events": d.get("events", [])}
+
+
+@safe
+def ingest() -> dict:
+    r = httpx.post(f"{BASE}/mcp/ingest_trigger", timeout=TIMEOUT)
+    r.raise_for_status()
+    return {"ok": True, "result": r.json()}

@@ -1,0 +1,86 @@
+"""Faits courts par projet pour les tuiles du Dashboard : 2 à 3 lignes chacun, toutes en cache."""
+
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+
+from . import applytracker, cached, horacle_os, hub, proplab, research, thanos
+
+
+@cached(60)
+def _hub_models():
+    return hub.models()
+
+
+def _f(label: str, value, sub: str = "") -> dict:
+    return {"label": label, "value": value, "sub": sub}
+
+
+def _thanos():
+    d = thanos.overview()
+    if not d.get("ok"):
+        return {"error": d.get("error")}
+    last = d["runs"][0] if d["runs"] else None
+    return {"facts": [_f("Stratégies", len(d["strategies"])), _f("Hypothèses", d["n_hypotheses"]),
+                      _f("Dernier run", f"{last['strategy']}" if last else "—", last["at"] if last else "")]}
+
+
+def _proplab():
+    d = proplab.overview()
+    if not d.get("ok"):
+        return {"error": d.get("error")}
+    src = {"live": "banc", "cache": "cache", "none": "banc éteint"}[d["source"]]
+    return {"facts": [_f("Stratégies", d["n_strategies"] if d["n_strategies"] is not None else "—"),
+                      _f("Recommandables", d["n_passing"] if d["n_passing"] is not None else "—"),
+                      _f("Source", src)]}
+
+
+def _hub():
+    m = _hub_models()
+    mac = hub.daily_macro()
+    if not m.get("ok"):
+        return {"error": m.get("error")}
+    ready = sum(x["status"] == "ready" for x in m["models"])
+    computing = sum(x["status"] == "computing" for x in m["models"])
+    return {"facts": [_f("Modèles prêts", f"{ready}/{len(m['models'])}", f"{computing} en calcul" if computing else ""),
+                      _f("Daily macro", mac.get("date") or "—" if mac.get("ok") else "—")]}
+
+
+def _research():
+    o = research.overview()
+    if not o.get("ok"):
+        return {"error": o.get("error")}
+    return {"facts": [_f("Documents", o["total"]), _f("Nouveaux 24 h", o["in_24h"]),
+                      _f("Santé sources", o["health"]["overall"])]}
+
+
+def _os():
+    d = horacle_os.overview()
+    if not d.get("ok"):
+        return {"error": d.get("error")}
+    r = d["ratio_today"]["ratio"]
+    return {"facts": [_f("Value ratio", f"{round(r * 100)} %" if r is not None else "—"),
+                      _f("Anki dus", d["anki"]["due"]), _f("Tâches ouvertes", d["tasks"]["open"])]}
+
+
+def _apply():
+    d = applytracker.overview()
+    if not d.get("ok"):
+        return {"error": d.get("error")}
+    return {"facts": [_f("Offres", d["total_offers"]), _f(f"Nouvelles {d['window_days']} j", d["new_offers"]),
+                      _f("Candidatures", d["analytics"].get("total_applications"))]}
+
+
+JOBS = {"thanos": _thanos, "proplab": _proplab, "hub": _hub, "research": _research, "os": _os, "apply": _apply}
+
+
+def all_facts() -> dict:
+    def run(fn):
+        try:
+            return fn()
+        except Exception as e:
+            return {"error": f"{type(e).__name__}: {e}"}
+
+    with ThreadPoolExecutor(len(JOBS)) as ex:
+        futs = {k: ex.submit(run, fn) for k, fn in JOBS.items()}
+        return {k: f.result() for k, f in futs.items()}

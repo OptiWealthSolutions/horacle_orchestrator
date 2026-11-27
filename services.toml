@@ -1,0 +1,264 @@
+# Horacle Orchestrator — registre de l'écosystème.
+#
+# Source unique de vérité : chaque projet, chaque service, comment on le sonde, comment on
+# l'allume et l'éteint. L'orchestrateur n'exécute JAMAIS une commande qui ne figure pas ici.
+#
+# control :
+#   launchd  -> agent utilisateur macOS (label). start = bootstrap/kickstart, stop = bootout,
+#               restart = kickstart -k. KeepAlive relancerait un kill : on passe toujours par launchctl.
+#   process  -> commande lancée par l'orchestrateur (cwd + cmd), journal dans data/logs/<id>.log.
+#               stop = SIGTERM aux PID qui écoutent sur le port ET dont la ligne de commande contient `match`.
+#   app      -> application macOS (open / quit).
+#
+# kind : "server" (port HTTP sondé) · "job" (tâche planifiée launchd, pas de port) · "app".
+# role : "ui" (interface à ouvrir) · "api" (nécessaire à l'UI) · "app" · "tool" (serveur annexe optionnel)
+#        · "dev" (serveur de développement, masqué du dashboard sauf s'il tourne) · "job".
+#        Le cœur d'un projet = ui + api + app : c'est ce que l'interrupteur de sa tuile allume et éteint.
+
+[orchestrator]
+host = "127.0.0.1"
+port = 8700
+sample_seconds = 60        # échantillonnage de la santé pour l'historique
+retention_days = 7
+backup_hour = 3            # sauvegarde quotidienne des bases à partir de 03:00 (ou au réveil du Mac)
+backup_days = 7            # nombre de jours de sauvegardes conservés
+
+# ───────────────────────────── Projets ─────────────────────────────
+
+[[project]]
+id = "thanos"
+name = "Thanos"
+tagline = "Hub de recherche quant : hypothèse → significativité → backtest → optimisation"
+path = "/Users/leolombardini/Projets/Thanos"
+repo = "https://github.com/OptiWealthSolutions/Thanos"
+branch = "develop"
+flow = "feature/*, strategy/*, hypothesis/*, fix/*, engine/* partent de develop et y reviennent ; develop → main quand stable (CLAUDE.md §12)"
+
+[[project]]
+id = "proplab"
+name = "PropFirm Research Lab"
+tagline = "Banc de test : stratégies MT5 sur ticks réels, paniers et plans propfirm (le Prop Hub :8815 est abandonné)"
+path = "/Users/leolombardini/Projets/propfirm research hub"
+branch = "live-ftmo-horaclepf"
+flow = "branche unique servie par le banc ; tout autre chantier dans un git worktree, fusionné ensuite dans live-ftmo-horaclepf"
+
+[[project]]
+id = "hub"
+name = "Horacle Hub"
+tagline = "Plateforme macro : modèles, régimes, Edge Finder, daily macro"
+path = "/Users/leolombardini/Projets/Horacle Hub"
+repo = "https://github.com/OptiWealthSolutions/Horacle-Hub"
+branch = "new_window"
+flow = "branche servie par io.horacle.hub ; chantier à part = git worktree, fusion dans new_window"
+
+[[project]]
+id = "research"
+name = "Research Platform"
+tagline = "Terminal de recherche macro : banques centrales, desks, arXiv, FinBERT"
+path = "/Users/leolombardini/Projets/Research Platform"
+repo = "https://github.com/OptiWealthSolutions/Research-Platform"
+branch = "main"
+flow = "main servie par l'API et le web ; chantier = feature/* dans un git worktree, fusion dans main"
+
+[[project]]
+id = "os"
+name = "Horacle OS"
+tagline = "Suivi d'apprentissage, productivité, objectifs (app macOS)"
+path = "/Users/leolombardini/Projets/horacle_ecosystem"
+repo = "https://github.com/OptiWealthSolutions/horacle_ecosystem"
+db = "~/Library/Application Support/Horacle OS/horacle.db"
+branch = "main"
+flow = "main ; feature/* dans un git worktree, fusion dans main"
+
+[[project]]
+id = "apply"
+name = "Apply Tracker"
+tagline = "Recherche de stages : offres scrapées, scoring Qwen, candidatures, relances"
+path = "/Users/leolombardini/Documents/apply_tracker_H"
+repo = "https://github.com/OptiWealthSolutions/apply_tracker_H"
+branch = "main"
+flow = "main servie par :8002 (dist) ; feature/* dans un git worktree, fusion dans main"
+
+# ───────────────────────────── Services ─────────────────────────────
+
+[[service]]
+id = "thanos-ui"
+role = "ui"
+project = "thanos"
+name = "Thanos UI"
+kind = "server"
+port = 8050
+health = "/"
+open = "http://127.0.0.1:8050"
+control = "process"
+cwd = "/Users/leolombardini/Projets/Thanos"
+cmd = [".venv/bin/thanos", "ui", "--no-reload"]
+match = "thanos ui"
+
+[[service]]
+id = "proplab-banc"
+role = "ui"
+project = "proplab"
+name = "PropFirm Research Lab"
+kind = "server"
+port = 8830
+health = "/"
+open = "http://127.0.0.1:8830"
+control = "process"
+cwd = "/Users/leolombardini/Projets/propfirm research hub"
+cmd = [".venv/bin/python", "tools/banc.py", "--port", "8830"]
+match = "banc.py"
+
+[[service]]
+id = "hub-api"
+role = "ui"
+project = "hub"
+name = "Hub (API + UI)"
+kind = "server"
+port = 8000
+health = "/healthz"
+open = "http://127.0.0.1:8000"
+shot = "http://127.0.0.1:8000/?notour"   # capture du dashboard sans la visite guidée
+control = "launchd"
+label = "io.horacle.hub"
+log = "/Users/leolombardini/Projets/Horacle Hub/server.log"
+
+[[service]]
+id = "hub-tradingview"
+role = "job"
+project = "hub"
+name = "Sync TradingView"
+kind = "job"
+control = "launchd"
+label = "io.horacle.tradingview-sync"
+
+[[service]]
+id = "hub-m3v4"
+role = "job"
+project = "hub"
+name = "M3 v4 live"
+kind = "job"
+control = "launchd"
+label = "io.horacle.m3v4-live"
+
+[[service]]
+id = "research-api"
+role = "api"
+project = "research"
+name = "API + MCP"
+kind = "server"
+port = 8001
+health = "/mcp/get_stats?horizon_days=1"
+open = "http://127.0.0.1:8001/docs"
+control = "launchd"
+label = "io.optiwealth.research.api"
+log = "/Users/leolombardini/Projets/Research Platform/logs/api.log"
+
+[[service]]
+id = "research-web"
+role = "ui"
+project = "research"
+name = "Terminal web"
+kind = "server"
+port = 3001
+health = "/"
+open = "http://127.0.0.1:3001"
+control = "launchd"
+label = "io.optiwealth.research.web"
+static = true
+log = "/Users/leolombardini/Projets/Research Platform/logs/web.log"
+
+[[service]]
+id = "research-ingest"
+role = "job"
+project = "research"
+name = "Ingestion (30 min)"
+kind = "job"
+control = "launchd"
+label = "io.optiwealth.research.ingest"
+log = "/Users/leolombardini/Projets/Research Platform/logs/ingest.log"
+
+[[service]]
+id = "os-app"
+role = "app"
+project = "os"
+name = "Horacle OS.app"
+kind = "app"
+control = "app"
+app = "/Users/leolombardini/Projets/horacle_ecosystem/macos/build/Horacle OS.app"
+process = "HoracleOS"
+app_name = "Horacle OS"
+
+[[service]]
+id = "apply-api"
+role = "ui"
+project = "apply"
+name = "API + UI"
+kind = "server"
+port = 8002
+health = "/api/health"
+open = "http://127.0.0.1:8002"
+control = "process"
+cwd = "/Users/leolombardini/Documents/apply_tracker_H"
+cmd = ["venv/bin/uvicorn", "app.main:app", "--host", "127.0.0.1", "--port", "8002", "--app-dir", "backend"]
+match = "uvicorn app.main:app"
+
+[[service]]
+id = "apply-web"
+role = "dev"
+project = "apply"
+name = "Front Vite (dev)"
+kind = "server"
+port = 5173
+health = "/"
+open = "http://127.0.0.1:5173"
+control = "process"
+cwd = "/Users/leolombardini/Documents/apply_tracker_H/frontend"
+cmd = ["node_modules/.bin/vite", "--host", "127.0.0.1", "--port", "5173"]
+match = "vite"
+
+# ───────────────────── Bases sauvegardées chaque jour ─────────────────────
+# Lecture seule (sqlite3 backup API sur une connexion mode=ro) → data/backups/AAAA-MM-JJ/<id>.db.gz.
+# L'orchestrateur ne restaure JAMAIS une base lui-même : la restauration est manuelle (README).
+
+[[database]]
+id = "research"
+project = "research"
+name = "Research Platform"
+path = "/Users/leolombardini/Projets/Research Platform/research.db"
+
+[[database]]
+id = "horacle-os"
+project = "os"
+name = "Horacle OS"
+path = "~/Library/Application Support/Horacle OS/horacle.db"
+
+[[database]]
+id = "apply"
+project = "apply"
+name = "Apply Tracker"
+path = "/Users/leolombardini/Documents/apply_tracker_H/backend/data/market_finance_tracker.db"
+
+[[database]]
+id = "hub-cache"
+project = "hub"
+name = "Hub · cache des modèles"
+path = "/Users/leolombardini/Projets/Horacle Hub/src/macro_platform/cache.db"
+
+[[database]]
+id = "hub-ops"
+project = "hub"
+name = "Hub · opérations"
+path = "/Users/leolombardini/Projets/Horacle Hub/src/macro_platform/ops.db"
+
+[[database]]
+id = "hub-mt5"
+project = "hub"
+name = "Hub · MT5"
+path = "/Users/leolombardini/Projets/Horacle Hub/src/macro_platform/mt5.db"
+
+[[database]]
+id = "hub-auth"
+project = "hub"
+name = "Hub · comptes"
+path = "/Users/leolombardini/Projets/Horacle Hub/src/macro_platform/auth.db"

@@ -1,0 +1,871 @@
+/* Horacle Orchestrator — UI sans build. Vanilla JS, routage par hash, sondage léger.
+   Toute chaîne externe passe par esc() ; toute URL externe par safeUrl(). */
+"use strict";
+
+const TABS = [
+  { id: "overview", label: "Dashboard" },
+  { id: "digest", label: "Digest" },
+  { id: "thanos", label: "Thanos", project: "thanos" },
+  { id: "proplab", label: "PropFirm Research Lab", project: "proplab" },
+  { id: "hub", label: "Horacle Hub", project: "hub" },
+  { id: "research", label: "Research Platform", project: "research" },
+  { id: "os", label: "Horacle OS", project: "os" },
+  { id: "apply", label: "Apply Tracker", project: "apply" },
+  { id: "code", label: "Code" },
+  { id: "journal", label: "Journal" },
+];
+const STATE_LABEL = { up: "en ligne", idle: "planifié", down: "arrêté", degraded: "dégradé",
+  starting: "démarrage…", stopping: "arrêt…" };
+
+const S = { eco: null, tab: null, timers: [], logSvc: null };
+
+// ── utilitaires ─────────────────────────────────────────────────────────────
+const $ = (sel, el = document) => el.querySelector(sel);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const safeUrl = (u) => (typeof u === "string" && /^https?:\/\//i.test(u) ? u : "");
+const num = (v, d = 2) => (v == null || Number.isNaN(+v) ? "—" : (+v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const int = (v) => (v == null ? "—" : (+v).toLocaleString("fr-FR"));
+const bytes = (v) => (v == null ? "—" : v >= 1048576 ? `${num(v / 1048576, 1)} Mo` : `${num(v / 1024, 0)} Ko`);
+const pct = (v, d = 1) => (v == null ? "—" : `${num(v * 100, d)} %`);
+const sign = (v) => (v == null ? "" : v > 0 ? "pos" : v < 0 ? "neg" : "");
+
+function ago(iso) {
+  if (!iso) return "—";
+  const t = typeof iso === "number" ? iso * 1000 : Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(iso) ? iso : iso + "Z");
+  if (Number.isNaN(t)) return esc(iso);
+  const s = (Date.now() - t) / 1000;
+  if (s < 60) return "à l'instant";
+  if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
+  if (s < 86400) return `il y a ${Math.round(s / 3600)} h`;
+  if (s < 86400 * 30) return `il y a ${Math.round(s / 86400)} j`;
+  return new Date(t).toLocaleDateString("fr-FR");
+}
+const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—");
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
+  let body = null;
+  try { body = await r.json(); } catch { /* corps vide */ }
+  if (!r.ok) throw new Error((body && body.detail) || `HTTP ${r.status}`);
+  return body;
+}
+const post = (path, body) => api(path, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
+
+let toastTimer;
+function toast(msg, bad = false) {
+  const t = $("#toast");
+  t.textContent = msg;
+  t.className = `toast show${bad ? " bad" : ""}`;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.className = "toast"), bad ? 5000 : 2600);
+}
+
+const card = (title, body, { tag = "", actions = "", cls = "" } = {}) => `
+  <section class="card ${cls}">
+    <div class="card-head"><div class="card-title">${esc(title)}</div>
+      <div class="card-actions">${tag ? `<span class="card-tag">${tag}</span>` : ""}${actions}</div></div>
+    ${body}
+  </section>`;
+const kpis = (items, cls = "") => `<div class="kpi-grid ${cls}">${items.map(([n, v, sub = "", c = ""]) => `
+  <div class="kpi"><div class="kpi-name">${esc(n)}</div><div class="kpi-value ${c}">${v}</div>${sub ? `<div class="kpi-sub">${sub}</div>` : ""}</div>`).join("")}</div>`;
+const table = (head, rows, empty = "Rien à afficher.") => rows.length ? `
+  <div class="tbl-wrap"><table class="tbl"><thead><tr>${head.map((h) => `<th class="${h.startsWith(">") ? "r" : ""}">${esc(h.replace(/^>/, ""))}</th>`).join("")}</tr></thead>
+  <tbody>${rows.join("")}</tbody></table></div>` : `<div class="empty">${empty}</div>`;
+const bar = (v) => `<div class="bar"><i style="width:${Math.max(0, Math.min(1, v || 0)) * 100}%"></i></div>`;
+const link = (url, text) => (safeUrl(url) ? `<a href="${esc(safeUrl(url))}" target="_blank" rel="noopener">${text}</a>` : text);
+const btn = (label, data, cls = "btn-ghost btn-sm", extra = "") =>
+  `<button class="btn ${cls}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(" ")} ${extra}>${esc(label)}</button>`;
+const failed = (r, what) => (r && r.ok === false ? `<div class="note note-bad">${esc(what)} : ${esc(r.error)}</div>` : "");
+const sentBadge = (s) => (s ? `<span class="badge ${s === "positive" ? "pos" : s === "negative" ? "neg" : ""}">${esc(s.slice(0, 3))}</span>` : "");
+
+// ── services (rendu partagé, repeint à chaque sondage) ────────────────────────
+function svcRow(s) {
+  const st = s.status || { state: "down", detail: "" };
+  const state = st.state;
+  const busy = state === "starting" || state === "stopping";
+  const meta = [STATE_LABEL[state] || state, st.detail, st.pid ? `PID ${st.pid}` : "", st.latency_ms != null ? `${Math.round(st.latency_ms)} ms` : ""]
+    .filter(Boolean).join(" · ");
+  const h = s.history;
+  const strip = h ? `<div class="strip">${h.strip.map((x) => `<i class="${x || ""}"></i>`).join("")}</div>
+    <div class="svc-meta">${h.uptime != null ? pct(h.uptime) : "—"} · 24 h</div>` : `<div class="svc-meta faint">pas d'historique</div>`;
+  const live = state === "up" || state === "idle" || state === "degraded";
+  const b = [];
+  if (s.open && (state === "up" || state === "degraded")) b.push(btn("Ouvrir ↗", { act: "open", url: s.open }));
+  if (s.kind === "job") {
+    if (state === "down") b.push(btn("Activer", { act: "svc", id: s.id, action: "start" }, "btn btn-sm"));
+    else {
+      b.push(btn("Lancer", { act: "svc", id: s.id, action: "start" }, "btn-ghost btn-sm", busy ? "disabled" : ""));
+      b.push(btn("Désactiver", { act: "svc", id: s.id, action: "stop" }, "btn-ghost btn-sm", busy ? "disabled" : ""));
+    }
+  } else if (live) {
+    b.push(btn("Redémarrer", { act: "svc", id: s.id, action: "restart" }, "btn-ghost btn-sm", busy ? "disabled" : ""));
+    b.push(btn("Arrêter", { act: "svc", id: s.id, action: "stop" }, "btn-ghost btn-sm", busy ? "disabled" : ""));
+  } else {
+    b.push(btn("Démarrer", { act: "svc", id: s.id, action: "start" }, "btn btn-sm", busy ? "disabled" : ""));
+  }
+  if (s.control !== "app") b.push(btn("Logs", { act: "log", id: s.id }));
+  return `<div class="svc">
+    <span class="dot ${state}" title="${esc(STATE_LABEL[state] || state)}"></span>
+    <div style="min-width:0"><div class="svc-name">${esc(s.name)} <span class="role role-${esc(s.role)}">${esc(ROLE_LABEL[s.role] || s.role || "")}</span></div><div class="svc-meta">${esc(meta)}</div></div>
+    <span class="svc-port">${s.port ? ":" + s.port : s.kind === "job" ? "job" : "app"}</span>
+    <div class="strip-cell">${strip}</div>
+    <div class="svc-actions">${b.join("")}</div>
+  </div>`;
+}
+
+function project(id) { return S.eco && S.eco.projects.find((p) => p.id === id); }
+
+function servicesCard(pid) {
+  const p = project(pid);
+  const actions = btn("Tout démarrer", { act: "project", id: pid, action: "start" }) +
+    btn("Tout arrêter", { act: "project", id: pid, action: "stop" });
+  return card("Services", `<div data-services="${esc(pid)}">${p ? p.services.map(svcRow).join("") : '<div class="skeleton">Sondage…</div>'}</div>`,
+    { actions, tag: p && p.path ? `<span class="mono" style="text-transform:none">${esc(p.path)}</span>` : "" });
+}
+
+function paintServices() {
+  if (!S.eco) return;
+  paintTiles();
+  document.querySelectorAll("[data-services]").forEach((el) => {
+    const p = project(el.dataset.services);
+    if (p) el.innerHTML = p.services.map(svcRow).join("");
+  });
+  const c = S.eco.counts || {};
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const up = (c.up || 0) + (c.idle || 0);
+  $("#summary").innerHTML = `
+    <span><i class="dot"></i>${up}/${total} en ligne</span>
+    ${c.degraded ? `<span class="warn"><i class="dot degraded"></i>${c.degraded} dégradé</span>` : ""}
+    ${c.down ? `<span class="neg"><i class="dot down"></i>${c.down} arrêté${c.down > 1 ? "s" : ""}</span>` : ""}`;
+}
+
+async function pollEco() {
+  try {
+    S.eco = await api("/api/ecosystem");
+    paintServices();
+  } catch (e) {
+    $("#summary").innerHTML = `<span class="neg">orchestrateur injoignable</span>`;
+  }
+  const pending = S.eco && S.eco.projects.some((p) => p.services.some((s) => ["starting", "stopping"].includes(s.status?.state)));
+  clearTimeout(S.ecoTimer);
+  S.ecoTimer = setTimeout(pollEco, pending ? 1000 : 5000);
+}
+
+// ── vues ────────────────────────────────────────────────────────────────────
+const VIEWS = {};
+
+const DESCR = {
+  "research-ingest": "Collecte des flux (banques centrales, desks, arXiv) toutes les 30 min. Sans elle, la base ne bouge plus.",
+  "hub-tradingview": "Synchronise la watchlist TradingView du Hub.",
+  "hub-m3v4": "Recalcule le modèle M3 v4 en live, tâche planifiée.",
+  "proplab-banc": "PropFirm Research Lab : banc IS / OOS, paniers, plans propfirm.",
+  "apply-web": "Serveur Vite de développement (rechargement à chaud). L'interface de tous les jours est servie par :8002.",
+};
+const ROLE_LABEL = { ui: "UI", api: "API", app: "app", tool: "outil", dev: "dev", job: "tâche" };
+const isOn = (s) => ["up", "idle", "degraded", "starting"].includes(s.status?.state);
+
+// État d'un projet = état de son cœur (ui + api + app)
+function coreState(p) {
+  const core = p.services.filter((s) => ["ui", "api", "app"].includes(s.role));
+  const states = core.map((s) => s.status?.state || "down");
+  const busy = states.some((x) => x === "starting" || x === "stopping");
+  const on = core.filter(isOn).length;
+  const state = busy ? (states.includes("stopping") ? "stopping" : "starting")
+    : on === 0 ? "down" : on < core.length || states.includes("degraded") ? "degraded" : "up";
+  return { core, on, busy, state };
+}
+
+function shotHtml(p, primary, on) {
+  const sh = S.shots && S.shots[p.id];
+  if (!sh) return `<div class="tile-shot empty">${on ? "capture à venir" : "pas encore de capture (service éteint)"}</div>`;
+  const when = sh.ts ? ago(sh.ts) : "";
+  const cls = sh.mode === "icon" ? "icon" : "";
+  const img = `<img src="${esc(sh.src)}" alt="${esc(p.name)}" loading="lazy">`;
+  return `<div class="tile-shot ${cls}" ${primary?.open && on ? `data-act="open" data-url="${esc(primary.open)}"` : ""} title="capture ${esc(when)}">${img}
+    ${sh.mode === "url" ? `<span class="tile-shot-age">${esc(when)}</span>` : ""}</div>`;
+}
+
+function projectTile(p) {
+  const cs = coreState(p);
+  const ui = p.services.find((s) => s.role === "ui") || p.services.find((s) => s.role === "app") || cs.core[0];
+  const on = cs.on > 0 || cs.state === "starting";
+  const tab = TABS.find((t) => t.project === p.id)?.id || "overview";
+  const f = S.facts ? S.facts[p.id] : null;
+  const st = ui?.status || {};
+  const label = cs.busy ? STATE_LABEL[cs.state] : cs.state === "degraded" && cs.on < cs.core.length ? `partiel ${cs.on}/${cs.core.length}` : STATE_LABEL[cs.state];
+  const meta = [label, st.latency_ms != null && on ? `${Math.round(st.latency_ms)} ms` : ""].filter(Boolean).join(" · ");
+  const ports = cs.core.map((s) => (s.port ? `:${s.port} ${ROLE_LABEL[s.role]}` : ROLE_LABEL[s.role])).join(" · ");
+  const facts = f ? (f.error ? `<div class="tile-desc neg">${esc(f.error)}</div>` : `<div class="tile-facts">${f.facts.slice(0, 3).map((x) =>
+    `<div title="${esc(x.sub || "")}"><b>${esc(typeof x.value === "number" ? int(x.value) : x.value)}</b><span>${esc(x.label)}</span></div>`).join("")}</div>`)
+    : `<div class="tile-facts"><div><b class="faint">…</b><span>chargement</span></div></div>`;
+  const h = ui?.history;
+  const actions = [];
+  if (ui?.open && ["up", "degraded"].includes(st.state)) actions.push(btn("Ouvrir ↗", { act: "open", url: ui.open }));
+  if (on && !cs.busy && ui && ui.control !== "app") actions.push(btn("Redémarrer", { act: "svc", id: ui.id, action: "restart" }));
+  actions.push(btn("Vue →", { act: "goto", tab }));
+  if (S.shots && ui && ui.role === "ui" && on) actions.push(btn("Capture", { act: "shot", id: p.id }));
+  return `<article class="tile project ${on ? "" : "off"}">
+    ${shotHtml(p, ui, on)}
+    <div class="tile-body">
+      <div class="tile-head"><span class="tile-project mono">${esc(ports)}</span>
+        <button class="switch ${on ? "on" : ""} ${cs.busy ? "pending" : ""}" data-act="project" data-scope="core" data-id="${esc(p.id)}"
+          data-action="${on ? "stop" : "start"}" title="${on ? "Éteindre" : "Allumer"} ${esc(p.name)}" aria-label="${on ? "Éteindre" : "Allumer"} ${esc(p.name)}" ${cs.busy ? "disabled" : ""}></button></div>
+      <h3 class="tile-name" data-act="goto" data-tab="${esc(tab)}">${esc(p.name)}</h3>
+      <div class="tile-sub"><span class="tile-status"><i class="dot ${cs.state}"></i>${esc(meta)}</span>${driftBadge(p)}</div>
+      ${facts}
+      <div class="tile-foot">
+        ${h ? `<div class="strip" title="disponibilité 24 h : ${h.uptime != null ? pct(h.uptime) : "—"}">${h.strip.map((x) => `<i class="${x || ""}"></i>`).join("")}</div>` : ""}
+        <div class="tile-actions">${actions.join("")}</div>
+      </div>
+    </div>
+  </article>`;
+}
+
+function tile(p, s) {
+  const st = s.status || { state: "down", detail: "" };
+  const state = st.state;
+  const busy = state === "starting" || state === "stopping";
+  const on = isOn(s);
+  const action = on ? "stop" : "start";
+  const tab = TABS.find((t) => t.project === p.id)?.id || "overview";
+  const meta = [STATE_LABEL[state] || state, st.detail && s.kind === "job" ? st.detail : "", st.pid ? `PID ${st.pid}` : ""].filter(Boolean).join(" · ");
+  const h = s.history;
+  const actions = [];
+  if (s.open && (state === "up" || state === "degraded")) actions.push(btn("Ouvrir ↗", { act: "open", url: s.open }));
+  if (s.kind === "job" && on && !busy) actions.push(btn("Lancer", { act: "svc", id: s.id, action: "start" }));
+  if (s.control !== "app") actions.push(btn("Logs", { act: "log", id: s.id }));
+  return `<article class="tile compact ${on ? "" : "off"}">
+    <div class="tile-body">
+    <div class="tile-head"><span class="tile-project" data-act="goto" data-tab="${esc(tab)}">${esc(p.name)} · ${esc(ROLE_LABEL[s.role] || s.role)}</span>
+      <button class="switch ${on ? "on" : ""} ${busy ? "pending" : ""}" data-act="svc" data-id="${esc(s.id)}" data-action="${action}"
+        title="${on ? (s.kind === "job" ? "Désactiver" : "Éteindre") : (s.kind === "job" ? "Activer" : "Allumer")}" aria-label="${on ? "Éteindre" : "Allumer"} ${esc(s.name)}" ${busy ? "disabled" : ""}></button></div>
+    <h3 class="tile-name">${esc(s.name)}</h3>
+    <div class="tile-sub"><span class="tile-status"><i class="dot ${state}"></i>${esc(meta)}</span>
+      <span class="mono">${s.port ? ":" + s.port : s.kind === "job" ? "launchd" : ""}</span></div>
+    <div class="tile-desc">${esc(DESCR[s.id] || "")}</div>
+    <div class="tile-foot">
+      ${h ? `<div class="strip" title="disponibilité 24 h : ${h.uptime != null ? pct(h.uptime) : "—"}">${h.strip.map((x) => `<i class="${x || ""}"></i>`).join("")}</div>` : ""}
+      <div class="tile-actions">${actions.join("")}</div>
+    </div></div>
+  </article>`;
+}
+
+function paintTiles() {
+  const el = $("[data-tiles]");
+  if (!el || !S.eco) return;
+  const main = [], side = [];
+  for (const p of S.eco.projects) {
+    main.push(projectTile(p));
+    for (const s of p.services) {
+      if (s.role === "tool" || s.role === "job" || (s.role === "dev" && isOn(s))) side.push(tile(p, s));
+    }
+  }
+  el.innerHTML = `<div class="tiles-group"><span>Applications</span><span class="faint">l'interrupteur allume ou éteint l'interface et son API</span></div>
+    <div class="tiles projects">${main.join("")}</div>
+    <div class="tiles-group"><span>Outils et tâches planifiées</span><span class="faint">un serveur de dev n'apparaît que s'il tourne</span></div>
+    <div class="tiles">${side.join("")}</div>`;
+  const c = S.eco.counts || {};
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const st = $("#os-stats");
+  if (st) st.innerHTML = `<div class="os-stat"><b>${(c.up || 0) + (c.idle || 0)}/${total}</b><span>en ligne</span></div>
+    <div class="os-stat"><b class="${c.down ? "neg" : ""}">${c.down || 0}</b><span>arrêtés</span></div>
+    <div class="os-stat"><b class="${c.degraded ? "warn" : ""}">${c.degraded || 0}</b><span>dégradés</span></div>
+    ${S.backups ? `<div class="os-stat" data-act="goto" data-tab="journal" style="cursor:pointer" title="sauvegardes des bases">
+      <b class="${S.backups.ok ? "" : "warn"}">${S.backups.days[0] ? esc(ago(S.backups.days[0].at)) : "jamais"}</b><span>sauvegarde</span></div>` : ""}`;
+}
+
+function osClock() {
+  const t = $("#os-time");
+  if (!t) return;
+  const d = new Date();
+  t.textContent = d.toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+  $("#os-date").textContent = d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+}
+
+VIEWS.overview = async (el) => {
+  el.innerHTML = `<div class="os-bar"><div><div class="os-time" id="os-time"></div><div class="os-date" id="os-date"></div></div>
+      <div class="os-stats" id="os-stats"></div></div>
+    <div data-tiles></div>
+    <div style="height:22px"></div><div id="ov-journal"></div>`;
+  osClock();
+  S.timers.push(setInterval(osClock, 1000));
+  paintTiles();
+  const loadFacts = async () => {
+    try { S.facts = await api("/api/facts"); paintTiles(); } catch { /* tuiles sans chiffres */ }
+  };
+  api("/api/shots").then((x) => { S.shots = x; paintTiles(); }).catch(() => { S.shots = {}; });
+  api("/api/backups").then((x) => { S.backups = x; paintTiles(); }).catch(() => {});
+  loadFacts();
+  S.timers.push(setInterval(loadFacts, 60000));
+  const ev = await api("/api/events?limit=6").catch(() => []);
+  $("#ov-journal").innerHTML = card("Dernières actions", eventsTable(ev), { actions: btn("Tout le journal →", { act: "goto", tab: "journal" }) });
+};
+
+function eventsTable(evs) {
+  return table(["Quand", "Cible", "Action", "Résultat", "Détail"], evs.map((e) => `<tr>
+    <td class="nowrap">${ago(e.ts)}</td><td class="nowrap mono">${esc(e.target)}</td><td>${esc(e.action)}</td>
+    <td>${e.ok ? '<span class="badge ink">ok</span>' : '<span class="badge neg">échec</span>'}</td><td class="muted">${esc(e.detail)}</td></tr>`),
+  "Aucune action encore.");
+}
+
+function paperList(papers, { showImpact = true } = {}) {
+  if (!papers || !papers.length) return `<div class="empty">Rien sur la fenêtre.</div>`;
+  return `<ul class="list">${papers.map((p) => `<li>
+    ${link(p.url, esc(p.title))} ${p.pdf ? link(p.pdf, '<span class="badge ink">pdf</span>') : ""}
+    <div class="meta">${esc(p.source)} · ${esc(p.zone || "")} · ${ago(p.published)} ${showImpact && p.impact != null ? `· impact ${num(p.impact, 0)}` : ""} ${sentBadge(p.sentiment)} <span class="mono faint">${esc(p.ref || "")}</span></div>
+  </li>`).join("")}</ul>`;
+}
+
+function arxivList(papers) {
+  if (!papers || !papers.length) return `<div class="empty">Aucun papier.</div>`;
+  return `<ul class="list">${papers.map((p) => `<li>${link(p.url, esc(p.title))} ${link(p.pdf, '<span class="badge ink">pdf</span>')}
+    <div class="meta">${esc(p.authors)} · ${esc(p.published)} · <span class="mono">${esc(p.category || "")}</span> ${(p.tags || []).slice(0, 4).map((t) => `<span class="badge">${esc(t)}</span>`).join(" ")}</div></li>`).join("")}</ul>`;
+}
+
+function macroCard(m, full = false) {
+  if (!m || m.ok === false) return card("Daily macro · Horacle Hub", failed(m, "Hub"));
+  const secs = full ? m.sections : m.sections.slice(0, 1);
+  return card(m.title || "Daily macro", `<p class="muted">${esc(m.subtitle || "")}</p>
+    ${secs.map((s) => `<div class="section">${esc(s.title)}</div>${s.callouts.map((c) => `<div class="callout">${esc(full || c.length < 700 ? c : c.slice(0, 700) + " …")}</div>`).join("") || '<div class="empty">—</div>'}`).join("")}`,
+  { tag: "Horacle Hub", actions: btn("Ouvrir ↗", { act: "open", url: "http://127.0.0.1:8000" }) });
+}
+
+VIEWS.digest = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div class="skeleton">Construction du digest…</div>`;
+  const [d, days] = await Promise.all([api(`/api/digest${refresh ? "?refresh=1" : S.digestDay ? `?day=${S.digestDay}` : ""}`), api("/api/digest/days")]);
+  const R = d.research, T = d.thanos, P = d.proplab, O = d.os;
+  const opts = days.map((x) => `<option ${x === d.day ? "selected" : ""}>${esc(x)}</option>`).join("");
+  el.innerHTML = `
+    <div class="card-head" style="margin-bottom:16px">
+      <div><div class="card-title">Digest du ${esc(new Date(d.day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</div>
+        <div class="muted">généré ${ago(d.generated_at)} · archivé dans data/digests/${esc(d.day)}.md</div></div>
+      <div class="card-actions"><select class="input" id="digest-day">${opts}</select>${btn("Régénérer", { act: "digest-refresh" }, "btn btn-sm")}</div>
+    </div>
+    <div class="grid-2">
+      <div>
+        ${macroCard(d.macro)}
+        ${card("Research Platform · impact 24 h", failed(R.top, "Research") + paperList((R.top || {}).papers), { tag: R.top && R.top.total != null ? `${int(R.top.total)} docs` : "" })}
+        ${card("Banques centrales & institutions · 3 j", failed(R.institutional, "Research") + paperList((R.institutional || {}).papers, { showImpact: false }))}
+      </div>
+      <div>
+        ${card("arXiv q-fin · derniers PDF", failed(R.arxiv, "arXiv") + arxivList((R.arxiv || {}).papers))}
+        ${card("Thanos · activité", T.ok ? `
+          ${table(["Quand", "Run", "Actif", ">Sharpe", ">Max DD"], (T.recent_runs || []).map((x) => `<tr><td class="nowrap">${ago(x.at)}</td>
+            <td class="nowrap">${esc(x.strategy)}@${esc(x.version)} <span class="faint">${esc(x.kind)}</span></td><td>${esc(x.symbol)}</td>
+            <td class="r ${sign((x.metrics || {}).Sharpe)}">${num((x.metrics || {}).Sharpe)}</td><td class="r">${pct((x.metrics || {})["Max drawdown"])}</td></tr>`), "Aucun run.")}
+          <div class="section">Hypothèses touchées (36 h)</div>
+          ${(T.recent_hypotheses || []).length ? `<ul class="list">${T.recent_hypotheses.map((h) => `<li><span class="mono">${esc(h.id)}</span> ${esc(h.title)} <span class="badge">${esc(h.status)}</span></li>`).join("")}</ul>` : '<div class="empty">Aucune.</div>'}
+          ${(T.commits || []).length ? `<div class="section">Commits</div><ul class="list">${T.commits.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}</li>`).join("")}</ul>` : ""}
+        ` : failed({ ok: false, error: T.error }, "Thanos"))}
+        ${card("PropFirm Lab · avancement", P.ok ? `
+          <p class="muted">${P.source ? `banc (${esc(P.source)}) · ` : ""}${int(P.n_strategies)} stratégies cataloguées · ${int(P.n_passing)} passent IS+OOS et les contrôles (hors DSR)${Array.isArray(P.deployed) ? ` · ${P.deployed.length} placées sur un compte` : ""}</p>
+          <ul class="list">${(P.commits || []).map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>
+        ` : failed({ ok: false, error: P.error }, "PropFirm Lab"))}
+        ${d.apply ? card("Apply Tracker · stages", d.apply.ok ? `
+          <p class="muted">${int(d.apply.new_offers)} nouvelles offres sur ${d.apply.window_days} j · ${int(d.apply.total_offers)} au total · ${d.apply.applications} candidatures · ${int(d.apply.follow_ups)} relances dues</p>
+          <ul class="list">${d.apply.top.map((o) => `<li>${link(o.url, esc(o.title))}<div class="meta">${esc(o.company)} · ${esc(o.location || "")} · score ${num(o.score, 1)} · ${esc(o.fresh || "")}</div></li>`).join("")}</ul>
+        ` : failed(d.apply, "Apply Tracker")) : ""}
+        ${card("Horacle OS · aujourd'hui", O.ok ? `
+          ${kpis([["Value ratio", pct(O.ratio_today.ratio, 0), `${O.ratio_today.logged} créneaux`], ["Tâches", `${O.tasks.done_today} faites`, `${O.tasks.open} ouvertes`],
+            ["Anki", int(O.anki.due), "à réviser"], ["Quant", `${O.quant.done}/${O.quant.total}`, "modules faits"]])}
+          ${O.goals.slice(0, 5).map((g) => `<div style="display:grid;grid-template-columns:1fr 110px 44px;gap:10px;align-items:center;padding:5px 0;font-size:12.5px">
+            <span>${esc(g.title)}</span>${bar(g.progress)}<span class="num muted" style="text-align:right">${pct(g.progress, 0)}</span></div>`).join("")}
+        ` : failed(O, "Horacle OS"))}
+      </div>
+    </div>`;
+  $("#digest-day").onchange = (e) => { S.digestDay = e.target.value; render(); };
+};
+
+function stratPick(r, rank) {
+  const m = r.metrics;
+  const params = Object.entries(r.params || {}).map(([k, v]) => `${k}=${typeof v === "number" ? +v.toFixed(4) : v}`).join(" · ");
+  const dsr = m.DSR;
+  return `<article class="pick">
+    <div class="pick-head"><span class="pick-rank">${rank}</span><span class="faint">${esc(r.kind)} · ${ago(r.at)}</span></div>
+    <h3 class="pick-name">${esc(r.strategy)}<span class="faint">@${esc(r.version)}</span></h3>
+    <div class="pick-sub">${esc(r.symbol)} <span class="faint">${esc(r.source)}</span> · <span class="mono">${esc(r.window[0])} → ${esc(r.window[1])}</span></div>
+    <div class="pick-kpis">
+      <div><b class="${sign(m.Sharpe)}">${num(m.Sharpe)}</b><span>Sharpe</span></div>
+      <div><b class="${sign(m.CAGR)}">${pct(m.CAGR)}</b><span>CAGR</span></div>
+      <div><b>${pct(m["Max drawdown"])}</b><span>Max DD</span></div>
+      <div><b class="${dsr != null && dsr >= 0.95 ? "pos" : ""}">${dsr != null ? num(dsr) : "—"}</b><span>DSR</span></div>
+    </div>
+    ${params ? `<div class="pick-params mono" title="${esc(params)}">${esc(params)}</div>` : ""}
+  </article>`;
+}
+
+VIEWS.thanos = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("thanos") + `<div id="v-body" class="skeleton">Lecture du dépôt…</div>`;
+  paintServices();
+  const d = await api(`/api/thanos${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Thanos"); return; }
+  const st = Object.entries(d.hypothesis_status).map(([k, v]) => `${v} ${k}`).join(" · ");
+  $("#v-body").outerHTML = `
+    ${kpis([["Stratégies", int(d.strategies.length), "versionnées dans strategies/"], ["Hypothèses", int(d.n_hypotheses), esc(st)],
+      ["Runs au ledger", int(d.n_runs ?? d.runs.length), d.runs[0] ? `dernier ${ago(d.runs[0].at)}` : ""],
+      ["Fichiers modifiés", d.dirty == null ? "—" : int(d.dirty), d.git[0] ? `dernier commit ${ago(d.git[0].at)}` : ""]])}
+    ${(() => {
+      const b = d.best || {};
+      const same = (b.overall || []).map((r) => r.run_id).join() === (b.latest || []).map((r) => r.run_id).join();
+      const picks = (lst) => `<div class="picks">${lst.map((r, i) => stratPick(r, i + 1)).join("")}</div>`;
+      const note = `<div class="note">Sharpe d'un backtest sur tout l'échantillon, lu tel quel dans le ledger (meilleur run par stratégie × actif). Ce n'est pas un hors-échantillon : un DSR sous 0,95 veut dire que le Sharpe ne résiste pas au nombre d'essais.</div>`;
+      if (!b.overall || !b.overall.length) return "";
+      return card(same ? `Les plus rentables · dernier lot du ${esc(b.latest_day)} = meilleurs du ledger` : "Les plus rentables du ledger", picks(b.overall), { tag: `${int(b.n)} runs` }) +
+        (same ? "" : card(`Dernier lot testé · ${esc(b.latest_day)}`, picks(b.latest), { tag: `${int(b.latest_n)} runs ce jour-là` })) + note;
+    })()}
+    <div class="grid-2">
+      ${card("Stratégies", table(["Stratégie", "Versions", "Dernière note"], d.strategies.map((s) => `<tr>
+        <td class="nowrap">${esc(s.name)}</td><td class="nowrap mono">${s.versions.map(esc).join(", ")}</td>
+        <td class="muted">${s.changed ? `<span class="mono">${esc(s.changed)}</span> ` : ""}${esc(s.note)}</td></tr>`)), { tag: "strategies/" })}
+      ${card("Hypothèses", table(["ID", "Titre", "Statut", "Màj"], d.hypotheses.map((h) => `<tr>
+        <td class="mono nowrap">${esc(h.id)}</td><td>${esc(h.title)}${h.conclusion ? `<div class="muted">${esc(h.conclusion)}</div>` : ""}</td>
+        <td><span class="badge ${h.status === "promoted" ? "pos" : h.status === "rejected" ? "neg" : ""}">${esc(h.status)}</span></td>
+        <td class="nowrap muted">${ago(h.updated)}</td></tr>`)), { tag: "knowledge/hypotheses" })}
+    </div>
+    ${card("Runs (ledger)", table(["Quand", "Type", "Stratégie", "Actif", "Fenêtre", ">Sharpe", ">CAGR", ">Max DD", ">Essais"], d.runs.map((r) => `<tr>
+      <td class="nowrap">${ago(r.at)}</td><td class="muted">${esc(r.kind)}</td><td class="nowrap">${esc(r.strategy)}@${esc(r.version)}</td>
+      <td class="nowrap">${esc(r.symbol)} <span class="faint">${esc(r.source)}</span></td><td class="nowrap mono">${esc(r.window[0])} → ${esc(r.window[1])}</td>
+      <td class="r ${sign(r.metrics.Sharpe)}">${num(r.metrics.Sharpe)}</td><td class="r ${sign(r.metrics.CAGR)}">${pct(r.metrics.CAGR)}</td>
+      <td class="r">${pct(r.metrics["Max drawdown"])}</td><td class="r">${int(r.n_trials)}</td></tr>`)),
+      { tag: "chiffres lus tels quels dans runs/ledger.jsonl" })}
+    <div class="grid-2">
+      ${card("Leçons récentes", d.lessons.length ? `<ul class="list">${d.lessons.map((l) => `<li>${esc(l.title)}<div class="meta">${esc(l.date)}</div></li>`).join("")}</ul>` : '<div class="empty">—</div>', { tag: "knowledge/lessons.md" })}
+      ${card("Commits", `<ul class="list">${d.git.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>`)}
+    </div>`;
+};
+
+function sparkSvg(v, w = 220, h = 36) {
+  if (!Array.isArray(v) || v.length < 2) return "";
+  const lo = Math.min(...v), hi = Math.max(...v), k = hi - lo || 1;
+  const pts = v.map((y, i) => `${((i / (v.length - 1)) * w).toFixed(1)},${(h - ((y - lo) / k) * h).toFixed(1)}`).join(" ");
+  return `<svg class="spark" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}"><polyline fill="none" stroke="${v[v.length - 1] >= v[0] ? "var(--ho-pos)" : "var(--ho-neg)"}" stroke-width="1.2" points="${pts}"/></svg>`;
+}
+
+const money = (v, cur = "$") => (v == null ? "—" : `${num(v, 0)} ${cur}`);
+
+function basketCard(b) {
+  const o3 = b.oos["3 mois"] || {}, o6 = b.oos["6 mois"] || {}, s = b.setting || {};
+  const years = Object.entries(b.sharpe_years || {}).map(([y, v]) => `<span class="${sign(v)}">${esc(y)} ${num(v)}</span>`).join(" · ");
+  const row = (label, x) => `<tr><td>${label}</td><td class="r ${sign(x.net)}">${money(x.net)}</td><td class="r ${sign(x.net_med)}">${money(x.net_med)}</td><td class="r">${pct(x.p_pos, 0)}</td><td class="r">${pct(x.p_funded, 0)}</td><td class="r faint">${int(x.n)}</td></tr>`;
+  return card(b.name, `
+    <div class="pick-sub">${(b.legs || []).map((l) => `<span class="mono">${esc(l)}</span>${b.weights && b.weights[l] != null && b.weights[l] !== 1 ? ` ×${num(b.weights[l])}` : ""}`).join(" · ")}</div>
+    <div class="pick-kpis six">
+      <div><b class="${sign(b.sharpe_is)}">${num(b.sharpe_is)}</b><span>Sharpe IS</span></div>
+      <div><b class="${sign(b.sharpe_oos)}">${num(b.sharpe_oos)}</b><span>Sharpe OOS</span></div>
+      <div><b>${num(b.r_is, 1)}</b><span>R/an IS</span></div>
+      <div><b>${num(b.r_oos, 1)}</b><span>R/an OOS</span></div>
+      <div><b>${num(b.dd_r, 1)}</b><span>Creux max R</span></div>
+      <div><b>${num(b.trades_month, 1)}</b><span>Trades/mois</span></div>
+    </div>
+    ${sparkSvg(b.spark)}
+    <table class="tbl"><thead><tr><th></th><th class="r">Net moyen</th><th class="r">Net médian</th><th class="r">P(net &gt; 0)</th><th class="r">P(financé)</th><th class="r">n</th></tr></thead><tbody>
+      <tr><td>IS · 1 an</td><td class="r ${sign(b.is.net)}">${money(b.is.net)}</td><td class="r ${sign(b.is.net_med)}">${money(b.is.net_med)}</td><td class="r">${pct(b.is.p_pos, 0)}</td><td class="r">${pct(b.is.p_funded, 0)}</td><td class="r faint">—</td></tr>
+      ${row("OOS · 3 mois", o3)}${row("OOS · 6 mois", o6)}
+    </tbody></table>
+    <div class="muted">Réglage IS : éval ${pct(s["risque éval"], 2)} · financé ${pct(s["risque financé"], 2)} · frais ${money(b.fees)} · cassé 1 an IS ${pct(b.is.broken, 0)} · ${int(b.oos.starts)} départs OOS</div>
+    ${years ? `<div class="muted">Sharpe par année : ${years}</div>` : ""}
+    ${b.note ? `<div class="muted">${esc(b.note)}</div>` : ""}`, { tag: esc(b.created || ""), cls: "basket" });
+}
+
+function purchaseHtml(p) {
+  if (!p) return "";
+  const pickRow = (c) => `<tr><td class="mono nowrap">${esc(c.plan)}</td><td>${esc(c["marché"])}</td><td>${esc(c.panier)}</td><td class="nowrap">${esc(c["réglage"])}</td>
+    <td class="r">${money(c["coût €"], "€")}</td><td class="r ${sign(c["EV 1 an IS €"])}">${money(c["EV 1 an IS €"], "€")}</td><td class="r">${pct(c["P(financé) IS"], 0)}</td>
+    <td class="r ${sign(c["EV 6 mois OOS €"])}">${money(c["EV 6 mois OOS €"], "€")}</td><td class="r">${pct(c["P(net>0) 6 mois OOS"], 0)}</td></tr>`;
+  const head = ["Plan", "Marché", "Panier", "Réglage", ">Coût", ">EV 1 an IS", ">P(financé) IS", ">EV 6 m OOS", ">P(net>0) 6 m OOS"];
+  const sol = (title, s) => card(`${title} · ${money(s.cost, "€")} → EV ${money(s.ev, "€")}`, table(head, s.picks.map(pickRow), "Aucun compte."));
+  return `<div class="baskets-title"><span>Plan d'achat 1 500 €</span><span class="faint mono">research/banc/achat_1500.json · ${ago(p.mtime)} · ${int(p.n_candidates)} candidats</span></div>
+    ${sol("Solution qui maximise l'EV 1 an IS", p.is_1y)}
+    ${sol("Solution qui maximise l'EV 6 mois OOS", p.oos_6m)}
+    ${p.rules ? `<details class="card"><summary class="card-title">Règles fixées avant le calcul</summary><pre class="pre">${esc(p.rules)}</pre></details>` : ""}`;
+}
+
+VIEWS.proplab = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("proplab") + `<div id="v-body" class="skeleton">Lecture du banc…</div>`;
+  paintServices();
+  const q = refresh ? "?refresh=1" : "";
+  const [d, bk] = await Promise.all([api(`/api/proplab${q}`),
+    api(`/api/proplab/baskets${q}`).catch((e) => ({ ok: false, error: e.message }))]);
+  if (!d.ok) { $("#v-body").outerHTML = failed(d, "PropFirm Research Lab"); return; }
+  const src = d.source === "live" ? "" : d.source === "cache"
+    ? `<div class="note note-warn">Banc éteint : chiffres du dernier passage (${ago(d.at)}). Allumer « PropFirm Research Lab » pour les rafraîchir.</div>`
+    : `<div class="note note-warn">Banc éteint et aucune lecture en cache : allumer « PropFirm Research Lab » ci-dessus.</div>`;
+  const stale = d.version && d.version["périmé"] ? `<div class="note note-warn">Le code du banc a changé depuis son lancement : le redémarrer.</div>` : "";
+  const rec = bk.ok && bk.recommendation;
+  const catRow = (c) => `<tr><td class="mono nowrap">${esc(c.ligne)}</td><td>${esc(c.nom)}</td><td class="nowrap">${esc(c.actif)} · ${esc(c.UT)}</td>
+    <td><span class="badge">${esc(c.statut)}</span>${c["étages échoués"] ? ` <span class="muted">${esc(c["étages échoués"])}</span>` : ""}</td>
+    <td class="r ${sign(c["Sharpe IS"])}">${num(c["Sharpe IS"])}</td><td class="r ${sign(c["Sharpe OOS"])}">${num(c["Sharpe OOS"])}</td>
+    <td class="r">${num(c["R/an"], 1)}</td><td class="r">${num(c["creux max R"], 1)}</td><td class="r">${num(c["trades/mois"], 1)}</td>
+    <td class="r">${pct(c["taux de gain"], 0)}</td><td class="r">${num(c["profit factor"])}</td></tr>`;
+  $("#v-body").outerHTML = `${src}${stale}
+    ${kpis([["Stratégies au catalogue", int(d.n_strategies), `${int(d.n_visible)} visibles`],
+      ["Recommandables", int(d.n_passing), "selon les étages du banc"],
+      ["Paniers mesurés", int(bk.ok ? bk.baskets.length : null), bk.plan || ""],
+      ["Dépôt", d.dirty != null ? `${int(d.dirty)} modif.` : "—", d.git[0] ? `dernier commit ${ago(d.git[0].at)}` : ""]])}
+    <div class="note note-info">Candidat ≠ recommandation. Chiffres du banc (ticks MT5 réels, IS 2022 → 2025, OOS 2026 → aujourd'hui), affichés tels quels.</div>
+    ${rec ? card("Recommandation du banc", `<p class="md-p">${esc(rec.verdict)}</p>
+      <div class="muted">Panier CFD : ${(rec.cfd || []).map(esc).join(", ")} · Sharpe IS ${num(rec.sharpe_cfd && rec.sharpe_cfd.IS)} / OOS ${num(rec.sharpe_cfd && rec.sharpe_cfd.OOS)}</div>
+      <div class="muted">Panier futures : ${(rec.futures || []).map(esc).join(", ")} · Sharpe IS ${num(rec.sharpe_futures && rec.sharpe_futures.IS)} / OOS ${num(rec.sharpe_futures && rec.sharpe_futures.OOS)}</div>`,
+      { tag: `research/banc/recommandation.json · ${ago(rec.mtime)}` }) : ""}
+    ${bk.ok && bk.baskets.length ? `<div class="baskets-title"><span>Paniers · ${esc(bk.plan)}</span><span class="faint mono">/api/paniers</span></div>
+      <div class="grid-2">${bk.baskets.map(basketCard).join("")}</div>` : bk.ok ? "" : failed(bk, "Paniers")}
+    ${bk.ok ? purchaseHtml(bk.purchase) : ""}
+    <div class="baskets-title"><span>Catalogue</span><span class="faint mono">/api/catalogue · lignes visibles</span></div>
+    ${card("Stratégies visibles", table(["Ligne", "Nom", "Actif", "Statut", ">Sharpe IS", ">OOS", ">R/an", ">Creux R", ">Trades/mois", ">Gain", ">PF"], d.catalogue.map(catRow), d.catalogue_error || "Banc jamais lu."), { tag: "classer par Sharpe ne prédit rien" })}
+    ${card("Commits", `<ul class="list">${d.git.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>`)}`;
+};
+
+VIEWS.hub = async (el) => {
+  el.innerHTML = servicesCard("hub") + `<div id="v-body" class="skeleton">Interrogation du Hub…</div>`;
+  paintServices();
+  const d = await api("/api/hub");
+  const m = d.models;
+  const computing = m.ok && m.models.some((x) => x.status === "computing");
+  const badge = (s) => `<span class="badge ${s === "ready" ? "ink" : s === "error" ? "neg" : s === "computing" ? "warn" : ""}">${esc({ ready: "prêt", computing: "calcul…", idle: "vide", error: "erreur" }[s] || s)}</span>`;
+  $("#v-body").outerHTML = `<div id="v-body">
+    ${m.ok ? card("Modèles", table(["Modèle", "Version", "Statut", "Calculé", ">Âge cache", ""], m.models.map((x) => `<tr>
+      <td><div>${esc(x.name)}</div><div class="muted">${esc(x.description)}</div></td><td class="mono">${esc(x.version)}</td><td>${badge(x.status)}${x.error ? ` <span class="muted mono">${esc(x.error)}</span>` : ""}</td>
+      <td class="nowrap muted">${ago(x.computed_at)}</td><td class="r">${x.cache_age_hours != null ? `${num(x.cache_age_hours, 1)} h` : "—"}</td>
+      <td class="r">${btn("Rafraîchir", { act: "hub-refresh", model: x.id }, "btn-ghost btn-sm", x.status === "computing" ? "disabled" : "")}</td></tr>`)),
+      { actions: btn("Rafraîchir tous les modèles", { act: "hub-refresh-all" }, "btn btn-sm") + btn("Ouvrir le Hub ↗", { act: "open", url: "http://127.0.0.1:8000" }),
+        tag: computing ? "calcul en cours, suivi auto" : "" }) : failed(m, "Hub")}
+    ${macroCard(d.macro, true)}</div>`;
+  if (computing) S.timers.push(setTimeout(() => S.tab === "hub" && VIEWS.hub(el), 4000));
+};
+
+VIEWS.research = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("research") + `<div id="v-body" class="skeleton">Interrogation de la plateforme…</div>`;
+  paintServices();
+  const d = await api(`/api/research${refresh ? "?refresh=1" : ""}`);
+  const o = d.overview;
+  const b = d.board;
+  $("#v-body").outerHTML = `
+    ${o.ok ? kpis([["Documents", int(o.total), `${int(o.with_full_text)} en texte intégral`], ["Nouveaux 24 h", int(o.in_24h)],
+      ["Santé des sources", esc(o.health.overall), `${o.health.counts.ingested_sources} sources ingérées · ${o.health.counts.portal} portails`, o.health.overall === "ok" ? "" : "warn"],
+      ["Sources en erreur", int(o.health.counts.error), `${o.health.counts.warning} en alerte`, o.health.counts.error ? "neg" : ""],
+      ["Sentiment global 7 j", b.ok ? esc(b.global?.regime || "—") : "—", b.ok ? `score ${num(b.global?.raw_score, 3)} · pct ${num(b.global?.historical_percentile, 1)}` : ""]], "kpi-grid-5") : failed(o, "Research Platform")}
+    <div class="card-head" style="margin:-4px 0 14px"><span></span><div class="card-actions">
+      ${btn("Lancer une ingestion", { act: "ingest" }, "btn btn-sm")}${btn("Ouvrir le terminal ↗", { act: "open", url: "http://127.0.0.1:3001" })}${btn("API ↗", { act: "open", url: "http://127.0.0.1:8001/docs" })}</div></div>
+    ${b.ok ? card("Sentiment par bloc · 7 j", table(["Bloc", ">Docs", ">Score", "Régime", ">Positifs", ">Négatifs"], b.blocs.map((x) => `<tr>
+      <td class="mono">${esc(x.bloc)}</td><td class="r">${int(x.count)}</td><td class="r ${sign(x.score)}">${num(x.score, 3)}</td><td>${esc(x.regime)}</td>
+      <td class="r">${int(x.positive)}</td><td class="r">${int(x.negative)}</td></tr>`)), { tag: "FinBERT : ton du texte, pas un signal" }) : ""}
+    <div class="grid-2">
+      ${card("Impact 24 h", failed(d.top, "Research") + paperList(d.top.papers))}
+      ${card("Banques centrales & institutions · 3 j", failed(d.institutional, "Research") + paperList(d.institutional.papers, { showImpact: false }))}
+    </div>
+    <div class="grid-2">
+      ${card("arXiv q-fin · derniers PDF", failed(d.arxiv, "arXiv") + arxivList(d.arxiv.papers))}
+      <div>
+        ${card("Agenda", d.events.ok && d.events.events.length ? `<ul class="list">${d.events.events.map((e) => `<li>${esc(e.title || e.event || "")}<div class="meta">${esc(e.country || e.currency || "")} · ${esc(e.date || e.time || "")} · ${esc(e.impact || "")}</div></li>`).join("")}</ul>`
+          : `<div class="empty">${esc(d.events.error || "Aucun événement à fort impact dans le flux ForexFactory.")}</div>`)}
+        ${o.ok ? card("Sources en erreur", table(["Source", "Statut", ">Jours"], o.failing.map((s) => `<tr><td>${esc(s.name)}</td><td><span class="badge neg">${esc(s.status)}</span></td><td class="r">${int(s.days_since_last)}</td></tr>`), "Aucune.")) : ""}
+      </div>
+    </div>`;
+};
+
+VIEWS.os = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("os") + `<div id="v-body" class="skeleton">Lecture de la base Horacle OS…</div>`;
+  paintServices();
+  const d = await api(`/api/os${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Horacle OS"); return; }
+  const maxF = Math.max(60, ...d.focus_week.map((f) => f.minutes));
+  const wd = (k) => new Date(k).toLocaleDateString("fr-FR", { weekday: "short" });
+  const ck = d.checkin;
+  $("#v-body").outerHTML = `
+    <div class="note note-info">Lecture seule : la base appartient à l'app (migrations versionnées). Saisie et modification dans Horacle OS.</div>
+    ${kpis([["Value ratio", pct(d.ratio_today.ratio, 0), `${d.ratio_today.value} value · ${d.ratio_today.waste} waste`],
+      ["Créneaux loggés", `${d.ratio_today.logged} / 48`, "demi-heures"], ["Tâches", `${d.tasks.done_today} faites`, `${d.tasks.open} ouvertes`],
+      ["Anki à réviser", int(d.anki.due), `${d.anki.reviews_today} révisions aujourd'hui · ${d.anki.new} nouvelles`],
+      ["Curriculum quant", `${d.quant.done}/${d.quant.total}`, pct(d.quant.total ? d.quant.done / d.quant.total : null, 0)],
+      ["Maîtrise EDHEC", d.edhec.mean_mastery != null ? `${num(d.edhec.mean_mastery, 1)} / 5` : "—", `${d.edhec.due.length} chapitres à revoir`]], "kpi-grid-6")}
+    <div class="grid-2">
+      ${card("Value ratio · 7 jours", `<div class="bars">${d.ratio_week.map((r) => `<div class="col"><span>${r.ratio != null ? Math.round(r.ratio * 100) : "—"}</span>
+        <i class="${r.ratio == null ? "empty" : ""}" style="height:${(r.ratio || 0) * 70}px"></i><span>${wd(r.day)}</span></div>`).join("")}</div>`, { tag: "value ÷ (value + waste)" })}
+      ${card("Focus · 7 jours", `<div class="bars">${d.focus_week.map((f) => `<div class="col"><span>${f.minutes || ""}</span>
+        <i class="${f.minutes ? "" : "empty"}" style="height:${(f.minutes / maxF) * 70}px"></i><span>${wd(f.day)}</span></div>`).join("")}</div>`, { tag: "minutes" })}
+    </div>
+    <div class="grid-2">
+      ${card("Objectifs", d.goals.map((g) => `<div style="display:grid;grid-template-columns:1fr 140px 48px;gap:12px;align-items:center;padding:7px 0;border-top:1px solid var(--line2);font-size:13px">
+        <div>${esc(g.title)}<div class="muted">${esc(g.domain)} · ${esc(g.horizon)} · échéance ${esc(g.due_day || "—")}</div></div>${bar(g.progress)}<span class="num muted" style="text-align:right">${pct(g.progress, 0)}</span></div>`).join("") || '<div class="empty">—</div>')}
+      ${card("Tâches ouvertes", table(["Tâche", "Quadrant", "Échéance"], d.tasks.top.map((t) => `<tr><td>${esc(t.title)}</td><td class="mono">${esc(t.quadrant)}</td><td class="nowrap muted">${esc(t.due_date || "—")}</td></tr>`), "Aucune."))}
+    </div>
+    <div class="grid-2">
+      ${card("Curriculum quant", d.quant.blocks.map((q) => `<div style="display:grid;grid-template-columns:1fr 140px 48px;gap:12px;align-items:center;padding:6px 0;font-size:12.5px">
+        <span>${esc(q.title)}</span>${bar(q.n ? q.done / q.n : 0)}<span class="num muted" style="text-align:right">${q.done || 0}/${q.n}</span></div>`).join("") || '<div class="empty">—</div>', { tag: "quant_learning" })}
+      ${card("EDHEC · chapitres", table(["Cours", "Chapitre", ">Poids", ">Maîtrise", ">Page blanche", "Revoir"], d.edhec.chapters.map((c) => `<tr>
+        <td class="nowrap muted">${esc(c.course)}</td><td>${esc(c.chapter_code)} ${esc(c.title)}</td><td class="r">${num(c.exam_weight, 1)}</td>
+        <td class="r">${int(c.mastery_level)}</td><td class="r">${c.blank_page_pct != null ? c.blank_page_pct + " %" : "—"}</td><td class="nowrap muted">${esc(c.next_review_day || "—")}</td></tr>`)))}
+    </div>
+    <div class="grid-2">
+      ${card("Habitudes · 7 jours", table(["Habitude", "Pilier", ">Fait / cible"], d.habits.map((h) => `<tr><td>${esc(h.name)}</td><td class="muted">${esc(h.pillar)}</td>
+        <td class="r ${h.done >= h.target ? "pos" : ""}">${h.done} / ${h.target}</td></tr>`), "Aucune."))}
+      ${card("Check-in du jour", ck ? kpis([["Sommeil", `${num(ck.sleep_hours, 1)} h`], ["Énergie", `${ck.energy}/5`], ["Clarté", `${ck.clarity}/5`], ["Stress", `${ck.stress}/5`]]) : '<div class="empty">Pas encore de check-in aujourd\'hui.</div>')}
+    </div>`;
+};
+
+const offerRows = (lst) => lst.map((o) => `<tr>
+  <td>${link(o.url, esc(o.title))}<div class="muted">${esc(o.company)} · ${esc(o.location || "")}</div></td>
+  <td class="muted">${esc(o.desk || "")}</td><td class="nowrap muted">${esc(o.contract || "")}</td>
+  <td class="r">${num(o.score, 1)}</td><td class="nowrap"><span class="badge">${esc(o.fresh || "")}</span></td>
+  <td class="nowrap muted">${esc(o.platform || "")}${o.login ? " · login" : ""}</td></tr>`);
+const OFFER_HEAD = ["Offre", "Desk", "Contrat", ">Score", "Fraîcheur", "Plateforme"];
+const APP_STATUS = { saved: "à postuler", applied: "postulé", follow_up_needed: "relance", interviewing: "entretien",
+  offer_received: "offre", rejected: "refusé", withdrawn: "retiré" };
+
+VIEWS.apply = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("apply") + `<div id="v-body" class="skeleton">Interrogation de l'Apply Tracker…</div>`;
+  paintServices();
+  const d = await api(`/api/apply${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body").outerHTML = failed(d, "Apply Tracker (démarre l'API :8002)"); return; }
+  const a = d.analytics || {};
+  $("#v-body").outerHTML = `
+    ${kpis([["Offres disponibles", int(d.total_offers), `${int(d.no_login)} sans login`], [`Nouvelles · ${d.window_days} j`, int(d.new_offers)],
+      ["Candidatures", int(a.total_applications), `entretiens ${esc(a.interview_conversion_rate || "—")} · offres ${esc(a.offer_rate || "—")}`],
+      ["Relances dues", int(d.follow_ups), `${int(d.interviews)} entretiens actifs`, d.follow_ups ? "warn" : ""],
+      ["Moteur", esc(d.ollama ? "Ollama actif" : "Ollama inactif"), esc(d.engine || ""), d.ollama ? "" : "neg"]], "kpi-grid-5")}
+    <div class="card-head" style="margin:-4px 0 14px"><span class="muted">Cible : début ${esc(d.target || "—")}</span><div class="card-actions">
+      ${btn("Ouvrir le tracker ↗", { act: "open", url: "http://127.0.0.1:8002" }, "btn btn-sm")}${btn("API ↗", { act: "open", url: "http://127.0.0.1:8002/docs" })}</div></div>
+    ${card("Meilleures offres (score Qwen)", table(OFFER_HEAD, offerRows(d.top), "Aucune."), { tag: "lu tel quel dans /api/digest" })}
+    <div class="grid-2">
+      ${card("Pépites (desks adjacents)", table(OFFER_HEAD.slice(0, 4), d.gems.map((o) => `<tr><td>${link(o.url, esc(o.title))}<div class="muted">${esc(o.company)}</div></td>
+        <td class="muted">${esc(o.desk || "")}</td><td class="nowrap muted">${esc(o.contract || "")}</td><td class="r">${num(o.score, 1)}</td></tr>`), "Aucune."))}
+      ${card("Candidatures", table(["Entreprise", "Poste", "Statut", "Postulé", "Relance"], d.applications.map((x) => `<tr>
+        <td>${link(x.application_url, esc(x.company))}</td><td>${esc(x.job_title)}<div class="muted">${esc(x.desk || "")}</div></td>
+        <td><span class="badge ${x.status === "offer_received" ? "pos" : x.status === "rejected" ? "neg" : "ink"}">${esc(APP_STATUS[x.status] || x.status)}</span></td>
+        <td class="nowrap muted">${esc((x.applied_date || "—").slice(0, 10))}</td><td class="nowrap muted">${esc((x.follow_up_date || "—").slice(0, 10))}</td></tr>`), "Aucune candidature."))}
+    </div>
+    <div class="grid-2">
+      ${card("Dernières offres", table(OFFER_HEAD, offerRows(d.latest), "Aucune."))}
+      ${card("Plateformes", table(["Plateforme", ">Offres"], Object.entries(d.platforms).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${int(v)}</td></tr>`)))}
+    </div>`;
+};
+
+function backupsCard(b) {
+  if (!b) return "";
+  const rows = b.databases.map((d) => {
+    const l = d.last;
+    const state = !d.exists ? `<span class="badge">base absente</span>` : !l ? `<span class="badge neg">jamais</span>`
+      : l.stale ? `<span class="badge warn">${esc(ago(l.at))}</span>` : `<span class="badge ink">${esc(ago(l.at))}</span>`;
+    return `<tr><td class="nowrap">${esc(d.name)}</td><td class="mono muted cut" title="${esc(d.path)}">${esc(d.path.replace(/^\/Users\/[^/]+/, "~"))}</td>
+      <td class="nowrap">${state}</td><td class="r">${l ? bytes(l.size_gz) : "—"}</td></tr>`;
+  });
+  const last = b.days[0];
+  const fails = last ? last.results.filter((r) => !r.ok) : [];
+  return card("Sauvegardes des bases",
+    `${fails.length ? `<div class="note note-bad">Dernière sauvegarde : ${fails.map((r) => `${esc(r.name)} · ${esc(r.error || "échec")}`).join(" ; ")}</div>` : ""}
+    ${table(["Base", "Source", "Dernière copie", ">Taille .gz"], rows)}
+    <div class="muted" style="margin-top:10px">Chaque jour à partir de ${b.hour} h (ou au réveil du Mac), lecture seule, vérifiée par <span class="mono">quick_check</span>, gardée ${b.keep_days} jours ·
+      ${b.days.length} jour${b.days.length > 1 ? "s" : ""} · ${bytes(b.total_bytes)} · <span class="mono">${esc(b.dir.replace(/^\/Users\/[^/]+/, "~"))}</span>.
+      Restauration à la main, application arrêtée : voir le README.</div>`,
+    { actions: btn("Sauvegarder maintenant", { act: "backup" }, "btn btn-sm"), tag: b.ok ? "à jour" : "à vérifier" });
+}
+
+VIEWS.journal = async (el) => {
+  const svcs = S.eco ? S.eco.projects.flatMap((p) => p.services.filter((s) => s.control !== "app").map((s) => [s.id, `${p.name} · ${s.name}`])) : [];
+  el.innerHTML = `<div id="j-backups"></div><div class="grid-2">
+    ${card("Actions", '<div id="j-events" class="skeleton">…</div>', { tag: "data/orchestrator.db" })}
+    ${card("Logs", `<pre class="log" id="j-log">Choisir un service.</pre>`, { actions: `<select class="input" id="j-svc"><option value="">Service…</option>${svcs.map(([id, n]) => `<option value="${esc(id)}" ${id === S.logSvc ? "selected" : ""}>${esc(n)}</option>`).join("")}</select>` })}
+  </div>`;
+  api("/api/backups").then((b) => { const x = $("#j-backups"); if (x) x.innerHTML = backupsCard(b); }).catch(() => {});
+  $("#j-events").outerHTML = eventsTable(await api("/api/events?limit=200"));
+  const loadLog = async () => {
+    if (!S.logSvc || S.tab !== "journal") return;
+    const r = await api(`/api/services/${encodeURIComponent(S.logSvc)}/log?lines=300`);
+    const pre = $("#j-log");
+    if (!pre) return;
+    const stick = pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 8;
+    pre.textContent = r.log || "(journal vide)";
+    if (stick) pre.scrollTop = pre.scrollHeight;
+  };
+  $("#j-svc").onchange = (e) => { S.logSvc = e.target.value; loadLog(); };
+  loadLog();
+  S.timers.push(setInterval(loadLog, 3000));
+};
+
+// ── Code : branches, écarts, journal des modifications (ECOSYSTEM.md) ─────────
+const LV_CLS = { bad: "neg", warn: "warn", info: "", ok: "" };
+const LV_TXT = { bad: "bloquant", warn: "à faire", info: "info", ok: "ok" };
+const AGENT_CLS = { claude: "ink", gemini: "pos", codex: "warn", humain: "" };
+
+function driftBadge(p) {
+  const d = p.drift;
+  if (!d || !d.branch) return "";
+  const svcLv = p.services.map((s) => s.drift && s.drift.level).filter((x) => x === "bad" || x === "warn");
+  const lv = d.level === "bad" || svcLv.includes("bad") ? "bad" : d.level === "warn" || svcLv.length ? "warn" : "ok";
+  const msgs = [...(d.issues || []), ...p.services.flatMap((s) => (s.drift ? s.drift.issues : []).map((i) => ({ ...i, msg: `${s.name} : ${i.msg}` })))]
+    .filter((i) => i.level !== "info").map((i) => i.msg);
+  return `<span class="badge mono ${LV_CLS[lv]}" data-act="goto" data-tab="code" style="cursor:pointer" title="${esc(msgs.join("\n") || "branche servie, rien à signaler")}">${esc(d.branch)}${lv !== "ok" ? " · " + esc(LV_TXT[lv]) : ""}</span>`;
+}
+
+VIEWS.code = async (el) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Lecture des dépôts…</div>`;
+  const [d, c] = await Promise.all([api("/api/drift"), api("/api/changes")]);
+  const names = Object.fromEntries((S.eco ? S.eco.projects : []).map((p) => [p.id, p.name]));
+  names.orchestrator = "Orchestrator";
+  const P = Object.values(d.projects), SV = Object.values(d.services);
+  const issues = [...P.flatMap((p) => p.issues.map((i) => ({ ...i, who: p.name }))),
+    ...SV.flatMap((s) => s.issues.map((i) => ({ ...i, who: `${names[s.project] || s.project} · ${s.name}` })))]
+    .sort((a, b) => ["bad", "warn", "info"].indexOf(a.level) - ["bad", "warn", "info"].indexOf(b.level));
+  const agents = Object.entries(c.by_agent).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)} ${v}`).join(" · ");
+  const branchRow = (p) => `<tr><td>${esc(p.name)}</td><td class="mono">${esc(p.expected || "—")}</td>
+    <td class="mono ${p.branch && p.expected && p.branch !== p.expected ? "neg" : ""}">${esc(p.branch || "—")}</td>
+    <td class="r">${p.dirty != null ? int(p.dirty) : "—"}</td>
+    <td>${(p.unmerged || []).map((u) => `<span class="mono">${esc(u.branch)}</span> <span class="faint">+${u.commits}</span>`).join("<br>") || '<span class="faint">—</span>'}</td>
+    <td>${(p.worktrees || []).length > 1 ? int(p.worktrees.length - 1) : '<span class="faint">—</span>'}</td>
+    <td><span class="badge ${LV_CLS[p.level || "ok"]}">${esc(LV_TXT[p.level || "ok"])}</span></td></tr>`;
+  const ev = [...c.changes.map((x) => ({ ...x, kind: "commit" })), ...c.notes.map((x) => ({ ...x, kind: "note" }))].sort((a, b) => b.at - a.at);
+  const evRow = (x) => x.kind === "note"
+    ? `<tr><td class="nowrap">${ago(x.at)}</td><td>${esc(names[x.project] || x.project)}</td><td class="mono">${esc(x.branch || "")}</td>
+        <td><span class="badge ${AGENT_CLS[x.agent] ?? ""}">${esc(x.agent || "—")}</span></td><td><b>note</b> · ${esc(x.text)}</td><td></td></tr>`
+    : `<tr><td class="nowrap">${ago(x.at)}</td><td>${esc(names[x.project] || x.project)}</td><td class="mono cut">${esc(x.branch)}</td>
+        <td><span class="badge ${AGENT_CLS[x.agent] ?? ""}">${esc(x.agent)}</span></td>
+        <td><span class="mono faint">${esc(x.hash.slice(0, 7))}</span> ${x.merge ? '<span class="faint">fusion</span> ' : ""}${esc(x.subject)}</td>
+        <td class="r faint" title="${esc(x.areas || "")}">${int(x.files)}</td></tr>`;
+  const projOpts = Object.entries(names).map(([id, n]) => `<option value="${esc(id)}">${esc(n)}</option>`).join("");
+  $("#v-body").outerHTML = `
+    ${kpis([["Bloquants", int(d.counts.bad), "mauvaise branche, base suivie par git…", d.counts.bad ? "neg" : ""],
+      ["À faire", int(d.counts.warn), "serveur à relancer, retard sur l'amont", d.counts.warn ? "warn" : ""],
+      [`Commits ${c.days} j`, int(c.n), agents], ["Notes des agents", int(c.notes.length), `${c.days} derniers jours`]])}
+    <div class="note note-info">Mode d'emploi des agents : <a href="/api/handbook" target="_blank" rel="noopener" class="mono">ECOSYSTEM.md</a>
+      (régénéré toutes les 5 min et à chaque note ; ${c.handbook_mtime ? "dernière écriture " + ago(c.handbook_mtime) : "pas encore écrit"}).
+      Chaque dépôt porte un bloc <span class="mono">HORACLE-ECOSYSTEM</span> dans son CLAUDE.md / GEMINI.md qui y renvoie
+      (<span class="mono">scripts/agent_rules.py push</span>).</div>
+    ${card("Branches", table(["Projet", "Branche servie", "Actuelle", ">Non committés", "Travail hors branche servie", "Worktrees", "État"], P.map(branchRow)),
+      { tag: "services.toml · branch", actions: btn("Relire les dépôts", { act: "changes-refresh" }) })}
+    ${card("Écarts", issues.length ? `<ul class="list">${issues.map((i) => `<li><span class="badge ${LV_CLS[i.level]}">${esc(LV_TXT[i.level])}</span> <b>${esc(i.who)}</b> · ${esc(i.msg)}${i.fix ? `<div class="meta">→ ${esc(i.fix)}</div>` : ""}</li>`).join("")}</ul>` : '<div class="empty">Aucun écart.</div>',
+      { tag: "à corriger dans la session du projet" })}
+    ${card("Noter une modification", `<form id="note-form" class="note-form">
+      <select class="input" name="project">${projOpts}</select>
+      <input class="input" name="branch" placeholder="branche (facultatif)">
+      <input class="input grow" name="text" placeholder="Ce qui a changé et ce que les autres agents doivent savoir" required maxlength="2000">
+      <button class="btn" type="submit">Noter</button></form>`, { tag: "POST /api/changes/note · MCP log_change" })}
+    ${card("Journal", `<div class="j-filter"><select class="input" id="j-proj"><option value="">Tous les projets</option>${projOpts}</select>
+      <select class="input" id="j-agent"><option value="">Tous les agents</option>${Object.keys(c.by_agent).map((a) => `<option>${esc(a)}</option>`).join("")}<option value="note">notes</option></select></div>
+      <div id="j-rows">${table(["Quand", "Projet", "Branche", "Agent", "Modification", ">Fichiers"], ev.slice(0, 120).map(evRow), "Rien sur la période.")}</div>`,
+      { tag: "git log --branches de chaque dépôt · agent = trailer Co-Authored-By" })}`;
+  const filt = () => {
+    const pj = $("#j-proj").value, ag = $("#j-agent").value;
+    const rows = ev.filter((x) => (!pj || x.project === pj) && (!ag || (ag === "note" ? x.kind === "note" : x.agent === ag)));
+    $("#j-rows").innerHTML = table(["Quand", "Projet", "Branche", "Agent", "Modification", ">Fichiers"], rows.slice(0, 200).map(evRow), "Rien pour ce filtre.");
+  };
+  $("#j-proj").onchange = filt;
+  $("#j-agent").onchange = filt;
+  $("#note-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await post("/api/changes/note", { project: f.get("project"), branch: f.get("branch"), text: f.get("text"), agent: "utilisateur" });
+      toast("Note ajoutée à ECOSYSTEM.md");
+      render();
+    } catch (err) { toast(err.message, true); }
+  };
+};
+
+// ── routage, actions ──────────────────────────────────────────────────────────
+function renderTabs() {
+  $("#tabs").innerHTML = TABS.map((t, i) => `<button class="tab ${t.id === S.tab ? "active" : ""}" data-act="goto" data-tab="${t.id}">${esc(t.label)}<kbd>${i + 1}</kbd></button>`).join("");
+}
+
+async function render(opts = {}) {
+  S.timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
+  S.timers = [];
+  const id = (location.hash.slice(1) || "overview");
+  S.tab = VIEWS[id] ? id : "overview";
+  renderTabs();
+  const el = $("#view");
+  el.className = "view";
+  void el.offsetWidth; // relance l'animation de fondu
+  el.className = "view";
+  try {
+    await VIEWS[S.tab](el, opts);
+  } catch (e) {
+    el.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`;
+  }
+}
+
+async function onAction(t) {
+  const a = t.dataset.act;
+  if (a === "goto") { location.hash = t.dataset.tab; return; }
+  if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
+  if (a === "log") { S.logSvc = t.dataset.id; location.hash = "journal"; return; }
+  if (t.classList.contains("busy")) return;
+  t.classList.add("busy");
+  try {
+    if (a === "svc") {
+      const svc = S.eco.projects.flatMap((p) => p.services).find((s) => s.id === t.dataset.id);
+      if (t.dataset.action === "stop" && svc?.control === "launchd" &&
+        !confirm(`Arrêter « ${svc.name} » ?\n\nC'est un service launchd : il reste arrêté jusqu'à ce que tu le redémarres ici (ou à la prochaine session macOS).`)) return;
+      const r = await post(`/api/services/${encodeURIComponent(t.dataset.id)}/${t.dataset.action}`);
+      toast(`${svc?.name || t.dataset.id} : ${r.detail}`);
+      pollEco();
+    } else if (a === "project") {
+      const p = project(t.dataset.id);
+      const scope = t.dataset.scope || "all";
+      const what = scope === "core" ? `${p?.name} (interface et API)` : `tous les services de ${p?.name}`;
+      if (t.dataset.action === "stop" && !confirm(`Arrêter ${what} ?`)) return;
+      const r = await post(`/api/projects/${encodeURIComponent(t.dataset.id)}/${t.dataset.action}?scope=${scope}`);
+      const errs = Object.entries(r.results).filter(([, v]) => /Error|introuvable|occupé|absent/.test(v));
+      toast(errs.length ? errs.map(([k, v]) => `${k} : ${v}`).join(" · ") : `${p?.name} : ${t.dataset.action === "stop" ? "arrêt" : "démarrage"} demandé`, errs.length > 0);
+      pollEco();
+    } else if (a === "backup") {
+      const r = await post("/api/backups/run");
+      const res = r.manifest.results;
+      const bad = res.filter((x) => !x.ok);
+      toast(bad.length ? `Échec : ${bad.map((x) => x.name).join(", ")}` : `${res.length} bases sauvegardées`, bad.length > 0);
+      render();
+    } else if (a === "shot") {
+      toast("Capture en cours…");
+      const r = await post(`/api/shots/refresh?project=${encodeURIComponent(t.dataset.id)}`);
+      S.shots = r.shots;
+      const v = r.results[t.dataset.id];
+      toast(v === "ok" ? "Capture mise à jour" : v || "rien à capturer", v !== "ok");
+      paintTiles();
+    } else if (a === "hub-refresh") {
+      const r = await post(`/api/hub/refresh/${encodeURIComponent(t.dataset.model)}`);
+      toast(r.ok ? `${t.dataset.model} : ${r.status}` : r.error, !r.ok);
+      render();
+    } else if (a === "hub-refresh-all") {
+      if (!confirm("Recalculer tous les modèles du Hub ? Le calcul tourne en tâche de fond côté Hub.")) return;
+      const r = await post("/api/hub/refresh-all");
+      toast(`${Object.keys(r.results).length} modèles relancés`);
+      render();
+    } else if (a === "ingest") {
+      const r = await post("/api/research/ingest");
+      toast(r.ok ? `Ingestion : ${JSON.stringify(r.result).slice(0, 120)}` : r.error, !r.ok);
+    } else if (a === "changes-refresh") {
+      const r = await post("/api/changes/refresh");
+      toast(`${r.new_commits} nouveau(x) commit(s) · ECOSYSTEM.md ${r.handbook_rewritten ? "réécrit" : "inchangé"}`);
+      pollEco();
+      render();
+    } else if (a === "digest-refresh") {
+      S.digestDay = null;
+      await render({ refresh: true });
+      toast("Digest régénéré");
+    }
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    t.classList.remove("busy");
+  }
+}
+
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act]");
+  if (t && !t.disabled) onAction(t);
+});
+document.addEventListener("keydown", (e) => {
+  if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
+  const n = parseInt(e.key, 10);
+  if (n >= 1 && n <= TABS.length) location.hash = TABS[n - 1].id;
+  if (e.key === "r") render({ refresh: true });
+});
+window.addEventListener("hashchange", () => render());
+
+function tick() { $("#clock").textContent = new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }); }
+setInterval(tick, 1000);
+tick();
+
+(async () => {
+  await pollEco();
+  render();
+})();

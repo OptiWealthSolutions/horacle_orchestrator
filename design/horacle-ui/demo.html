@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Horacle UI — charte</title>
+  <link rel="stylesheet" href="horacle.css">
+  <style>
+    body { margin: 0; font-family: var(--ho-font); color: var(--ho-ink); background: var(--ho-bg); -webkit-font-smoothing: antialiased; }
+    main { padding: 22px 32px 64px; max-width: 1200px; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .sw { width: 120px; } .sw i { display: block; height: 44px; border: 1px solid var(--ho-line); }
+    .sw span { font: 11px var(--ho-mono); color: var(--ho-muted); }
+  </style>
+</head>
+<body>
+  <header class="ho-header">
+    <div><h1>Horacle UI</h1><p>La charte commune : mêmes jetons, même barre, mêmes composants partout.</p></div>
+    <div class="ho-header-right"><span class="ho-dot"></span> v1.0 <button class="ho-btn ghost sm">Action secondaire</button><button class="ho-btn sm">Action</button></div>
+  </header>
+  <nav class="ho-tabs"><a class="ho-tab active">Composants</a><a class="ho-tab">Jetons</a><a class="ho-tab">Intégration</a></nav>
+  <main>
+    <div class="ho-section">Couleurs — couleur = signal</div>
+    <div class="row">
+      <div class="sw"><i style="background:var(--ho-ink)"></i><span>--ho-ink #111</span></div>
+      <div class="sw"><i style="background:var(--ho-muted)"></i><span>--ho-muted</span></div>
+      <div class="sw"><i style="background:var(--ho-line)"></i><span>--ho-line</span></div>
+      <div class="sw"><i style="background:var(--ho-soft)"></i><span>--ho-soft</span></div>
+      <div class="sw"><i style="background:var(--ho-pos)"></i><span>--ho-pos positif</span></div>
+      <div class="sw"><i style="background:var(--ho-neg)"></i><span>--ho-neg négatif</span></div>
+      <div class="sw"><i style="background:var(--ho-warn)"></i><span>--ho-warn dégradé</span></div>
+    </div>
+    <div class="ho-section">Boutons et champs</div>
+    <div class="row">
+      <button class="ho-btn">Démarrer</button><button class="ho-btn ghost">Ouvrir ↗</button>
+      <button class="ho-btn sm">Petit</button><button class="ho-btn ghost sm">Petit fantôme</button>
+      <button class="ho-btn danger sm">Arrêter</button><button class="ho-btn" disabled>Désactivé</button>
+    </div>
+    <div class="row">
+      <span class="ho-label">Filtre</span><input class="ho-input" placeholder="Rechercher…">
+      <select class="ho-select"><option>Tous les actifs</option></select>
+    </div>
+    <div class="ho-section">Chiffres clés</div>
+    <div class="ho-kpis">
+      <div class="ho-kpi"><div class="ho-kpi-name">Sharpe</div><div class="ho-kpi-value ho-pos">0,37</div><div class="ho-kpi-sub">plein échantillon</div></div>
+      <div class="ho-kpi"><div class="ho-kpi-name">CAGR</div><div class="ho-kpi-value">0,8 %</div></div>
+      <div class="ho-kpi"><div class="ho-kpi-name">Max drawdown</div><div class="ho-kpi-value ho-neg">−6,9 %</div></div>
+      <div class="ho-kpi"><div class="ho-kpi-name">DSR</div><div class="ho-kpi-value">0,93</div><div class="ho-kpi-sub">sous 0,95</div></div>
+    </div>
+    <div class="ho-section">Cartes, tableau, badges</div>
+    <div class="grid">
+      <div class="ho-card">
+        <div class="ho-card-head"><span class="ho-card-title">Services</span><span class="ho-card-tag">launchd</span></div>
+        <table class="ho-table"><thead><tr><th>Service</th><th>État</th><th class="r">Latence</th></tr></thead><tbody>
+          <tr><td><span class="ho-dot"></span> API + MCP</td><td><span class="ho-badge ink">en ligne</span></td><td class="r">78 ms</td></tr>
+          <tr><td><span class="ho-dot idle"></span> Ingestion</td><td><span class="ho-badge">planifié</span></td><td class="r">—</td></tr>
+          <tr><td><span class="ho-dot warn"></span> Banc</td><td><span class="ho-badge warn">dégradé</span></td><td class="r">1 240 ms</td></tr>
+          <tr><td><span class="ho-dot down"></span> Prop Hub</td><td><span class="ho-badge neg">arrêté</span></td><td class="r">—</td></tr>
+        </tbody></table>
+      </div>
+      <div>
+        <div class="ho-note" style="margin-bottom:10px">Note neutre : une information à lire.</div>
+        <div class="ho-note info" style="margin-bottom:10px">Note d'info : contexte secondaire.</div>
+        <div class="ho-note warn" style="margin-bottom:10px">À surveiller : candidat ≠ recommandation.</div>
+        <div class="ho-note bad">Panne : le service ne répond pas.</div>
+        <p class="row" style="margin-top:12px"><span class="ho-badge">neutre</span><span class="ho-badge ink">actif</span><span class="ho-badge pos">haussier</span><span class="ho-badge neg">baissier</span><span class="ho-badge warn">surveiller</span></p>
+      </div>
+    </div>
+  </main>
+  <script src="horacle.js" data-app="orchestrator"></script>
+</body>
+</html>

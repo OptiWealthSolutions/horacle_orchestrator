@@ -1,0 +1,22 @@
+{
+  "mcpServers": {
+    "horacle-orchestrator": {
+      "command": "/Users/leolombardini/Projets/Horacle Orchestrator/.venv/bin/python",
+      "args": ["-m", "orchestrator.mcp_server"],
+      "cwd": "/Users/leolombardini/Projets/Horacle Orchestrator",
+      "env": { "HO_URL": "http://127.0.0.1:8700" }
+    },
+    "horacle-hub": {
+      "command": "/Users/leolombardini/Projets/Horacle Hub/.venv/bin/python3",
+      "args": ["-m", "src.horacle_mcp.server"],
+      "cwd": "/Users/leolombardini/Projets/Horacle Hub",
+      "env": { "HORACLE_HUB_URL": "http://127.0.0.1:8000" }
+    },
+    "research-platform": {
+      "command": "/Users/leolombardini/Projets/Horacle Hub/.venv/bin/python3",
+      "args": ["-m", "src.research_mcp.server"],
+      "cwd": "/Users/leolombardini/Projets/Horacle Hub",
+      "env": { "RESEARCH_PLATFORM_URL": "http://127.0.0.1:8001" }
+    }
+  }
+}

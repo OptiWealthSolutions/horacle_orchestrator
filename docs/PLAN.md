@@ -1,0 +1,102 @@
+# Plan — Horacle Orchestrator
+
+## Vision
+
+Un seul endroit pour voir si l'écosystème tourne, l'allumer ou l'éteindre, et lire chaque matin ce qui a bougé :
+recherche publiée, stratégies testées, avancement des projets, journée d'apprentissage.
+
+## v0.1 — livré (2026-11-25)
+
+- Registre `services.toml` : 5 projets, 10 services (process, launchd, app).
+- Santé : port TCP, HTTP, état launchd, process d'app ; échantillon toutes les 60 s, historique 7 j, bande 24 h.
+- Contrôle : démarrer / arrêter / redémarrer par service et par projet ; transitions visibles ; journal SQLite.
+- Vues : Écosystème, Digest, Thanos, PropFirm Lab, Horacle Hub, Research Platform, Horacle OS, Journal (+ logs).
+- Hub : liste des modèles, statut de cache, « Rafraîchir » par modèle et global, daily macro.
+- Research : stats, santé des sources, sentiment par bloc, impact 24 h, publications institutionnelles, arXiv q-fin
+  (PDF), agenda, bouton d'ingestion.
+- Digest quotidien : auto à 07:00, archivé en SQLite et en Markdown (`data/digests/`).
+- Serveur MCP `horacle-orchestrator` + câblage des MCP Hub / Research.
+
+## v0.2 — livré (2026-11-25)
+
+- Apply Tracker intégré (registre, pont, vue, digest).
+- Vue Dashboard : grille de tuiles façon OS, interrupteur on/off par serveur, faits clés par projet (`/api/facts`).
+- Service launchd `io.horacle.orchestrator` (`scripts/orchestrator_service.sh`) : démarre au login, relancé s'il tombe, n'emporte pas les serveurs enfants.
+
+## v0.3 — livré (2026-11-25)
+
+- Rôles de service (`role` : ui, api, app, tool, dev, job). Une tuile par projet ; son interrupteur pilote le cœur
+  (ui + api + app) via `POST /api/projects/{id}/{action}?scope=core`. Les serveurs de dev ne sont jamais pilotés en groupe.
+- Captures des interfaces (`orchestrator/shots.py`, Chrome headless) dans `data/shots/`, rafraîchies une fois par jour
+  si le service tourne, bouton « Capture » par tuile ; icône de l'app pour Horacle OS.
+- Thanos : les 3 meilleurs Sharpe du ledger (meilleur run par stratégie × actif) et du dernier lot, en cartes.
+- PropFirm : plan d'achat le plus récent, paniers live A/B, attentes Monte-Carlo, portefeuilles enregistrés
+  (`/api/proplab/baskets`, lus dans `docs/` et `research/portefeuilles/`, tels quels).
+
+## v0.4 — charte Horacle UI (2026-11-25)
+
+- Source unique `design/horacle-ui/` : `horacle.css` (jetons `--ho-*`, composants `ho-`), `horacle.js` (barre
+  d'écosystème commune), `README.md` (charte), `demo.html` (servie à `/ui/demo.html`).
+- Appliquée, à la demande de l'utilisateur, à Research Platform, Apply Tracker, Thanos et PropFirm Hub (passé du thème
+  sombre au noir sur blanc). Horacle Hub volontairement non touché pour l'instant.
+- Chaque projet garde une copie exacte ; `scripts/design_sync.sh check|push`. Commits sur une branche `feature/horacle-ui`
+  dans chaque dépôt (non poussée) : Research Platform et Apply Tracker y sont basculés ; Thanos (base `develop`) et PropFirm
+  (base `live-ftmo-horaclepf`) restent sur leur branche, la modification y est encore non committée.
+
+## v0.5 — sauvegardes quotidiennes (2026-11-25)
+
+- `orchestrator/backups.py` : 7 bases (`[[database]]` dans `services.toml`) copiées en lecture seule par l'API de
+  sauvegarde SQLite, vérifiées (`quick_check`), compressées, 7 jours gardés (≈ 5 Mo/jour). Auto à partir de 03:00,
+  `POST /api/backups/run`, carte dans Journal, statistique sur le Dashboard, outil MCP `backups_status`.
+- Restauration testée (nombre de lignes identique table par table) ; restauration réelle manuelle (README).
+
+## v0.6 — PropFirm sur le banc seul, branches et journal des agents (2026-11-26)
+
+- **PropFirm Research Lab = le banc de test (:8830)**. Le Prop Hub (:8815, `proplab-app`) est retiré du registre à la
+  demande de l'utilisateur (bogué, non viable). Le banc est le service `ui` du projet ; son interface s'appelle
+  « PropFirm Research Lab » et porte la charte. Vue : recommandation, 6 paniers mesurés (IS 1 an, OOS 3 / 6 mois,
+  Sharpe par année, courbe), plan d'achat 1 500 €, catalogue. Banc éteint : dernière lecture
+  (`data/cache/proplab_banc.json`), avec son âge.
+- **Branche servie** par projet (`[[project]] branch / flow`). `orchestrator/drift.py` relève les écarts : mauvaise
+  branche dans le checkout principal, base suivie par git, retard sur l'amont, travail hors branche servie, serveur
+  lancé avant la dernière modification de son code (relance), chemins et ports. Badge sur chaque tuile.
+- **Journal** (`orchestrator/changes.py`) : `git log --branches` de chaque dépôt toutes les 5 min, agent déduit du
+  trailer `Co-Authored-By`, notes des agents (`POST /api/changes/note`, MCP `log_change`). **`ECOSYSTEM.md`** (racine)
+  régénéré : règles communes, projets, écarts, journal 14 jours. Vue **Code**.
+- **Bloc agents** (`scripts/agent_rules.py push`) à la fin de CLAUDE.md / GEMINI.md des 6 dépôts (créés pour
+  Research Platform et Apply Tracker) : branche servie, worktree pour les chantiers, ports, relance par l'orchestrateur,
+  notes. Non committé dans les dépôts.
+
+## Prochaines étapes proposées (à valider)
+
+| # | Idée | Pourquoi | Coût |
+|---|---|---|---|
+| 2 | **Notification macOS** quand un service passe `down` (osascript `display notification`) | savoir qu'une panne arrive sans regarder la page | faible |
+| 3 | **Digest par e-mail / Slack** à 07:05 | lire le digest au réveil | moyen (SMTP ou connecteur) |
+| 4 | **Écriture vers Horacle OS par une API de l'app** (pas en SQL direct) : créer une tâche depuis un papier, logguer un créneau « Research » | « alimenter la base » sans risquer une migration | moyen, côté Swift |
+| 5 | **Lien papier → hypothèse Thanos** : depuis un papier Research, pré-remplir `thanos notebook Hxxx` | boucler recherche → hypothèse | moyen |
+| 6 | **Santé des données** : âge du cache yfinance du Hub, dernier export MT5 du Prop Lab, dernier run Thanos | une app « en ligne » peut servir des données mortes | faible |
+| 7 | **Thème sombre** suivant `prefers-color-scheme` (mêmes règles, tokens inversés) | travail de nuit | faible |
+| 8 | **Ports réservés** : détection de conflit avant démarrage (ex. 8002 pris par apply_tracker) | éviter un démarrage qui échoue en silence | faible |
+
+## Constats faits pendant la construction (2026-11-25)
+
+- **Research Platform : `research.db` perdue le 2026-11-25.** Cause : `research.db` était suivie par git sur `main`
+  et ignorée sur `models-macro-integration`. Un `git checkout main` (agent Antigravity, 21:09:34) a écrasé la base vivante
+  (≈ 61 Mo) par l'ancien blob suivi, puis le fast-forward l'a supprimée. L'API a servi l'inode supprimé jusqu'à son
+  arrêt à 21:27:48 ; l'ingestion a recréé une base vide. Seul reste : le blob git c9f5d9a (23 juin, 855 papiers).
+  La base se reconstruit par l'ingestion (1 611 papiers à 21:50). `.gitignore` l'exclut désormais. Restauration
+  éventuelle : session Research Platform (règle 1).
+- **`Horacle Hub/.mcp.json` pointe vers `~/Projets/Models-Macro`**, qui n'existe plus. Les serveurs MCP sont dans
+  `Horacle Hub/src/{horacle_mcp,research_mcp}` ; le `.mcp.json` de l'orchestrateur utilise ces chemins.
+
+## Journal des modifications
+
+- 2026-11-25 — v0.1 (Claude Code).
+- 2026-11-25 — v0.2 : Apply Tracker + Dashboard (Claude Code).
+- 2026-11-25 — v0.3 à v0.5 : rôles, captures, charte Horacle UI, sauvegardes (Claude Code).
+- 2026-11-26 — v0.6 : PropFirm sur le banc seul, contrôle des branches, journal des agents, ECOSYSTEM.md (Claude Code).
+- 2026-11-26 — Charte Horacle UI : barre d'écosystème `.ho-eco` et en-têtes/onglets des interfaces rendus fixes au scroll (`position: sticky` empilé sous `--ho-eco-h` + `--ho-header-h` mesuré par `horacle.js`), diffusé via `design_sync.sh push` (Gemini).
+- 2026-11-26 — Règles agents (`instructions.md`, `scripts/agent_rules.py`, `orchestrator/changes.py`) : ajout du rappel conseillé de commit + `git push` GitHub en fin de journée / fin de chantier, diffusé aux `CLAUDE.md`/`GEMINI.md` de l'écosystème via `agent_rules.py push` (Gemini).
+- 2026-11-27 — Charte Horacle UI (`horacle.css`, `horacle.js`) : suppression des `max-width` fixes sur Thanos (1600 px) et PropFirm Research Lab (1440 px) via `data-ho-app` pour exploiter toute la largeur sur écrans 2.7K+ et ajout de points de rupture responsive jusqu'à mobile, diffusé via `design_sync.sh push` (Gemini).
+- 2026-11-27 — Navbar écosystème épaissie (`--ho-eco-h: 42px`, `14px`), lien `Dashboard` ajouté dans `.ho-eco`, vue Dashboard de l'Orchestrator passée en pleine largeur responsive (`web/style.css`), correction du bug `P.deployed is undefined` dans la vue Digest (`web/app.js`), et diffusion/commit vers les dépôts projets (Gemini).

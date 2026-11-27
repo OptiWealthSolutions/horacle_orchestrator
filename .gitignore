@@ -1,0 +1,17 @@
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+data/*.db
+data/*.db-*
+data/logs/
+data/pids/
+data/digests/
+.DS_Store
+.env
+data/orchestrator.pid
+data/shots
+data/backups
+data/cache/
+.claude/settings.local.json

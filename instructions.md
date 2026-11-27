@@ -1,0 +1,110 @@
+# Horacle Orchestrator — instructions communes aux agents
+
+Ce fichier est le **noyau partagé** : `CLAUDE.md` et `GEMINI.md` l'importent. Tout agent (Claude Code, Gemini,
+Antigravity, Codex) le lit en début de session. Éditer ici, pas dans les copies.
+
+## 1. Ce qu'est ce dépôt
+
+Le cockpit local de l'écosystème Horacle. Il **orchestre** sans rien posséder :
+
+| Projet | Dossier | Services | Pont |
+|---|---|---|---|
+| Thanos | `~/Projets/Thanos` | UI Dash :8050 (process) | fichiers : `strategies/`, `knowledge/hypotheses/`, `runs/ledger.jsonl` |
+| PropFirm Research Lab | `~/Projets/propfirm research hub` | banc :8830 (process, `tools/banc.py`) ; le Prop Hub :8815 est abandonné | HTTP banc `/api/catalogue`, `/api/paniers` (cache `data/cache/proplab_banc.json`), `research/banc/*.json` |
+| Horacle Hub | `~/Projets/Horacle Hub` | API+UI :8000 (launchd `io.horacle.hub`), jobs TradingView / M3v4 | HTTP `/api/models`, `/api/status`, `/api/refresh`, `/api/daily_digest` |
+| Research Platform | `~/Projets/Research Platform` | API+MCP :8001, web :3001, ingestion (launchd `io.optiwealth.research.*`) | HTTP `/mcp/*` (voir son `MCP_DOCUMENTATION.md`) |
+| Apply Tracker | `~/Documents/apply_tracker_H` | API+UI :8002, front Vite :5173 (process) | HTTP `/api/analytics`, `/api/digest`, `/api/applications` |
+| Horacle OS | `~/Projets/horacle_ecosystem` | app macOS `Horacle OS.app` | SQLite `~/Library/Application Support/Horacle OS/horacle.db` en **lecture seule** |
+
+L'orchestrateur tourne sur **http://127.0.0.1:8700**, en service launchd `io.horacle.orchestrator` (RunAtLoad,
+KeepAlive, AbandonProcessGroup : le redémarrer ne tue pas les serveurs qu'il a lancés). Après une modification du
+code : `./start.sh` (redémarre le service) ou `scripts/orchestrator_service.sh restart`.
+
+## 2. Règles non négociables
+
+1. **Ne jamais modifier les autres dépôts.** L'orchestrateur lit (fichiers, HTTP, SQLite `mode=ro`) et déclenche
+   uniquement les actions que leurs API exposent (refresh d'un modèle du Hub, ingestion Research). Un correctif
+   dans un autre projet se fait dans **sa** session, avec **ses** règles (son `CLAUDE.md`).
+2. **`services.toml` est la seule source des commandes.** Aucune commande shell construite à partir d'une requête.
+   Ajouter un service = ajouter un bloc `[[service]]` (voir le skill `orchestrator-service`).
+3. **launchd d'abord.** Un service sous launchd (`KeepAlive`) se pilote par `launchctl` (bootout / bootstrap /
+   kickstart), jamais par `kill` : launchd le relancerait aussitôt.
+4. **Arrêter un process = seulement le sien.** On ne tue qu'un PID qui écoute sur le port déclaré **et** dont la
+   ligne de commande contient `match`. Jamais `kill -9` sur un port à l'aveugle.
+5. **Boucle locale uniquement.** Tout écoute sur 127.0.0.1. Les écritures (POST) venant d'une autre origine
+   navigateur sont refusées (CSRF). Pas d'authentification à ajouter tant que l'on reste en local.
+6. **Bases des autres projets : jamais d'écriture, jamais de restauration automatique.** Les sauvegardes les lisent
+   en `mode=ro` ; restaurer se fait à la main, application arrêtée (README). **Base Horacle OS : jamais d'écriture.** L'app Swift possède le schéma (migrations versionnées). Pour alimenter
+   des données, passer par l'app ou par une API que l'app exposerait.
+7. **Aucun chiffre inventé.** L'UI affiche les chiffres tels que les projets les produisent (ledger Thanos, CSV du
+   Prop Lab, API Hub/Research). Pas de recalcul, pas de requalification d'une stratégie.
+8. **Un pont ne lève jamais.** Il renvoie `{"ok": false, "error": ...}` et l'UI dit ce qui manque.
+
+## 3. Architecture
+
+```
+services.toml            registre : projets, services, contrôle (launchd | process | app)
+orchestrator/
+  registry.py            chargement + validation du registre
+  health.py              sondes parallèles : TCP, HTTP, launchctl print, pgrep
+  control.py             start / stop / restart, transitions, journal des logs
+  store.py               SQLite data/orchestrator.db : events, health_samples, digests
+  shots.py               captures des interfaces (Chrome headless) pour les tuiles, data/shots/
+  backups.py             sauvegarde quotidienne des bases [[database]] (lecture seule), data/backups/
+  digest.py              digest quotidien (SQLite + data/digests/AAAA-MM-JJ.md), auto à 07:00
+  drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
+  changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
+  bridges/               un module par projet, lecture seule, cache mémoire court
+  main.py                FastAPI : /api/* + UI statique
+  mcp_server.py          serveur MCP stdio (client mince de l'API)
+web/                     index.html, style.css, app.js : sans build, vanilla JS
+design/horacle-ui/       charte commune de l'écosystème (horacle.css, horacle.js, README, démo /ui/demo.html)
+```
+
+Échantillonnage de santé toutes les 60 s (historique 7 jours, bande 24 h dans l'UI).
+
+## 4. Design (voir `DESIGN.md` et `design/horacle-ui/README.md`)
+
+La charte **Horacle UI** est la source commune : chaque projet (Thanos, PropFirm Research Lab, Research Platform, Apply
+Tracker) en garde une copie exacte, diffusée par `scripts/design_sync.sh push` à la demande de l'utilisateur. On ne
+modifie jamais une copie dans un projet : on modifie la source ici, puis on recopie.
+
+
+Même langage que Thanos : noir sur blanc, police système Apple (`-apple-system`, SF Mono pour le code), **angles
+droits partout**, cartes à filet `#e5e5e5`, titres de section en capitales 11 px. Couleur = signal : bleu positif,
+rouge négatif ou panne, ambre dégradé. Pas d'ombre, pas de dégradé, pas d'arrondi, pas d'emoji.
+
+## 5. Commandes
+
+```bash
+uv sync --all-extras          # dépendances (Python 3.12)
+./start.sh                    # serveur en tâche de fond → http://127.0.0.1:8700
+./start.sh --fg               # premier plan (débogage)
+./kill.sh                     # arrêt de l'orchestrateur seul
+scripts/orchestrator_service.sh install|restart|status|uninstall   # service launchd io.horacle.orchestrator
+uv run pytest -q              # tests (registre, store, sécurité des actions)
+uv run ruff check .
+```
+
+## 6. Branches, ports et journal des agents (tous les projets)
+
+- **`ECOSYSTEM.md`** (racine, généré toutes les 5 min et à chaque note, jamais édité à la main) : règles communes,
+  branche servie / actuelle et services de chaque projet, écarts, journal des 14 derniers jours. Vue **Code** de l'UI.
+- **Branche servie** = `branch` du `[[project]]` dans `services.toml` ; `flow` = règle de branches. Les changer là.
+- **Bloc agents** : `uv run python scripts/agent_rules.py check|push` écrit un bloc balisé
+  `HORACLE-ECOSYSTEM` à la fin du `CLAUDE.md` / `GEMINI.md` (/ `AGENTS.md`) de chaque dépôt. C'est la seule écriture
+  de l'orchestrateur dans les autres dépôts (à la demande de l'utilisateur) ; seul le contenu entre les balises change.
+  Relancer `push` après une modification de `branch`, `flow`, d'un port ou d'un service.
+- **Notes** : `POST /api/changes/note {project, text, agent, branch}` ou outil MCP `log_change` ; lecture :
+  `GET /api/changes`, `GET /api/drift`, outil MCP `code_status`.
+- **Hygiène GitHub (conseillé en fin de journée / fin de chantier)** : vérifier `git status` (aucune base SQLite, log
+  ou secret suivi), exécuter tests et lints, **committer** avec le trailer `Co-Authored-By:` puis **`git push`**
+  vers `origin` (après confirmation utilisateur si la branche ou l'état l'exige) pour garder le dépôt distant à jour.
+
+## 7. Façon de travailler
+
+- Lire `docs/PLAN.md` (feuille de route, décisions) avant une évolution.
+- Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`.
+- Toute chaîne venue d'un autre projet passe par `esc()` côté UI ; toute URL par `safeUrl()`.
+- Tester une action start/stop sur un service **arrêté au départ** et le remettre dans son état initial.
+- Dire ce qui n'est pas vérifié. Ne pas présenter un service comme « en ligne » sans la sonde.

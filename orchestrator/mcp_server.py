@@ -1,0 +1,137 @@
+"""Serveur MCP stdio de l'orchestrateur : un client mince de l'API locale (http://127.0.0.1:8700).
+
+Déclaré dans `.mcp.json` (serveur `horacle-orchestrator`). L'orchestrateur doit tourner (`./start.sh`).
+Les actions (start/stop/restart, refresh, ingestion) sont les mêmes que les boutons de l'UI et sont journalisées.
+"""
+
+from __future__ import annotations
+
+import os
+
+import httpx
+from mcp.server.fastmcp import FastMCP
+
+BASE = os.environ.get("HO_URL", "http://127.0.0.1:8700")
+mcp = FastMCP("horacle-orchestrator")
+
+
+def _get(path: str, **params):
+    r = httpx.get(f"{BASE}{path}", params=params, timeout=60)
+    r.raise_for_status()
+    return r.json()
+
+
+def _post(path: str):
+    r = httpx.post(f"{BASE}{path}", timeout=60)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+@mcp.tool()
+def ecosystem_status() -> dict:
+    """État de chaque service de l'écosystème Horacle (Thanos, PropFirm Research Lab, Hub, Research Platform, Horacle OS, Apply Tracker):
+    up / idle / degraded / down, port, PID, latence, disponibilité 24 h."""
+    d = _get("/api/ecosystem")
+    out = {"counts": d["counts"], "services": []}
+    for p in d["projects"]:
+        for s in p["services"]:
+            st = s.get("status") or {}
+            h = s.get("history") or {}
+            out["services"].append({"project": p["name"], "id": s["id"], "name": s["name"], "port": s["port"],
+                                    "state": st.get("state"), "detail": st.get("detail"), "pid": st.get("pid"),
+                                    "uptime_24h": h.get("uptime"), "open": s["open"]})
+    return out
+
+
+@mcp.tool()
+def service_action(service_id: str, action: str) -> dict:
+    """Démarre, arrête ou redémarre un service déclaré dans services.toml.
+    action ∈ {start, stop, restart}. service_id : voir ecosystem_status (ex. thanos-ui, hub-api, proplab-banc)."""
+    return _post(f"/api/services/{service_id}/{action}")
+
+
+@mcp.tool()
+def hub_refresh_model(model_id: str) -> dict:
+    """Relance le calcul d'un modèle du Horacle Hub (tâche de fond côté Hub). model_id : voir hub_models."""
+    return _post(f"/api/hub/refresh/{model_id}")
+
+
+@mcp.tool()
+def hub_models() -> dict:
+    """Modèles du Horacle Hub avec statut de cache (ready / computing / idle / error) et âge."""
+    return _get("/api/hub")["models"]
+
+
+@mcp.tool()
+def research_ingest() -> dict:
+    """Déclenche une passe d'ingestion de la Research Platform (sans effet si une passe tourne déjà)."""
+    return _post("/api/research/ingest")
+
+
+@mcp.tool()
+def daily_digest(day: str | None = None, refresh: bool = False) -> dict:
+    """Digest quotidien de l'écosystème : daily macro du Hub, papiers à fort impact, PDF arXiv, activité Thanos
+    et PropFirm Lab, journée Horacle OS. day = AAAA-MM-JJ (défaut : aujourd'hui) ; refresh = reconstruire."""
+    params = {"refresh": "1"} if refresh else {}
+    if day:
+        params["day"] = day
+    return _get("/api/digest", **params)
+
+
+@mcp.tool()
+def project_snapshot(project: str) -> dict:
+    """Vue détaillée d'un projet. project ∈ {thanos, proplab, hub, research, os}."""
+    if project not in {"thanos", "proplab", "hub", "research", "os"}:
+        return {"ok": False, "error": "projet inconnu"}
+    return _get(f"/api/{project}")
+
+
+@mcp.tool()
+def backups_status(run_now: bool = False) -> dict:
+    """Sauvegardes quotidiennes des bases de l'écosystème : dernière copie réussie par base, jours gardés.
+    run_now=True lance une sauvegarde immédiate (lecture seule des sources)."""
+    if run_now:
+        _post("/api/backups/run")
+    b = _get("/api/backups")
+    return {"ok": b["ok"], "dir": b["dir"], "keep_days": b["keep_days"], "total_bytes": b["total_bytes"],
+            "databases": b["databases"]}
+
+
+@mcp.tool()
+def code_status(project: str = "") -> dict:
+    """Où travailler : pour chaque projet (ou un seul), branche servie attendue, branche actuelle, fichiers non
+    committés, écarts (mauvaise branche, base suivie par git, serveur à relancer) et services avec leurs ports.
+    À lire avant de modifier le code d'un projet de l'écosystème."""
+    d = _get("/api/drift")
+    eco = {p["id"]: p for p in _get("/api/ecosystem")["projects"]}
+    out = {}
+    for pid, p in d["projects"].items():
+        if project and pid != project:
+            continue
+        out[pid] = {"path": p["path"], "expected_branch": p["expected"], "branch": p.get("branch"), "flow": p["flow"],
+                    "dirty": p.get("dirty"), "issues": p["issues"], "unmerged": p.get("unmerged", []),
+                    "services": [{"id": s["id"], "port": s["port"], "control": s["control"],
+                                  "issues": (d["services"].get(s["id"]) or {}).get("issues", [])}
+                                 for s in eco.get(pid, {}).get("services", [])]}
+    return {"projects": out, "handbook": f"{BASE}/api/handbook"}
+
+
+@mcp.tool()
+def log_change(project: str, text: str, agent: str = "claude", branch: str = "") -> dict:
+    """Note une modification dans le journal de l'écosystème (ECOSYSTEM.md, vue Code de l'orchestrateur).
+    project ∈ {thanos, proplab, hub, research, os, apply, orchestrator}. À appeler après chaque modification qui
+    compte pour les autres agents : nouvelle route, port, migration, changement de branche, décision."""
+    r = httpx.post(f"{BASE}/api/changes/note", json={"project": project, "text": text, "agent": agent,
+                                                     "branch": branch}, timeout=30)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

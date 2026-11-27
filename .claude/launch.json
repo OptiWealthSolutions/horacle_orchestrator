@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "orchestrator",
+      "runtimeExecutable": ".venv/bin/python",
+      "runtimeArgs": ["-m", "orchestrator.main"],
+      "port": 8700
+    }
+  ]
+}
