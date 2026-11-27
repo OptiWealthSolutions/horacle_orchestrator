@@ -12,6 +12,9 @@ from .registry import DATA_DIR
 DIGEST_DIR = DATA_DIR / "digests"
 
 
+WINDOW_HOURS = 36  # « depuis hier » : fenêtre des runs, hypothèses et commits repris dans le digest
+
+
 def _since_yesterday(iso: str | None) -> bool:
     if not iso:
         return False
@@ -21,15 +24,15 @@ def _since_yesterday(iso: str | None) -> bool:
         return False
     if t.tzinfo is None:
         t = t.replace(tzinfo=UTC)
-    return (datetime.now(UTC) - t).total_seconds() < 36 * 3600
+    return (datetime.now(UTC) - t).total_seconds() < WINDOW_HOURS * 3600
 
 
 def build(refresh: bool = False) -> dict:
     jobs = {
-        "papers": lambda: research.top_papers(24, 10, refresh=refresh),
-        "institutional": lambda: research.institutional(3, 10, refresh=refresh),
+        "papers": lambda: research.top_papers(research.WINDOWS["top_hours"], 10, refresh=refresh),
+        "institutional": lambda: research.institutional(research.WINDOWS["institutional_days"], 10, refresh=refresh),
         "arxiv": lambda: research.arxiv_latest(8, refresh=refresh),
-        "board": lambda: research.board(7, refresh=refresh),
+        "board": lambda: research.board(research.WINDOWS["board_days"], refresh=refresh),
         "events": lambda: research.events(8, refresh=refresh),
         "macro": lambda: hub.daily_macro(refresh=refresh),
         "thanos": lambda: thanos.overview(refresh=refresh),
@@ -46,7 +49,8 @@ def build(refresh: bool = False) -> dict:
     payload = {
         "day": date.today().isoformat(),
         "generated_at": store.now_utc(),
-        "research": {"top": r["papers"], "institutional": r["institutional"], "arxiv": r["arxiv"],
+        "window_hours": WINDOW_HOURS,
+        "research": {"windows": research.WINDOWS, "top": r["papers"], "institutional": r["institutional"], "arxiv": r["arxiv"],
                      "board": r["board"], "events": r["events"]},
         "macro": r["macro"],
         "thanos": {

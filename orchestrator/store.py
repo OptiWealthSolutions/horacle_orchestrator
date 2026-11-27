@@ -82,6 +82,18 @@ def log_event(target: str, action: str, ok: bool, detail: str = "") -> None:
                     (now_utc(), target, action, int(ok), detail[:2000]))
 
 
+def last_event(target: str, action: str) -> dict | None:
+    with _connect() as con:
+        r = con.execute("SELECT * FROM events WHERE target=? AND action=? ORDER BY id DESC LIMIT 1", (target, action)).fetchone()
+    return dict(r) if r else None
+
+
+def events_of(target_prefix: str, limit: int = 30) -> list[dict]:
+    with _connect() as con:
+        rows = con.execute("SELECT * FROM events WHERE target LIKE ? ORDER BY id DESC LIMIT ?", (target_prefix + "%", limit)).fetchall()
+    return [dict(r) for r in rows]
+
+
 def events(limit: int = 100) -> list[dict]:
     with _connect() as con:
         rows = con.execute("SELECT * FROM events ORDER BY id DESC LIMIT ?", (limit,)).fetchall()

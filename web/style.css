@@ -339,6 +339,10 @@ details.card[open] summary { margin-bottom: 12px; }
 .subtabs nav a span { font-size: 10.5px; font-weight: 700; min-width: 18px; padding: 0 4px; line-height: 16px; text-align: center; background: var(--ink); color: #fff; }
 .subtabs-right { margin-left: auto; display: flex; align-items: center; gap: 12px; padding-bottom: 8px; flex-wrap: wrap; }
 .subtab-body > .block-head:first-child { margin-top: 0; padding-top: 0; border-top: 0; }
+/* Dashboard : digest puis serveurs ; état de l'actualisation commune */
+.ov-digest { margin-bottom: 8px; }
+.ov-digest > .block-head:first-child { margin-top: 8px; }
+.refresh-state { margin-left: auto; display: flex; align-items: center; gap: 12px; font-size: 12px; flex-wrap: wrap; }
 /* moteurs du score Edge Finder */
 .drvs { display: flex; gap: 4px 12px; flex-wrap: wrap; font-size: 12px; }
 .drv { white-space: nowrap; }

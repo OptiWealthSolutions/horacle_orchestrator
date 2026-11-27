@@ -12,6 +12,10 @@ BASE = "http://127.0.0.1:8001"
 TIMEOUT = 8.0
 
 
+# Fenêtres de lecture, communes à la vue Recherche et au digest (l'UI affiche ces valeurs, pas des libellés figés)
+WINDOWS = {"top_hours": 24, "institutional_days": 3, "board_days": 7}
+
+
 def _get(path: str, **params) -> dict:
     r = httpx.get(f"{BASE}{path}", params=params, timeout=TIMEOUT)
     r.raise_for_status()
