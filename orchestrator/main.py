@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import backups, changes, control, digest, drift, health, registry, shots, store
-from .bridges import applytracker, facts, horacle_os, hub, proplab, research, thanos
+from .bridges import applytracker, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -259,6 +259,16 @@ def research_ingest():
 @app.get("/api/apply")
 def apply_view(refresh: bool = False):
     return applytracker.overview(refresh=refresh)
+
+
+@app.get("/api/track")
+def track_view(refresh: bool = False):
+    return track.overview(refresh=refresh)
+
+
+@app.get("/api/track/accounts/{login}")
+def track_account(login: int):
+    return track.account(login)
 
 
 @app.get("/api/facts")

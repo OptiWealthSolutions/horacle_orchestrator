@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-from . import applytracker, cached, horacle_os, hub, proplab, research, thanos
+from . import applytracker, cached, horacle_os, hub, proplab, research, thanos, track
 
 
 @cached(60)
@@ -71,7 +71,20 @@ def _apply():
                       _f("Candidatures", d["analytics"].get("total_applications"))]}
 
 
-JOBS = {"thanos": _thanos, "proplab": _proplab, "hub": _hub, "research": _research, "os": _os, "apply": _apply}
+def _track():
+    d = track.overview()
+    if not d.get("ok"):
+        return {"error": d.get("error")}
+    accs = [a for a in d["accounts"] if not a.get("synthetic")]
+    mute = sum(1 for a in accs if a.get("stale"))
+    margins = [a["rules"]["daily"]["distance_pct"] for a in accs if (a.get("rules") or {}).get("daily")]
+    worst = min(margins) if margins else None
+    return {"facts": [_f("Comptes suivis", len(accs), f"{mute} muet(s)" if mute else ""),
+                      _f("Marge journalière min.", f"{worst * 100:.2f} %" if worst is not None else "—"),
+                      _f("Source", "API" if d["source"] == "live" else "cache")]}
+
+
+JOBS = {"track": _track, "thanos": _thanos, "proplab": _proplab, "hub": _hub, "research": _research, "os": _os, "apply": _apply}
 
 
 def all_facts() -> dict:

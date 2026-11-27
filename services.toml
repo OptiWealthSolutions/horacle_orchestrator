@@ -79,6 +79,15 @@ repo = "https://github.com/OptiWealthSolutions/apply_tracker_H"
 branch = "main"
 flow = "main servie par :8002 (dist) ; feature/* dans un git worktree, fusion dans main"
 
+[[project]]
+id = "track"
+name = "Track Record"
+tagline = "Vérité du live : relevés MT5 du VPS, journal des transactions, métriques, règles prop firm"
+path = "/Users/leolombardini/Projets/Horacle Track Record"
+repo = "https://github.com/OptiWealthSolutions/horacle_track_record"
+branch = "main"
+flow = "main servie par :8840 ; feature/* et fix/* fusionnés dans main une fois les tests verts"
+
 # ───────────────────────────── Services ─────────────────────────────
 
 [[service]]
@@ -217,6 +226,20 @@ cwd = "/Users/leolombardini/Documents/apply_tracker_H/frontend"
 cmd = ["node_modules/.bin/vite", "--host", "127.0.0.1", "--port", "5173"]
 match = "vite"
 
+[[service]]
+id = "track-api"
+role = "api"
+project = "track"
+name = "API Track Record"
+kind = "server"
+port = 8840
+health = "/api/health"
+open = "http://127.0.0.1:8840/api/status"
+control = "process"
+cwd = "/Users/leolombardini/Projets/Horacle Track Record"
+cmd = [".venv/bin/htr", "serve", "--port", "8840"]
+match = "htr serve"
+
 # ───────────────────── Bases sauvegardées chaque jour ─────────────────────
 # Lecture seule (sqlite3 backup API sur une connexion mode=ro) → data/backups/AAAA-MM-JJ/<id>.db.gz.
 # L'orchestrateur ne restaure JAMAIS une base lui-même : la restauration est manuelle (README).
@@ -262,3 +285,9 @@ id = "hub-auth"
 project = "hub"
 name = "Hub · comptes"
 path = "/Users/leolombardini/Projets/Horacle Hub/src/macro_platform/auth.db"
+
+[[database]]
+id = "track"
+project = "track"
+name = "Track Record"
+path = "/Users/leolombardini/Projets/Horacle Track Record/data/track_record.db"
