@@ -57,6 +57,7 @@ orchestrator/
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
+                         desk.py : plan de trading (docs/PLAN_TRADING.md) appliqué au Hub et à Research ; journal manuel
   main.py                FastAPI : /api/* + UI statique
   mcp_server.py          serveur MCP stdio (client mince de l'API)
 web/                     index.html, style.css, app.js : sans build, vanilla JS ; paysages des tuiles

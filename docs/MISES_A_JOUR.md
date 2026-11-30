@@ -4,6 +4,20 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-11-30
+
+- **D0** — **Desk macro** (`#macro/desk`, premier sous-onglet de Macro) et **plan de trading** `docs/PLAN_TRADING.md`
+  (v0.1, document vivant ; son bloc `toml` fixe les chiffres appliqués : capital, risque par trade et ouvert,
+  positions max, score minimal, veto catalyseur, écart d'entrée en ATR, durée max, disjoncteur, fraîcheur). Six étapes :
+  analyse (candidats Edge Finder à |score| ≥ seuil, agenda ForexFactory 48 h des devises suivies, consensus des zones,
+  banques centrales et desks, fil macro rattaché aux devises), thèses actives du Hub avec niveaux, taille au cours
+  (calcul du Hub) et checklist du plan, positions ouvertes (R live sur le stop initial, signal à l'entrée → maintenant,
+  alertes : signal inversé, stop ou objectif atteint, durée), journal clos (R, P&L, plan respecté, leçon) et mesure
+  live (Edge Finder en live, thèses du Hub closes, ce compte). Journal saisi à la main dans `data/orchestrator.db`
+  (table `trades`), routes `/api/desk*`. Fraîcheur affichée par source, source périmée signalée (recalcul du modèle
+  en un clic), relecture toutes les 60 s ; appels au Hub limités à 4 simultanés avec une nouvelle tentative.
+  *(Horacle Orchestrator · feature/desk-macro · Claude Code)*
+
 ## 2026-11-27
 
 - **D0 / G** — **Digest resserré, daily macro mis en analyse.** Digest du Dashboard (version 2) réduit à quatre blocs
