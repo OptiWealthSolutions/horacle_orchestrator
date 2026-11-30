@@ -142,6 +142,14 @@ def log_change(project: str, text: str, agent: str = "claude", branch: str = "")
 
 
 @mcp.tool()
+def freshness_status(refresh: bool = False) -> dict:
+    """Garde de fraîcheur de l'écosystème (Hub /api/status + Research) : sources périmées ou en échec (`stale`),
+    dégradées (`warnings`), celles qui bloquent le desk (`critical`), avec pour chacune âge, seuil, détail et `fix`
+    (où corriger). À lire avant toute analyse : une analyse sur donnée périmée le dit, un trade est bloqué."""
+    return _get("/api/freshness", refresh=refresh)
+
+
+@mcp.tool()
 def analysis_doctrine() -> str:
     """La doctrine d'analyse macro (docs/DOCTRINE_ANALYSE.md) : à lire avant toute analyse, daily ou thèse."""
     r = httpx.get(f"{BASE}/api/desk/doctrine", timeout=30)
@@ -176,7 +184,8 @@ def analysis_save(analysis: dict) -> dict:
     watch ([{text, due: AAAA-MM-JJ, kind: falsification|catalyseur|confirmation|autre}]),
     resolve ([{id, status: confirmé|infirmé|en attente|caduc, resolution}]) pour les points revus en section 0,
     grade (note du contradicteur /100), review (acceptee | a_reprendre | rejetee), model, agent, thesis_id,
-    horizon_date. L'orchestrateur ajoute le cours du Hub, le score Edge Finder, le solde du tableau (§8), le lien avec
+    horizon_date (AAAA-MM-JJ), levels ({entry, entry_low, entry_high, stop, tp1, tp2, basis} pour PRENDRE ou
+    ATTENDRE : le desk en fait une thèse). L'orchestrateur ajoute le cours du Hub, le score Edge Finder, le solde du tableau (§8), le lien avec
     l'analyse précédente, et renvoie des avertissements si la décision contredit le tableau."""
     r = httpx.post(f"{BASE}/api/analyses", json=analysis, timeout=60)
     if r.status_code >= 400:

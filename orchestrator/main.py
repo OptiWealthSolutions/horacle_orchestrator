@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import analyses, backups, changes, control, digest, drift, health, refresh, registry, store
+from . import analyses, backups, changes, control, digest, drift, freshness, health, refresh, registry, store
 from .bridges import applytracker, desk, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
@@ -135,12 +135,23 @@ async def _backup_once(why: str) -> dict:
     return m
 
 
+async def _freshness_loop():
+    """Garde de fraîcheur (Hub + Research) toutes les 5 min : alerte ERROR [STALE], journal, notification macOS."""
+    while True:
+        try:
+            await asyncio.to_thread(freshness.check, not PREVIEW)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("freshness")
+        await asyncio.sleep(freshness.EVERY_S)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     store.init()
-    task = asyncio.create_task(_sampler())
+    tasks = [asyncio.create_task(_sampler()), asyncio.create_task(_freshness_loop())]
     yield
-    task.cancel()
+    for t in tasks:
+        t.cancel()
 
 
 app = FastAPI(title="Horacle Orchestrator", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
@@ -408,6 +419,15 @@ async def desk_close(tid: int, request: Request):
         "lesson": str(b.get("lesson") or "")[:2000], **vals})
     store.log_event(f"desk:{t['symbol']}", "close", True, f"sortie {exit_px} · {vals['r_result']} R")
     return {"ok": True, "trade": done}
+
+
+# ── garde de fraîcheur ─────────────────────────────────────────────────────
+
+@app.get("/api/freshness")
+async def freshness_view(refresh: bool = False):
+    if refresh or freshness.state()["checked_at"] is None:
+        return await asyncio.to_thread(freshness.check, False)
+    return freshness.state()
 
 
 # ── mémoire des analyses macro (doctrine §11) ──────────────────────────────

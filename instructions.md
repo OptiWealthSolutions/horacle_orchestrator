@@ -58,6 +58,8 @@ orchestrator/
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
                          desk.py : plan de trading (docs/PLAN_TRADING.md) appliqué au Hub et à Research ; journal manuel
+  freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
+                         corriger, journal, notification macOS, bannière UI, blocage du desk ; /api/freshness, MCP freshness_status
   analyses.py            mémoire des analyses macro (docs/DOCTRINE_ANALYSE.md §11) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list
   main.py                FastAPI : /api/* + UI statique

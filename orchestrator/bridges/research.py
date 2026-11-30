@@ -62,7 +62,7 @@ def overview() -> dict:
                    "zones": health.get("zones_summary")},
         "failing": [
             {"name": s["name"], "status": s["status"], "days_since_last": s.get("days_since_last"),
-             "error": s.get("last_error")}
+             "error": s.get("last_error"), "fix": s.get("fix")}
             for s in health.get("sources", []) if s.get("status") == "error"
         ][:25],
     }

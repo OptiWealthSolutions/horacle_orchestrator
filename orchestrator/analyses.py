@@ -162,6 +162,39 @@ def _resolve(rows) -> list[dict]:
     return out
 
 
+def levels(v, direction: str | None) -> dict | None:
+    """Niveaux d'une thèse née de l'analyse (plan, étape 3) : entrée (et zone), stop, objectifs 1 et 2.
+
+    Contrôles : nombres positifs, stop du bon côté de l'entrée, objectifs au-delà de l'entrée dans le sens du trade.
+    """
+    if v in (None, "", {}):
+        return None
+    if not isinstance(v, dict):
+        raise Invalid("levels : objet {entry, entry_low, entry_high, stop, tp1, tp2, basis} attendu")
+    if direction not in ("long", "short"):
+        raise Invalid("levels : direction long ou short obligatoire")
+    out = {}
+    for k in ("entry", "entry_low", "entry_high", "stop", "tp1", "tp2"):
+        x = _num(v.get(k), f"levels.{k}")
+        if x is not None and not x > 0:
+            raise Invalid(f"levels.{k} : doit être positif")
+        out[k] = x
+    for k in ("entry", "stop", "tp1"):
+        if out[k] is None:
+            raise Invalid(f"levels.{k} manquant")
+    sgn = 1 if direction == "long" else -1
+    if (out["entry"] - out["stop"]) * sgn <= 0:
+        raise Invalid("levels : le stop doit être sous l'entrée pour un achat, au-dessus pour une vente")
+    for k in ("tp1", "tp2"):
+        if out[k] is not None and (out[k] - out["entry"]) * sgn <= 0:
+            raise Invalid(f"levels.{k} : doit être au-delà de l'entrée dans le sens du trade")
+    if (out["entry_low"] is None) != (out["entry_high"] is None):
+        raise Invalid("levels : entry_low et entry_high vont ensemble")
+    out["r1"] = round((out["tp1"] - out["entry"]) / (out["entry"] - out["stop"]), 2)
+    out["basis"] = _text(v.get("basis"), "levels.basis", 400)
+    return out
+
+
 def _sources(rows) -> list[dict]:
     if rows in (None, ""):
         return []
@@ -225,6 +258,7 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
         "model": _text(b.get("model"), "model", 80), "agent": _text(b.get("agent"), "agent", 80),
         "thesis_id": _text(b.get("thesis_id"), "thesis_id", 80), "horizon_date": horizon,
         "trade_id": int(b["trade_id"]) if str(b.get("trade_id") or "").isdigit() else None,
+        "levels": levels(b.get("levels"), direction),
     }
     return a, _watch(b.get("watch")), _resolve(b.get("resolve"))
 

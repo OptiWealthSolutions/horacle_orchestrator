@@ -6,6 +6,15 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-30
 
+- **D0** — **Garde de fraîcheur** (`orchestrator/freshness.py`) : toutes les 5 minutes, lecture de la garde du Hub
+  (`/api/status`, 48 sources) et de la santé de Research. Chaque source qui passe périmée ou en échec produit une
+  ligne ERROR `[STALE]` (âge, seuil, détail, **où corriger**), un événement `fresh:<source>` au journal et une
+  notification macOS ; le retour à la normale est journalisé. Bannière rouge sur toutes les pages, route
+  `/api/freshness`, outil MCP `freshness_status`. Le desk bloque un trade si une source critique est périmée (case
+  « données fraîches »). **Thèses nées des analyses** : champ `levels` dans la mémoire (contrôle du sens du stop et
+  des objectifs), le desk lit ses thèses dans les analyses (case « analyse validée » : PRENDRE, note ≥ 75, solde ≥ 3,
+  sans veto). Plan v0.3, doctrine v0.4 (fraîcheur lue en premier, analyse ex ante, niveaux).
+  *(Horacle Orchestrator · feature/fraicheur-theses · Claude Code)*
 - **D0** — **Mémoire des analyses** (doctrine v0.3, §11) et vue **Macro › Analyses** (`#macro/analyses`). Chaque
   analyse d'un LLM (daily, thèse, revue, y compris « pas de thèse ») s'enregistre dans `data/orchestrator.db`
   (tables `analyses`, `analysis_watch`) par `POST /api/analyses` ou l'outil MCP `analysis_save` ; avant d'analyser,
