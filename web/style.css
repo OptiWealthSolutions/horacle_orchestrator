@@ -789,3 +789,15 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .an-src a { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 1500px) { .an-grid { grid-template-columns: 1fr; } }
 @media (max-width: 800px) { .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── garde de fraîcheur : bannière sur toutes les pages ── */
+.stale-bar { border: 1px solid var(--neg); border-left: 4px solid var(--neg); background: #fff; color: var(--ink); margin: 0 0 14px; font-size: 13px; }
+.stale-bar summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.stale-bar summary::-webkit-details-marker { display: none; }
+.stale-bar summary b { color: var(--neg); text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
+.stale-bar summary em { font-style: normal; font-weight: 700; color: var(--neg); border: 1px solid var(--neg); padding: 0 6px; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; }
+.stale-bar summary i { font-style: normal; color: var(--muted); margin-left: auto; font-size: 11.5px; }
+.stale-bar ul { margin: 0; padding: 0 14px 10px 30px; }
+.stale-bar li { margin: 0 0 8px; line-height: 1.5; }
+.stale-bar li div { color: var(--ink2); font-size: 12px; }
+.stale-warn { padding: 0 14px 12px; color: var(--warn); font-size: 12px; line-height: 1.5; }

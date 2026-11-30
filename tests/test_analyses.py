@@ -109,3 +109,24 @@ def test_api_roundtrip(db):
     assert c.get("/api/analyses?instrument=USDCAD").json()["analyses"][0]["id"] == aid
     assert c.get("/api/analyses/memory?instrument=USDCAD").json()["analyses"][0]["id"] == aid
     assert c.get("/api/analyses/9999").status_code == 404
+
+
+def test_levels_and_desk_theses(db):
+    from orchestrator.bridges import desk
+    with pytest.raises(analyses.Invalid, match="stop"):
+        analyses.levels({"entry": 1.40, "stop": 1.41, "tp1": 1.42}, "long")
+    with pytest.raises(analyses.Invalid, match="tp1"):
+        analyses.levels({"entry": 1.40, "stop": 1.41, "tp1": 1.42}, "short")
+    lv = analyses.levels({"entry": 1.40, "stop": 1.39, "tp1": 1.415, "tp2": 1.43, "basis": "2,5 ATR"}, "long")
+    assert lv["r1"] == 1.5
+    analyses.save({"kind": "these", "instrument": "USDCAD", "direction": "long", "decision": "PRENDRE", "grade": 80,
+                   "pros_cons": ROWS, "levels": lv, "horizon_date": "2099-01-01",
+                   "watch": [{"text": "CPI > 3,5 %", "kind": "falsification"}]})
+    analyses.save({"kind": "these", "instrument": "EURCAD", "decision": "PAS_DE_THESE"})
+    th = desk.analysis_theses()
+    assert [t["ticker"] for t in th] == ["USDCAD"] and th[0]["target_price"] == 1.415 and th[0]["inval_potential"]
+    cl = desk.add_analysis_case({"items": [], "ok": True}, th[0])
+    assert cl["ok"] is False and "solde +2.5" in cl["items"][0]["why"]  # PRENDRE et 80/100, mais solde < 3
+    good = desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "balance": 3.5})
+    assert good["ok"] and good["items"][0]["key"] == "analyse"
+    assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "balance": 4, "veto": True})["ok"]

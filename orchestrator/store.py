@@ -105,7 +105,8 @@ CREATE TABLE IF NOT EXISTS analyses (
     parent_id INTEGER,
     thesis_id TEXT,
     trade_id INTEGER,
-    horizon_date TEXT
+    horizon_date TEXT,
+    levels TEXT
 );
 CREATE INDEX IF NOT EXISTS analyses_instr ON analyses(instrument, created_at);
 CREATE TABLE IF NOT EXISTS analysis_watch (
@@ -140,9 +141,16 @@ def _connect(path: Path = DB_PATH) -> sqlite3.Connection:
     return con
 
 
+# colonnes ajoutées après la création d'une table : (table, colonne, type)
+MIGRATIONS = (("analyses", "levels", "TEXT"),)
+
+
 def init(path: Path = DB_PATH) -> None:
     with _LOCK, _connect(path) as con:
         con.executescript(SCHEMA)
+        for table, col, typ in MIGRATIONS:
+            if col not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+                con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
 
 
 def log_event(target: str, action: str, ok: bool, detail: str = "") -> None:
@@ -319,8 +327,9 @@ def update_trade(tid: int, fields: dict) -> dict | None:
 
 ANALYSIS_FIELDS = ("day", "kind", "instrument", "direction", "decision", "conviction", "balance", "veto", "grade",
                    "review", "regime", "verdict", "summary", "body_md", "pros_cons", "sources", "warnings", "ef_score",
-                   "price", "price_asof", "model", "agent", "parent_id", "thesis_id", "trade_id", "horizon_date")
-_JSON_COLS = ("pros_cons", "sources", "warnings")
+                   "price", "price_asof", "model", "agent", "parent_id", "thesis_id", "trade_id", "horizon_date",
+                   "levels")
+_JSON_COLS = ("pros_cons", "sources", "warnings", "levels")
 WATCH_STATUS = ("open", "confirmed", "invalidated", "pending", "expired", "dropped")
 
 
@@ -328,7 +337,7 @@ def add_analysis(a: dict, watch: list[dict], resolve: list[dict]) -> int:
     """Enregistre une analyse, ses points de suivi, et ferme ceux qu'elle a revus (une seule transaction)."""
     row = {k: a.get(k) for k in ANALYSIS_FIELDS}
     for k in _JSON_COLS:
-        row[k] = json.dumps(row[k] or [], ensure_ascii=False)
+        row[k] = json.dumps(row[k] if row[k] is not None else ([] if k != "levels" else None), ensure_ascii=False)
     row["created_at"] = a.get("created_at") or datetime.now(UTC).timestamp()
     with _LOCK, _connect() as con:
         cur = con.execute(f"INSERT INTO analyses(created_at,{','.join(ANALYSIS_FIELDS)}) VALUES (:created_at,"
@@ -348,9 +357,9 @@ def _analysis_row(r: sqlite3.Row, full: bool = False) -> dict:
     d = dict(r)
     for k in _JSON_COLS:
         try:
-            d[k] = json.loads(d.get(k) or "[]")
+            d[k] = json.loads(d.get(k) or ("null" if k == "levels" else "[]"))
         except ValueError:
-            d[k] = []
+            d[k] = None if k == "levels" else []
     if not full:
         d.pop("body_md", None)
         d.pop("sources", None)

@@ -1225,7 +1225,7 @@ function thesisDesk(t, d) {
     checklist: JSON.stringify(Object.fromEntries(cl.items.map((i) => [i.key, i.ok]))) };
   return `<article class="dk-th">
     <div class="dk-th-head"><span class="dk-pair">${esc(pairTxt(t.symbol))}</span>${dirBadge(t.direction)}
-      <span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span>
+      ${t.source === "analyse" ? `${anDec(t.status)}<a class="badge" href="#macro/analyses/${int(t.analysis_id)}">analyse ${int(t.analysis_id)}${t.grade != null ? ` · ${int(t.grade)}/100` : ""}</a>` : `<span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span><span class="badge">Hub</span>`}
       <span class="dk-th-title">${esc(String(t.title || "").replace(/^[A-Z]{3}\/?[A-Z]{3}\s*:\s*/, ""))}</span></div>
     <div class="th-levels dk-levels">
       <div><span>Entrée thèse</span><b>${px(t.entry_price)}</b>${zone ? `<i>${zone}</i>` : ""}</div>
@@ -1237,7 +1237,8 @@ function thesisDesk(t, d) {
     </div>
     <div class="dk-check">${cl.items.map((i) => `<div>${okBadge(i.ok)}<span>${esc(i.label)}</span><i>${esc(i.why)}</i></div>`).join("")}</div>
     ${t.analysis ? `<p class="th-why"><span>Dernière analyse</span><a href="#macro/analyses/${int(t.analysis.id)}">${esc(t.analysis.day)}</a> ${anDec(t.analysis.decision)}${t.analysis.direction && t.analysis.direction !== t.direction ? ` <b class="neg">sens ${esc(t.analysis.direction)}, contraire à la thèse</b>` : ""} · note ${t.analysis.grade == null ? "—" : int(t.analysis.grade)} · solde ${t.analysis.balance == null ? "—" : signed(t.analysis.balance, 1)}${t.analysis.watch_open ? ` · ${int(t.analysis.watch_open)} point(s) de suivi ouverts` : ""}${t.analysis.verdict ? `<br>${esc(t.analysis.verdict)}` : ""}</p>` : `<p class="th-why"><span>Dernière analyse</span>aucune enregistrée : <a href="#macro/analyses">doctrine §11</a></p>`}
-    ${t.conclusion ? `<p class="th-why"><span>Plan du Hub</span>${esc(t.conclusion)}</p>` : ""}
+    ${t.conclusion ? `<p class="th-why"><span>${t.source === "analyse" ? "Résumé" : "Plan du Hub"}</span>${esc(t.conclusion)}</p>` : ""}
+    ${t.levels_basis ? `<p class="th-why"><span>Niveaux</span>${esc(t.levels_basis)}</p>` : ""}
     ${t.inval_potential ? `<p class="th-why"><span>Invalidation</span>${esc(t.inval_potential)}</p>` : ""}
     <div class="dk-th-foot"><span class="muted">ouverte ${esc(day(t.created_at))} · échéance ${esc(day(t.target_date))} · cours au ${esc(t.price_asof || "—")}</span>
       ${t.is_open ? `<span class="badge ink">position ouverte</span>` : cl.ok ? btn("Ouvrir au journal", data, "btn btn-sm") : btn("Hors plan : ouvrir quand même", { ...data, offplan: 1 }, "btn-ghost btn-sm")}</div>
@@ -1299,9 +1300,9 @@ function deskHtml(d) {
       ${card("Fil macro", d.news.length ? paperList(d.news, { showImpact: true }) : `<div class="empty">Rien sur ces devises depuis 2 jours.</div>`, { tag: "Research Platform · 2 j · par impact" })}
     </div>
 
-    <div class="block-head"><h3>2 · 3 · 4 · Thèses, niveaux et checklist</h3><span class="muted">thèse selon la doctrine d'analyse · niveaux de la thèse du Hub · taille par le Hub pour ${num(d.account.risk_eur, 0)} € de risque · une condition vide ou un filtre déclenché = pas de trade</span>
+    <div class="block-head"><h3>2 · 3 · 4 · Thèses, niveaux et checklist</h3><span class="muted">thèses nées des analyses (doctrine) · niveaux de l'analyse · taille par le Hub pour ${num(d.account.risk_eur, 0)} € de risque · une condition vide ou un filtre déclenché = pas de trade</span>
       <span class="dk-head-act">${btn("Saisir une position", { act: "desk-open", plan: 0 }, "btn-ghost btn-sm")}</span></div>
-    ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse en cours ou en attente dans le Hub.</div>`}
+    ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse : elles naissent des analyses ex ante (décision PRENDRE ou ATTENDRE avec niveaux, <a href="#macro/analyses">vue Analyses</a>).</div>`}
 
     <div class="block-head"><h3>5 · Positions</h3><span class="muted">R sur le stop initial · cours de la barre 1d du Hub · stop au prix d'entrée seulement après l'objectif 1</span></div>
     ${card("Positions ouvertes", positionsTable(d), { tag: `${int(d.positions.length)}/${int(d.plan.positions_max)}` })}
@@ -2119,9 +2120,35 @@ document.addEventListener("keydown", (e) => {
 });
 window.addEventListener("hashchange", () => render());
 
+// ── garde de fraîcheur : bannière rouge sur toutes les pages dès qu'une source est périmée ──────────────────
+async function pollStale() {
+  clearTimeout(S.staleTimer);
+  const bar = $("#stale-bar");
+  try {
+    const f = await api("/api/freshness");
+    const bad = f.stale || [], warn = f.warnings || [];
+    if (!bar) return;
+    if (!bad.length) { bar.hidden = true; bar.innerHTML = ""; }
+    else {
+      const open = bar.querySelector("details")?.open;
+      const age = (i) => (i.age_h != null ? ` · ${num(i.age_h, 0)} h${i.threshold_h ? ` / seuil ${num(i.threshold_h, 0)} h` : ""}` : "");
+      bar.hidden = false;
+      bar.innerHTML = `<details ${open ? "open" : ""}><summary><b>Données périmées : ${int(bad.length)} source${bad.length > 1 ? "s" : ""}</b>
+        <span>${bad.map((i) => esc(i.label)).join(" · ")}</span>
+        ${(f.critical || []).length ? `<em>bloque le desk</em>` : ""}<i>vérifié ${esc(ago(f.checked_at))} · ${int(warn.length)} dégradée${warn.length > 1 ? "s" : ""}</i></summary>
+        <ul>${bad.map((i) => `<li><b>${esc(i.project)} · ${esc(i.label)}</b> <span class="mono">${esc(i.id)}</span> : ${esc(i.status || "")}${age(i)}${i.detail ? ` · ${esc(i.detail)}` : ""}
+          <div>Où corriger : ${esc(i.fix || "—")}</div></li>`).join("")}</ul>
+        ${warn.length ? `<div class="stale-warn">Dégradées (ne bloquent pas) : ${warn.map((i) => `${esc(i.label)}${i.detail ? ` (${esc(String(i.detail).slice(0, 80))})` : ""}`).join(" · ")}</div>` : ""}
+      </details>`;
+    }
+  } catch { /* orchestrateur en redémarrage : on réessaie */ }
+  S.staleTimer = setTimeout(pollStale, 60000);
+}
+
 (async () => {
   // horacle.js construit la barre au DOMContentLoaded (son écouteur passe avant celui-ci)
   if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r));
   await pollEco();
+  pollStale();
   render();
 })();

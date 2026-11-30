@@ -38,7 +38,7 @@ Une étape préalable et huit étapes, **dans cet ordre**. Chaque étape reçoit
 zone sans savoir dans quel régime on est, ni un actif sans savoir quels circuits le traversent.
 
 ```
- 0. Mémoire         lire les analyses précédentes et les points de suivi ouverts (§11)
+ 0. Mémoire         lire la garde de fraîcheur, les analyses précédentes et les points de suivi ouverts (§11)
  A. Ingestion        articles en texte intégral → fiches → tri par zone et importance
  B. Régime           risk-on / risk-off : change le signe et le poids de presque tout le reste
  C. Circuits         cinq circuits d'interconnexion, avec les variations des actifs corrélés
@@ -373,6 +373,10 @@ Une analyse isolée recommence chaque jour de zéro, change d'avis au gré du br
 vérifier. La mémoire relie les analyses entre elles. Elle vit dans l'orchestrateur (`data/orchestrator.db`), pas
 dans le contexte d'un LLM.
 
+**Avant tout** : lire la garde de fraîcheur (`GET /api/freshness`, outil MCP `freshness_status`). Une donnée
+périmée ne sert pas de preuve : l'analyse la nomme, la remplace par une source à jour ou conclut sans elle, et une
+thèse qui en dépend ne peut pas être PRENDRE tant qu'elle reste périmée.
+
 **Avant d'analyser** : lire la mémoire de l'instrument (`GET /api/analyses/memory?instrument=USDCAD`, outil MCP
 `analysis_memory`). Elle rend :
 - les dernières analyses de l'instrument (décision, sens, phrase falsifiable, tableau final, note) ;
@@ -390,6 +394,12 @@ dans le contexte d'un LLM.
 **Règle de cohérence.** Changer de sens ou de décision exige un **fait nouveau nommé et daté**. Sans lui, la
 décision précédente tient : le bruit ne fait pas tourner une thèse. Inversement, un point de falsification atteint
 ferme la thèse, même si le reste de l'analyse lui reste favorable.
+
+**Ex ante.** L'analyse part des données, pas d'une thèse existante : les thèses émergent du rapport par zone et par
+actif (étapes D et E), et l'analyse dit aussi quels instruments ne présentent **aucun** écart exploitable.
+
+**Niveaux.** Une thèse qui conclut PRENDRE ou ATTENDRE porte ses niveaux (`levels` : entrée et zone, stop, objectif
+1, objectif 2, base écrite) selon la règle du plan (étape 3). Le desk les lit tels quels.
 
 **Points de suivi.** Chaque analyse en laisse trois à six : les conditions de falsification et les catalyseurs
 attendus, sous une forme vérifiable (« CPI services canadien de décembre > 3,5 % le 2026-12-16 : invalide »). Ils
@@ -450,6 +460,8 @@ des desks datés) et le dit.
 
 ## Historique
 
+- **0.4 — 2026-11-30** : garde de fraîcheur lue en premier (une donnée périmée ne prouve rien, une thèse qui en
+  dépend ne peut pas être PRENDRE) ; analyse ex ante, thèses qui émergent des rapports ; niveaux portés par la thèse.
 - **0.3 — 2026-11-30** : mémoire des analyses (§11) : lecture préalable, section 0 « Depuis la dernière
   analyse », règle de cohérence, points de suivi, enregistrement dans l'orchestrateur, bilan. Grille : critère
   « Continuité ». Interdits : revirement sans fait nouveau, amnésie.

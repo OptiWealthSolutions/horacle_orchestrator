@@ -17,7 +17,7 @@ from pathlib import Path
 
 import httpx
 
-from .. import store
+from .. import freshness, store
 from . import cached, hub, research, safe
 
 PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "PLAN_TRADING.md"
@@ -29,6 +29,9 @@ PLAN_DEFAULTS = {
     "cot_contre_max": 1.0, "retail_foule_max_pct": 70, "saison_t_max": 1.5,
 }
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
+# sources propres au desk qui, périmées, bloquent la checklist (les autres sont seulement signalées)
+DESK_FRESH_CRITICAL = {"Edge Finder (Hub)", "Cours (barre 1d LSE)", "Agenda ForexFactory (Hub)", "Retail (Hub)",
+                       "Saisonnalité (Hub)", "Consensus des zones (Hub)"}
 EVENTS_WINDOW_H = 48
 FX = re.compile(r"^[A-Z]{6}$")
 
@@ -281,6 +284,15 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
             "missing": any(i["ok"] is None for i in items + filters), "gap_atr": gap_atr}
 
 
+def add_freshness(cl: dict, stale: list[str]) -> dict:
+    """Case « données fraîches » (bloquante) : aucune source dont dépend la décision ne doit être périmée."""
+    item = {"key": "fraicheur", "ok": not stale, "label": "Données fraîches",
+            "why": "périmé : " + ", ".join(stale) if stale else "toutes les sources du desk sont à jour"}
+    cl["items"] = [i for i in cl["items"] if i["key"] != "fraicheur"] + [item]
+    cl["ok"] = cl["ok"] and not stale
+    return cl
+
+
 def _filters(plan: dict, sgn: int, cot: float | None, crowd_long_pct: float | None, seas: dict | None,
              notes: dict) -> list[dict]:
     """Filtres négatifs de la doctrine (§2 G), appliqués même s'ils pèsent déjà dans le score Edge Finder."""
@@ -311,6 +323,53 @@ def _short(err) -> str:
     if m:
         return f"HTTP {m.group(1)}"
     return s.splitlines()[0][:80] if s else ""
+
+
+THESIS_DECISIONS = ("PRENDRE", "ATTENDRE")
+GRADE_MIN = 75  # doctrine §10 : aucune thèse sous 75 n'entre dans le desk
+BALANCE_MIN = 3  # doctrine §8 : PRENDRE exige un solde d'au moins 3
+
+
+def analysis_theses(today: str | None = None) -> list[dict]:
+    """Thèses nées des analyses (doctrine) : la dernière analyse de chaque instrument, si elle est PRENDRE ou
+    ATTENDRE, porte des niveaux et n'a pas dépassé son horizon. Même forme que les thèses du Hub pour le desk."""
+    today = today or datetime.now(UTC).strftime("%Y-%m-%d")
+    latest: dict[str, dict] = {}
+    for a in store.analyses(days=90, limit=500):
+        if a.get("instrument") and a["instrument"] not in latest and a.get("kind") in ("these", "revue"):
+            latest[a["instrument"]] = a
+    out = []
+    for sym, a in latest.items():
+        lv = a.get("levels") or {}
+        if a.get("decision") not in THESIS_DECISIONS or not lv or (a.get("horizon_date") or "9999") < today:
+            continue
+        full = store.analysis(a["id"]) or {}
+        fals = [w["text"] for w in full.get("watch") or [] if w.get("kind") == "falsification"
+                and w.get("status") in ("open", "pending")]
+        out.append({"id": f"AN-{a['id']}", "analysis_id": a["id"], "source": "analyse", "ticker": sym,
+                    "title": a.get("verdict") or "", "status": a["decision"], "direction": a.get("direction"),
+                    "entry_price": lv.get("entry"), "entry_zone_low": lv.get("entry_low"),
+                    "entry_zone_high": lv.get("entry_high"), "invalidation_price": lv.get("stop"),
+                    "target_price": lv.get("tp1"), "target_price_2": lv.get("tp2"), "r_multiple": lv.get("r1"),
+                    "target_date": a.get("horizon_date"), "created_at": a.get("day"), "conclusion": a.get("summary"),
+                    "inval_potential": " · ".join(fals) or None, "levels_basis": lv.get("basis"),
+                    "decision": a["decision"], "grade": a.get("grade"), "veto": bool(a.get("veto")),
+                    "balance": a.get("balance"),
+                    "review": a.get("review")})
+    return out
+
+
+def add_analysis_case(cl: dict, t: dict) -> dict:
+    """Case « analyse validée » (bloquante) : PRENDRE, note ≥ 75, solde ≥ 3, aucun veto (doctrine §8 et §10)."""
+    g, b = t.get("grade"), t.get("balance")
+    ok = (t.get("decision") == "PRENDRE" and g is not None and g >= GRADE_MIN and b is not None
+          and b >= BALANCE_MIN and not t.get("veto"))
+    why = (f"décision {t.get('decision')}" + (f" · note {g:g}/100" if g is not None else " · note du contradicteur absente")
+           + (f" · solde {b:+g}" if b is not None else " · tableau absent") + (" · veto" if t.get("veto") else "")
+           + f" · exige PRENDRE, note ≥ {GRADE_MIN}, solde ≥ {BALANCE_MIN}, sans veto")
+    cl["items"] = [{"key": "analyse", "ok": ok, "label": "Analyse validée (doctrine)", "why": why}] + cl["items"]
+    cl["ok"] = cl["ok"] and ok
+    return cl
 
 
 def _last_analysis(sym: str) -> dict | None:
@@ -351,7 +410,10 @@ def overview(refresh: bool = False) -> dict:
     rt_age = _age_h(rt.get("asof")) if rt.get("ok") else None
     rt_fresh = rt_age is not None and rt_age <= lim
     rt_note = {} if rt_fresh or not rt.get("ok") else {"retail": f"donnée périmée ({rt_age or 0:.0f} h), ne bloque pas"}
-    live = [t for t in (th.get("theses") or []) if t.get("status") in LIVE_THESES] if th.get("ok") else []
+    # thèses nées des analyses d'abord (doctrine), puis celles du Hub s'il en reste
+    from_analyses = analysis_theses()
+    hub_live = [t for t in (th.get("theses") or []) if t.get("status") in LIVE_THESES] if th.get("ok") else []
+    live = from_analyses + [t for t in hub_live if (t.get("ticker") or "").upper() not in {x["ticker"] for x in from_analyses}]
     cands = [x for x in scores.values() if x.get("asset_class") in ("fx_major", "fx_cross")
              and abs(x.get("score") or 0) >= smin]
     cands.sort(key=lambda x: -abs(x.get("score") or 0))
@@ -373,7 +435,7 @@ def overview(refresh: bool = False) -> dict:
     theses_out = []
     for t in live:
         sym = (t.get("ticker") or "").upper()
-        direction = "long" if is_long(t.get("direction")) else "short"
+        direction = t["direction"] if t.get("source") == "analyse" else "long" if is_long(t.get("direction")) else "short"
         p = prices.get(sym) or {}
         row = scores.get(sym) or {}
         sc = row.get("score")
@@ -389,10 +451,13 @@ def overview(refresh: bool = False) -> dict:
                        cot=(row.get("components") or {}).get("cot"),
                        crowd_long_pct=(rt.get("long_pct") or {}).get(sym) if rt_fresh else None, notes=rt_note,
                        seas=(se.get("rows") or {}).get(sym) if se.get("ok") else None)
+        if t.get("source") == "analyse":
+            add_analysis_case(cl, t)
         theses_out.append({**{k: t.get(k) for k in ("id", "ticker", "title", "status", "horizon", "entry_price",
                                                      "entry_zone_low", "entry_zone_high", "invalidation_price",
                                                      "target_price", "target_price_2", "r_multiple", "target_date",
-                                                     "created_at", "conclusion", "inval_potential")},
+                                                     "created_at", "conclusion", "inval_potential", "source",
+                                                     "analysis_id", "levels_basis", "grade")},
                            "symbol": sym, "direction": direction, "score": sc, "price": p.get("price"),
                            "atr": p.get("atr"), "price_asof": p.get("asof"), "size": sz, "checklist": cl,
                            "events": upcoming(evs, ccys(sym), EVENTS_WINDOW_H), "analysis": _last_analysis(sym),
@@ -448,6 +513,12 @@ def overview(refresh: bool = False) -> dict:
         # une barre 1d datée d'aujourd'hui est la plus fraîche possible (le Hub la met à jour en séance)
         f["stale"] = bool(f["age_h"] is None or f["age_h"] > (lim + 24 if f.get("daily") else lim) or f.get("empty"))
 
+    # case « données fraîches » : sources du desk périmées ici, et sources critiques du Hub (garde de fraîcheur)
+    desk_stale = [f["name"] for f in fresh if f["stale"] and f["name"] in DESK_FRESH_CRITICAL]
+    hub_stale = [f"{i['label']} (Hub)" for i in freshness.critical_stale()]
+    stale_now = sorted(set(desk_stale + hub_stale))
+    for t in theses_out:
+        add_freshness(t["checklist"], stale_now)
     errors = {k: _short(v.get("error")) for k, v in (("theses", th), ("events", ev), ("consensus", co), ("alerts", al),
                                              ("retail", rt), ("seasonality", se), ("research", rs), ("news", rl)) if v.get("ok") is False}
     if ef is None:
@@ -463,7 +534,7 @@ def overview(refresh: bool = False) -> dict:
         "publications": pubs, "news": news,
         "journal": closed[:50], "stats": journal_stats(closed),
         "theses_kpis": (th.get("kpis") or {}).get("track_record"),
-        "freshness": fresh, "errors": errors,
+        "freshness": fresh, "stale_blocking": stale_now, "errors": errors,
     }
 
 
