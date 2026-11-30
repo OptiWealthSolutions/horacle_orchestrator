@@ -52,8 +52,9 @@ orchestrator/
   store.py               SQLite data/orchestrator.db : events, health_samples, digests
   backups.py             sauvegarde quotidienne des bases [[database]] (lecture seule), data/backups/
   digest.py              digest quotidien (SQLite + data/digests/AAAA-MM-JJ.md), affiché sur le Dashboard au-dessus des serveurs
-  refresh.py             actualisation commune (refresh_hours : 07:00, 12:00, 20:00) : chaque projet relance ce que son API
-                         expose, puis digest ; agent launchd io.horacle.refresh (rattrapé au réveil) + rattrapage par la boucle
+  refresh.py             actualisation commune (refresh_hours : 07:00, 12:00, 20:00) : services tombés relancés, puis chaque
+                         projet relance ce que son API expose (Hub : familles de données périmées puis modèles vieillis), puis
+                         digest ; agent launchd io.horacle.refresh (créneaux + passage 15 min qui recharge l'orchestrateur)
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
@@ -61,7 +62,9 @@ orchestrator/
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
                          corriger, journal, notification macOS, bannière UI, blocage du desk ; /api/freshness, MCP freshness_status
   analyses.py            mémoire des analyses macro (docs/DOCTRINE_ANALYSE.md §11) : enregistrement, fil par instrument,
-                         points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list
+                         points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
+                         daily et weekly macro (doctrine §14, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
+                         position du jour recalculée à chaque analyse ; articles Research : /api/research/articles?format=csv
   main.py                FastAPI : /api/* + UI statique
   mcp_server.py          serveur MCP stdio (client mince de l'API)
 web/                     index.html, style.css, app.js : sans build, vanilla JS ; paysages des tuiles

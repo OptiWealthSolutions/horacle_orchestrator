@@ -819,7 +819,8 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["desk", "Desk"], ["analyses", "Analyses"], ["daily", "Daily macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
+const MACRO_TABS = [["desk", "Desk"], ["analyses", "Analyses"], ["daily", "Daily macro"], ["weekly", "Weekly macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
+const MACRO_HIDDEN = { hubdaily: "daily" }; // rapport du Hub : rangé sous l'onglet Daily macro
 
 function efTable(ef) {
   const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
@@ -1425,7 +1426,7 @@ async function deskView(el, nav) {
 
 // ── mémoire des analyses (doctrine §11) : ce que les LLM ont conclu, jour après jour ─────────────────────────
 const AN_DEC = { PRENDRE: ["prendre", "pos"], ATTENDRE: ["attendre", "warn"], NE_PAS_PRENDRE: ["ne pas prendre", "neg"], PAS_DE_THESE: ["pas de thèse", ""] };
-const AN_KIND = { daily: "daily", these: "thèse", revue: "revue" };
+const AN_KIND = { daily: "daily", weekly: "weekly", these: "thèse", revue: "revue" };
 const AN_WATCH = { open: ["ouvert", "warn"], pending: ["en attente", "warn"], confirmed: ["confirmé", "pos"], invalidated: ["infirmé", "neg"], expired: ["caduc", ""], dropped: ["abandonné", ""] };
 const anDec = (d) => `<span class="badge ${(AN_DEC[d] || [])[1] || ""}">${esc((AN_DEC[d] || [d])[0])}</span>`;
 const anDir = (d) => (d ? dirBadge(d) : '<span class="faint">—</span>');
@@ -1550,14 +1551,78 @@ async function analysesView(el, nav, selId) {
   body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
 }
 
+// ── daily et weekly macro de la doctrine : la note du jour (ou de la semaine) et ce qu'elle fait résonner ──────
+const MACRO_NOTE = {
+  daily: { label: "Daily macro", hours: 24, what: "le daily du jour", none: "Aucun daily enregistré." },
+  weekly: { label: "Weekly macro", hours: 168, what: "le weekly de la semaine", none: "Aucun weekly enregistré." },
+};
+const longDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "—");
+
+function macroPosition(p) {
+  const today = p.today, th = p.theses || [];
+  return `${card(`Position du jour`, th.length ? table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], th.map((a) => `
+      <tr class="an-row" data-href="#macro/analyses/${int(a.id)}"><td class="nowrap"><b>${esc(pairTxt(a.instrument))}</b></td>
+      <td>${anDec(a.decision)}</td><td>${anDir(a.direction)}</td><td class="r">${a.grade == null ? "—" : int(a.grade)}</td>
+      <td class="r ${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</td><td class="nowrap muted">${esc(a.day)}</td></tr>`))
+      : `<div class="empty">Aucune thèse analysée sur ${int(p.days)} jours.</div>`,
+    { tag: `dernière analyse de chaque instrument · ${int(p.days)} j · ${int((p.active || []).length)} à prendre ou en attente` })}
+    ${card("Points de suivi ouverts", table(["Point de suivi", "Échéance"], (p.watch || []).map((w) => `<tr>
+      <td>${esc(w.text)}<div class="meta">${esc([w.instrument ? pairTxt(w.instrument) : "daily", w.kind].filter(Boolean).join(" · "))}</div></td>
+      <td class="nowrap ${w.due && w.due <= today ? "warn" : "muted"}">${esc(w.due || "—")}</td></tr>`), "Aucun point de suivi ouvert."),
+      { tag: `${int((p.watch || []).length)} ouverts · ${int((p.due || []).length)} échus · à trancher dans Analyses` })}`;
+}
+
+function macroDoc(n, kind) {
+  return `<article class="an-doc">
+    <div class="dk-th-head"><span class="dk-pair">${esc(MACRO_NOTE[kind].label)}</span><span class="muted">${esc(longDay(n.day))}</span>${anDec(n.decision)}
+      ${n.review ? `<span class="badge ${n.review === "acceptee" ? "ink" : n.review === "rejetee" ? "neg" : "warn"}">contradicteur : ${esc(n.review.replace("_", " "))}${n.grade != null ? ` · ${int(n.grade)}/100` : ""}</span>` : ""}</div>
+    ${n.verdict ? `<p class="an-verdict">${mdInline(n.verdict)}</p>` : ""}
+    ${n.regime ? `<p class="th-why"><span>Régime</span>${esc(n.regime)}</p>` : ""}
+    ${n.summary ? `<p class="th-why an-sum"><span>Résumé</span>${esc(n.summary)}</p>` : ""}
+    ${(n.reviewed || []).length ? `<h4 class="an-h an-h3">Points revus</h4>${anWatchTable(n.reviewed, { actions: false })}` : ""}
+    ${(n.watch || []).length ? `<h4 class="an-h an-h3">Points de suivi laissés</h4>${anWatchTable(n.watch)}` : ""}
+    ${n.body_md ? `<div class="an-body">${mdDoc(n.body_md)}</div>` : '<div class="empty">Texte complet non enregistré.</div>'}
+    ${(n.sources || []).length ? `<h4 class="an-h an-h3">Sources</h4><ol class="an-src">${n.sources.map((x) => `<li>${link(x.url, mdInline(x.title || x.url || "—"))} <span class="muted">${esc([x.origin, x.date].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>` : ""}
+    <div class="dk-th-foot"><span class="muted">enregistrée ${esc(anTime(n.created_at))} · ${esc([n.model, n.agent].filter(Boolean).join(" · ") || "modèle non précisé")} · doctrine d'analyse</span></div>
+  </article>`;
+}
+
+async function macroNoteView(el, nav, kind, selId) {
+  el.innerHTML = `<div id="v-body">${nav("")}<div class="subtab-body"><div class="skeleton">Lecture de ${esc(MACRO_NOTE[kind].what)}…</div></div></div>`;
+  const d = await api(`/api/macro/${kind}${selId ? `?id=${encodeURIComponent(selId)}` : ""}`);
+  const body = $("#v-body", el);
+  if (!body) return;
+  const M = MACRO_NOTE[kind], hist = d.history || [], n = d.note;
+  const opts = hist.map((h) => `<option value="${int(h.id)}" ${n && h.id === n.id ? "selected" : ""}>${esc(new Date(`${h.day}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
+  const csv = `/api/research/articles?hours=${M.hours}&format=csv`;
+  const right = `${hist.length > 1 ? `<select class="dm-date" aria-label="Note affichée">${opts}</select>` : ""}
+    <a class="muted" href="${csv}" title="catalogue Research Platform : rang, score, type, zones, accès, titre, url">articles ${int(M.hours)} h (CSV)</a>
+    ${kind === "daily" ? '<a class="muted" href="#macro/hubdaily">rapport du Hub</a>' : ""}`;
+  const late = kind === "daily" && d.late_days > 0 && !selId
+    ? `<div class="note note-warn">Dernier daily rédigé ${esc(longDay(hist[0].day))} : ${int(d.late_days)} jour${d.late_days > 1 ? "s" : ""} de retard. La tâche planifiée le rédige les jours ouvrés, Mac allumé ; sinon le demander à un agent (doctrine §14).</div>` : "";
+  body.innerHTML = `${nav(right)}<div class="subtab-body">
+    ${d.ok === false ? failed(d, M.label) : ""}${late}
+    <div class="mn-grid">
+      <div>${n ? macroDoc(n, kind) : `<div class="card"><div class="empty">${esc(M.none)} Un agent le rédige selon la doctrine (§14) et l'enregistre par
+        <span class="mono">analysis_save</span> (kind ${esc(kind)}).</div></div>`}</div>
+      <div>${d.position ? macroPosition(d.position) : ""}</div>
+    </div></div>`;
+  const sel = $(".dm-date", body);
+  if (sel) sel.onchange = (e) => { location.hash = `#macro/${kind}/${e.target.value}`; };
+  body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
+}
+
 VIEWS.hub = async (el, { refresh = false } = {}) => {
   const sub = (location.hash.slice(1).split("/")[1] || "");
-  const tab = MACRO_TABS.some(([k]) => k === sub) ? sub : (S.macroTab || "desk");
+  const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
   S.macroTab = tab;
-  if (tab === "desk" || tab === "analyses") {
+  const onTab = MACRO_HIDDEN[tab] || tab;
+  if (["desk", "analyses", "daily", "weekly"].includes(tab)) {
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === tab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
       <div class="subtabs-right">${rightHtml}</div></div>`;
-    return tab === "desk" ? deskView(el, nav) : analysesView(el, nav, location.hash.slice(1).split("/")[2]);
+    const selId = location.hash.slice(1).split("/")[2];
+    if (tab === "daily" || tab === "weekly") return macroNoteView(el, nav, tab, selId);
+    return tab === "desk" ? deskView(el, nav) : analysesView(el, nav, selId);
   }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
   const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
@@ -1573,14 +1638,14 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
     const count = { theses: live.length, scoreboard: z ? z.zones.length : null };
     const tabs = `<div class="subtabs">
-      <nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === tab ? "on" : ""}">${esc(label)}${count[k] ? `<span>${int(count[k])}</span>` : ""}</a>`).join("")}</nav>
+      <nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}${count[k] ? `<span>${int(count[k])}</span>` : ""}</a>`).join("")}</nav>
       <div class="subtabs-right"><span class="macro-sync">${d.models.map(status).join(" ")}<span class="muted">synchronisé avec le Hub · 60 s</span></span>
         ${btn("Recalculer les modèles", { act: "hub-refresh-all" }, "btn-ghost btn-sm")}</div></div>`;
 
     let content = "";
-    if (tab === "daily") {
+    if (tab === "hubdaily") {
       if (g.ok) {
-        content = dailyMacro(g);
+        content = `<div class="note">Rapport de recherche du Hub (gabarit du Hub, rédigé à part). La note de la doctrine est sous <a href="#macro/daily">Daily macro</a>.</div>${dailyMacro(g)}`;
       } else content = `<div class="note note-bad">Daily macro du Hub indisponible : ${esc(g.error || "—")}</div>`;
     } else if (tab === "theses") {
       content = th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc(th.error)}</div>` : `

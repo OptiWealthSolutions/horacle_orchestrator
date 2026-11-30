@@ -788,6 +788,9 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .an-src { margin: 0; padding-left: 22px; font-size: 12px; line-height: 1.6; }
 .an-src a { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 1500px) { .an-grid { grid-template-columns: 1fr; } }
+/* daily et weekly macro : la note à gauche, la position du jour à droite */
+.mn-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1100px) { .mn-grid { grid-template-columns: 1fr; } .mn-grid > div:last-child { order: -1; } }
 @media (max-width: 800px) { .kpi-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ── garde de fraîcheur : bannière sur toutes les pages ── */

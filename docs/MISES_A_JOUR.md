@@ -6,6 +6,19 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-30
 
+- **D0** — **Daily et weekly macro de la doctrine** (v0.5, §14) : notes générales sans instrument (kind `daily`,
+  nouveau kind `weekly`), gabarits, **position du jour** recalculée à chaque nouvelle analyse (dernière analyse de
+  chaque instrument sur 14 jours, points de suivi ouverts et échus). Onglets **Macro › Daily macro** (la note de la
+  doctrine, retard signalé ; le rapport du Hub reste sous `#macro/hubdaily`) et **Macro › Weekly macro** ; route
+  `/api/macro/{daily|weekly}`, outil MCP `macro_note`. **Articles de Research** : `/api/research/articles`
+  (`format=csv` en téléchargement), outil MCP `articles_catalog`, lien CSV dans les deux onglets. Runbook
+  `docs/RUNBOOK_MACRO.md` et tâches planifiées de Claude (daily lun-ven vers 07:50, weekly samedi vers 09:40).
+  **Actualisation** : chaque créneau relance d'abord les services tombés (launchd déchargé, serveur arrêté ; jamais
+  l'app Horacle OS), puis, pour le Hub, les familles de données périmées ou de plus de 4 h (attente de leur nouvelle
+  exécution) et tous les modèles de plus de 4 h ou en erreur (3 à la fois, attente de la fin du calcul) ; détail et
+  échecs au journal `refresh:hub`. Agent `io.horacle.refresh` : passage toutes les 15 min qui recharge
+  l'orchestrateur s'il a été déchargé de launchd (cas du 30/11 à 17:03) et rattrape le créneau échu.
+  *(Horacle Orchestrator · feature/daily-weekly-macro · Claude Code)*
 - **D0** — **Garde de fraîcheur** (`orchestrator/freshness.py`) : toutes les 5 minutes, lecture de la garde du Hub
   (`/api/status`, 48 sources) et de la santé de Research. Chaque source qui passe périmée ou en échec produit une
   ligne ERROR `[STALE]` (âge, seuil, détail, **où corriger**), un événement `fresh:<source>` au journal et une

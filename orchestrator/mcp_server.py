@@ -176,7 +176,8 @@ def analysis_list(instrument: str = "", kind: str = "", days: int = 60) -> dict:
 @mcp.tool()
 def analysis_save(analysis: dict) -> dict:
     """Enregistre une analyse (doctrine §11), y compris « pas de thèse ». Champs :
-    kind (daily | these | revue), instrument (USDCAD, XAUUSD, NAS100 ; facultatif pour un daily),
+    kind (daily | weekly | these | revue), instrument (USDCAD, XAUUSD, NAS100 ; facultatif pour un daily ou un
+    weekly, gabarits §13 de la doctrine),
     direction (long | short), decision (PRENDRE | ATTENDRE | NE_PAS_PRENDRE | PAS_DE_THESE),
     conviction (faible | moyenne | forte), verdict (phrase falsifiable), summary (3 phrases), regime,
     body_md (analyse complète en markdown, gabarit §6), pros_cons ([{reason, side: POUR|CONTRE, weight: 1|2|3|"veto",
@@ -191,6 +192,30 @@ def analysis_save(analysis: dict) -> dict:
     if r.status_code >= 400:
         return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
     return r.json()
+
+
+@mcp.tool()
+def macro_note(kind: str = "daily", id: int = 0) -> dict:
+    """Daily ou weekly macro de la doctrine (kind = daily | weekly) : la note (par défaut la plus récente), retard en
+    jours, historique, et la position du jour (dernière analyse de chaque instrument sur 14 jours, points de suivi
+    ouverts et échus) que la note doit faire résonner."""
+    return _get(f"/api/macro/{kind}", **({"id": id} if id else {}))
+
+
+@mcp.tool()
+def articles_catalog(hours: int = 24, min_score: float = 0, types: str = "", zone: str = "",
+                     collapse: bool = False, csv: bool = False) -> dict:
+    """Catalogue des articles de Research Platform sur `hours` heures (24 pour un daily, 168 pour un weekly) :
+    rang, ref, score Qwen (0-100, aide au tri, pas un jugement), type (data, cb, policy, flows, supply, geo,
+    opinion, market, research, company, other), thèmes, zones, actifs, accès au texte (full, abstract, gated,
+    unread), doublons (grp, dup_n), titre, url. Lire ensuite le texte intégral : Research `/mcp/paper_fulltext`.
+    csv=True renvoie le CSV brut (champ csv)."""
+    params = {"hours": hours, "collapse": str(collapse).lower(), "format": "csv" if csv else "json"}
+    params.update({k: v for k, v in (("min_score", min_score), ("types", types), ("zone", zone)) if v})
+    if csv:
+        r = httpx.get(f"{BASE}/api/research/articles", params=params, timeout=90)
+        return {"ok": r.status_code < 400, "csv": r.text} if r.status_code < 400 else {"ok": False, "error": r.text[:300]}
+    return _get("/api/research/articles", **params)
 
 
 def main() -> None:

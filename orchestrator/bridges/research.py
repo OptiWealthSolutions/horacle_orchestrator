@@ -134,3 +134,42 @@ def ingest() -> dict:
     r = httpx.post(f"{BASE}/mcp/ingest_trigger", timeout=TIMEOUT)
     r.raise_for_status()
     return {"ok": True, "result": r.json()}
+
+
+CATALOG_HOURS = 24  # fenêtre par défaut du catalogue d'articles (le daily lit 24 h, le weekly 168 h)
+CATALOG_TIMEOUT = 60.0  # le catalogue calcule les embeddings des nouveaux articles à la demande
+
+
+def _catalog_params(hours: int, min_score: float | None, types: str | None, zone: str | None, collapse: bool) -> dict:
+    p: dict = {"hours": max(1, min(int(hours), 24 * 14)), "collapse": str(bool(collapse)).lower()}
+    if min_score is not None:
+        p["min_score"] = min_score
+    if types:
+        p["types"] = types
+    if zone:
+        p["zone"] = zone
+    return p
+
+
+@safe
+@cached(300)
+def articles(hours: int = CATALOG_HOURS, min_score: float | None = None, types: str | None = None,
+             zone: str | None = None, collapse: bool = False) -> dict:
+    """Catalogue des articles (`/mcp/articles_catalog`) : classement Qwen, type, zones, accès au texte, doublons."""
+    r = httpx.get(f"{BASE}/mcp/articles_catalog", timeout=CATALOG_TIMEOUT,
+                  params={**_catalog_params(hours, min_score, types, zone, collapse), "format": "json"})
+    r.raise_for_status()
+    d = r.json()
+    return {"ok": True, "window": d.get("window"), "filters": d.get("filters"), "coverage": d.get("coverage"),
+            "count": d.get("count"), "articles": d.get("articles") if isinstance(d.get("articles"), list) else [],
+            "method": d.get("method")}
+
+
+@safe
+def articles_csv(hours: int = CATALOG_HOURS, min_score: float | None = None, types: str | None = None,
+                 zone: str | None = None, collapse: bool = False) -> dict:
+    """Même catalogue en CSV (rank, ref, score, type, themes, zones, assets, access, … , title, url), tel quel."""
+    r = httpx.get(f"{BASE}/mcp/articles_catalog", timeout=CATALOG_TIMEOUT,
+                  params={**_catalog_params(hours, min_score, types, zone, collapse), "format": "csv"})
+    r.raise_for_status()
+    return {"ok": True, "csv": r.text, "rows": max(0, r.text.count("\n") - 1)}

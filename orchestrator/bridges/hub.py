@@ -57,6 +57,36 @@ def refresh(model_id: str) -> dict:
     return {"ok": True, "model": model_id, "status": body.get("status", "ok") if isinstance(body, dict) else "ok"}
 
 
+@safe
+def model_status(model_id: str) -> dict:
+    st = _get(f"/api/status/{model_id}")
+    return {"ok": True, "model": model_id, "status": st.get("status"), "computed_at": st.get("computed_at"),
+            "cache_age_hours": st.get("cache_age_hours"), "error": st.get("ref") if st.get("status") == "error" else None}
+
+
+@safe
+def data_tiers() -> dict:
+    """Familles de données du planificateur du Hub (`/api/admin/data/schedule`) croisées avec la fraîcheur
+    (`/api/status`, sources `data:<famille>`) : dernière exécution, âge, cadence, périmé ou non."""
+    sched = _get("/api/admin/data/schedule")
+    st = {s["id"]: s for s in (_get("/api/status").get("sources") or [])}
+    out = []
+    for t in sched.get("tiers") or []:
+        src = st.get(f"data:{t['id']}") or {}
+        out.append({"id": t["id"], "label": t.get("label"), "last_run": t.get("last_run"), "next_run": t.get("next_run"),
+                    "cadence": src.get("cadence"), "age_hours": src.get("age_hours"), "status": src.get("status"),
+                    "stale": bool(src.get("stale")), "refreshable": src.get("refreshable", True)})
+    return {"ok": True, "tiers": out}
+
+
+@safe
+def refresh_tier(tier_id: str) -> dict:
+    """Relance une famille de données du Hub (tâche de fond côté Hub : la réponse revient tout de suite)."""
+    r = httpx.post(f"{BASE}/api/admin/data/refresh/{tier_id}", timeout=TIMEOUT)
+    r.raise_for_status()
+    return {"ok": True, "tier": tier_id}
+
+
 def _strip_md(s: str) -> str:
     return s.replace("**", "").replace("`", "")
 
