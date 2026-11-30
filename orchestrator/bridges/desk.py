@@ -21,10 +21,12 @@ from .. import store
 from . import cached, hub, research, safe
 
 PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "PLAN_TRADING.md"
+DOCTRINE_PATH = PLAN_PATH.with_name("DOCTRINE_ANALYSE.md")
 PLAN_DEFAULTS = {
     "version": "?", "capital_eur": 0.0, "risque_par_trade_pct": 1.0, "risque_ouvert_max_pct": 3.0, "positions_max": 3,
     "score_min": 5, "veto_catalyseur_h": 2, "ecart_entree_max_atr": 1.0, "tp1_part_pct": 50, "time_stop_j": 20,
     "disjoncteur_dd_pct": 10, "fraicheur_max_h": 26,
+    "cot_contre_max": 1.0, "retail_foule_max_pct": 70, "saison_t_max": 1.5,
 }
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
 EVENTS_WINDOW_H = 48
@@ -118,12 +120,23 @@ def thesis_alerts() -> dict:
 
 
 @safe
-@cached(900)
-def live_quality() -> dict:
-    """Mesure live des signaux réellement émis (Hub, `/api/signal_log/live`) et bilan des thèses closes."""
-    d = _hub("/api/signal_log/live", timeout=20.0)
-    models = [{k: m.get(k) for k in ("model", "n_scored", "hit_rate", "ic", "status")} for m in d.get("models") or []]
-    return {"ok": True, "span": d.get("span"), "horizon_d": d.get("horizon_d"), "models": models}
+@cached(300)
+def retail() -> dict:
+    """Part de la foule retail longue par instrument (Hub, `/api/retail_sentiment`), telle quelle."""
+    d = _hub("/api/retail_sentiment")
+    return {"ok": True, "asof": d.get("fetched_at"), "source": d.get("source"),
+            "long_pct": {(x.get("symbol") or "").replace("/", "").upper(): x.get("long_pct")
+                         for x in d.get("instruments") or [] if x.get("long_pct") is not None}}
+
+
+@safe
+@cached(3600)
+def seasonality() -> dict:
+    """Saisonnalité du mois en cours sur 10 ans (Hub, `/api/seasonality/scanner`) : moyenne, réussite, t."""
+    d = _hub("/api/seasonality/scanner", timeout=20.0)
+    return {"ok": True, "asof": d.get("as_of"), "month": (d.get("labels") or {}).get("month_now"),
+            "rows": {(x.get("symbol") or "").replace("/", "").upper(): x.get("month_now")
+                     for x in d.get("rows") or [] if x.get("month_now")}}
 
 
 @safe
@@ -234,8 +247,14 @@ def journal_stats(closed: list[dict]) -> dict:
 # ── checklist du plan ──────────────────────────────────────────────────────────────────────────────
 
 def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict], px: float | None, atr: float | None,
-              entry: float | None, zone: tuple | None, acct: dict, new_risk: float | None) -> dict:
-    """Les quatre cases de l'étape 4. Chaque case : ok (True / False / None = donnée absente) et le pourquoi."""
+              entry: float | None, zone: tuple | None, acct: dict, new_risk: float | None,
+              cot: float | None = None, crowd_long_pct: float | None = None, seas: dict | None = None,
+              notes: dict | None = None) -> dict:
+    """Les cases de l'étape 4 : quatre conditions, puis trois filtres négatifs (COT, retail, saisonnalité).
+
+    Chaque case : ok (True / False / None = donnée absente) et le pourquoi. Une condition absente bloque ; un filtre
+    absent est signalé mais ne bloque pas (il ne peut bloquer que sur une donnée qui va contre le trade).
+    """
     smin = float(plan["score_min"])
     sgn = 1 if direction == "long" else -1
     c1 = None if score is None else (score * sgn >= smin)
@@ -256,8 +275,31 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
         {"key": "risque", "ok": c4, "label": "Risque ouvert et nombre de positions",
          "why": f"{acct['n_open']}/{acct['positions_max']} positions · reste {max(0, room):.0f} €"},
     ]
-    return {"items": items, "ok": all(i["ok"] is True for i in items),
-            "missing": any(i["ok"] is None for i in items), "gap_atr": gap_atr}
+    filters = _filters(plan, sgn, cot, crowd_long_pct, seas, notes or {})
+    return {"items": items + filters,
+            "ok": all(i["ok"] is True for i in items) and not any(f["ok"] is False for f in filters),
+            "missing": any(i["ok"] is None for i in items + filters), "gap_atr": gap_atr}
+
+
+def _filters(plan: dict, sgn: int, cot: float | None, crowd_long_pct: float | None, seas: dict | None,
+             notes: dict) -> list[dict]:
+    """Filtres négatifs de la doctrine (§2 G), appliqués même s'ils pèsent déjà dans le score Edge Finder."""
+    cmax, rmax, tmax = float(plan["cot_contre_max"]), float(plan["retail_foule_max_pct"]), float(plan["saison_t_max"])
+    # composante COT de l'Edge Finder : contribution signée au score (positive = haussière pour l'instrument)
+    c_ok = None if cot is None else not (cot * sgn <= -cmax)
+    crowd = None if crowd_long_pct is None else (crowd_long_pct if sgn > 0 else 100 - crowd_long_pct)
+    r_ok = None if crowd is None else crowd < rmax
+    mean, t = (seas or {}).get("mean"), (seas or {}).get("t")
+    s_ok = None if mean is None or t is None else not (mean * sgn < 0 and abs(t) >= tmax)
+    na = "indisponible, ne bloque pas"
+    return [
+        {"key": "cot", "filter": True, "ok": c_ok, "label": "Filtre COT",
+         "why": na if cot is None else f"composante {cot * sgn:+.2f} dans le sens · bloque à {-cmax:+g}"},
+        {"key": "retail", "filter": True, "ok": r_ok, "label": "Filtre retail",
+         "why": notes.get("retail", na) if crowd is None else f"{crowd:.0f} % de la foule dans le sens · bloque à {rmax:g} %"},
+        {"key": "saison", "filter": True, "ok": s_ok, "label": "Filtre saisonnalité",
+         "why": na if s_ok is None else f"mois : {mean * sgn:+.2f} % dans le sens · t {t:+.2f} · bloque contre à |t| ≥ {tmax:g}"},
+    ]
 
 
 # ── vue ────────────────────────────────────────────────────────────────────────────────────────────
@@ -269,6 +311,13 @@ def _short(err) -> str:
     if m:
         return f"HTTP {m.group(1)}"
     return s.splitlines()[0][:80] if s else ""
+
+
+def _last_analysis(sym: str) -> dict | None:
+    """Dernière analyse enregistrée de l'instrument (mémoire, doctrine §11), en résumé."""
+    a = store.last_analysis(sym)
+    return {k: a.get(k) for k in ("id", "day", "kind", "decision", "direction", "grade", "balance", "veto", "verdict",
+                                  "watch_open")} if a else None
 
 
 def _scores(ef: dict | None) -> dict[str, dict]:
@@ -286,16 +335,22 @@ def overview(refresh: bool = False) -> dict:
         f_ev = ex.submit(events, refresh=refresh)
         f_co = ex.submit(consensus, refresh=refresh)
         f_al = ex.submit(thesis_alerts, refresh=refresh)
-        f_lq = ex.submit(live_quality)
+        f_rt = ex.submit(retail, refresh=refresh)
+        f_se = ex.submit(seasonality, refresh=refresh)
         f_rs = ex.submit(publications, 7, INSTITUTIONS, "date", refresh=refresh)
         f_rl = ex.submit(publications, 2, ("macro_news",), "impact", 200, refresh=refresh)
         ef, ef_meta = f_ef.result()
-        th, ev, co, al, lq, rs, rl = (f.result() for f in (f_th, f_ev, f_co, f_al, f_lq, f_rs, f_rl))
+        th, ev, co, al, rt, se, rs, rl = (f.result() for f in (f_th, f_ev, f_co, f_al, f_rt, f_se, f_rs, f_rl))
     scores = _scores(ef)
     evs = ev.get("by_ccy") if ev.get("ok") else {}
     acct = account(plan, closed, open_)
     smin = float(plan["score_min"])
 
+    lim = float(plan["fraicheur_max_h"])
+    # une foule lue il y a des jours ne dit rien du positionnement actuel : le filtre retail la tient pour absente
+    rt_age = _age_h(rt.get("asof")) if rt.get("ok") else None
+    rt_fresh = rt_age is not None and rt_age <= lim
+    rt_note = {} if rt_fresh or not rt.get("ok") else {"retail": f"donnée périmée ({rt_age or 0:.0f} h), ne bloque pas"}
     live = [t for t in (th.get("theses") or []) if t.get("status") in LIVE_THESES] if th.get("ok") else []
     cands = [x for x in scores.values() if x.get("asset_class") in ("fx_major", "fx_cross")
              and abs(x.get("score") or 0) >= smin]
@@ -320,7 +375,8 @@ def overview(refresh: bool = False) -> dict:
         sym = (t.get("ticker") or "").upper()
         direction = "long" if is_long(t.get("direction")) else "short"
         p = prices.get(sym) or {}
-        sc = (scores.get(sym) or {}).get("score")
+        row = scores.get(sym) or {}
+        sc = row.get("score")
         entry, stop = t.get("entry_price"), t.get("invalidation_price")
         # entrée au marché (plan, étape 3) : la taille se calcule au cours, à défaut au prix de la thèse
         at = p.get("price") or entry
@@ -329,14 +385,17 @@ def overview(refresh: bool = False) -> dict:
         cl = checklist(plan, direction=direction, score=sc, evs=upcoming(evs, ccys(sym), EVENTS_WINDOW_H),
                        px=p.get("price"), atr=p.get("atr"), entry=entry,
                        zone=(t.get("entry_zone_low"), t.get("entry_zone_high")), acct=acct,
-                       new_risk=sz.get("risk_actual") if sz.get("ok") else None)
+                       new_risk=sz.get("risk_actual") if sz.get("ok") else None,
+                       cot=(row.get("components") or {}).get("cot"),
+                       crowd_long_pct=(rt.get("long_pct") or {}).get(sym) if rt_fresh else None, notes=rt_note,
+                       seas=(se.get("rows") or {}).get(sym) if se.get("ok") else None)
         theses_out.append({**{k: t.get(k) for k in ("id", "ticker", "title", "status", "horizon", "entry_price",
                                                      "entry_zone_low", "entry_zone_high", "invalidation_price",
                                                      "target_price", "target_price_2", "r_multiple", "target_date",
                                                      "created_at", "conclusion", "inval_potential")},
                            "symbol": sym, "direction": direction, "score": sc, "price": p.get("price"),
                            "atr": p.get("atr"), "price_asof": p.get("asof"), "size": sz, "checklist": cl,
-                           "events": upcoming(evs, ccys(sym), EVENTS_WINDOW_H),
+                           "events": upcoming(evs, ccys(sym), EVENTS_WINDOW_H), "analysis": _last_analysis(sym),
                            "is_open": any(o["symbol"] == sym for o in open_)})
 
     positions = []
@@ -379,9 +438,10 @@ def overview(refresh: bool = False) -> dict:
          "note": " · ".join(price_asof)},
         {"name": "Agenda ForexFactory (Hub)", "at": ev.get("read_at") if ev.get("ok") else None, "read": True,
          "note": f"{n_events} publications lues", "empty": ev.get("ok") and n_events == 0},
+        {"name": "Retail (Hub)", "at": rt.get("asof") if rt.get("ok") else None},
+        {"name": "Saisonnalité (Hub)", "at": se.get("asof") if se.get("ok") else None, "daily": True},
         {"name": "Publications (Research)", "at": max([x.get("published") or "" for x in pubs + news] or [""]) or None},
     ]
-    lim = float(plan["fraicheur_max_h"])
     for f in fresh:
         if f.get("age_h") is None:
             f["age_h"] = _age_h(f["at"])
@@ -389,7 +449,7 @@ def overview(refresh: bool = False) -> dict:
         f["stale"] = bool(f["age_h"] is None or f["age_h"] > (lim + 24 if f.get("daily") else lim) or f.get("empty"))
 
     errors = {k: _short(v.get("error")) for k, v in (("theses", th), ("events", ev), ("consensus", co), ("alerts", al),
-                                             ("research", rs), ("news", rl)) if v.get("ok") is False}
+                                             ("retail", rt), ("seasonality", se), ("research", rs), ("news", rl)) if v.get("ok") is False}
     if ef is None:
         errors["edge_finder"] = _short(ef_meta.get("error") or ef_meta.get("status"))
     return {
@@ -402,7 +462,7 @@ def overview(refresh: bool = False) -> dict:
         "agenda": upcoming(evs, focus or sorted(evs), EVENTS_WINDOW_H), "focus": focus,
         "publications": pubs, "news": news,
         "journal": closed[:50], "stats": journal_stats(closed),
-        "live_quality": lq if lq.get("ok") else None, "theses_kpis": (th.get("kpis") or {}).get("track_record"),
+        "theses_kpis": (th.get("kpis") or {}).get("track_record"),
         "freshness": fresh, "errors": errors,
     }
 

@@ -819,7 +819,7 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["desk", "Desk"], ["daily", "Daily macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
+const MACRO_TABS = [["desk", "Desk"], ["analyses", "Analyses"], ["daily", "Daily macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
 
 function efTable(ef) {
   const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
@@ -1236,6 +1236,7 @@ function thesisDesk(t, d) {
       <div><span>Taille au cours</span><b>${sz.ok ? `${num(sz.lots, 2)} lot` : "—"}</b><i>${sz.ok ? `risque ${num(sz.risk_actual, 0)} €` : esc(sz.error || sz.status || "")}</i></div>
     </div>
     <div class="dk-check">${cl.items.map((i) => `<div>${okBadge(i.ok)}<span>${esc(i.label)}</span><i>${esc(i.why)}</i></div>`).join("")}</div>
+    ${t.analysis ? `<p class="th-why"><span>Dernière analyse</span><a href="#macro/analyses/${int(t.analysis.id)}">${esc(t.analysis.day)}</a> ${anDec(t.analysis.decision)}${t.analysis.direction && t.analysis.direction !== t.direction ? ` <b class="neg">sens ${esc(t.analysis.direction)}, contraire à la thèse</b>` : ""} · note ${t.analysis.grade == null ? "—" : int(t.analysis.grade)} · solde ${t.analysis.balance == null ? "—" : signed(t.analysis.balance, 1)}${t.analysis.watch_open ? ` · ${int(t.analysis.watch_open)} point(s) de suivi ouverts` : ""}${t.analysis.verdict ? `<br>${esc(t.analysis.verdict)}` : ""}</p>` : `<p class="th-why"><span>Dernière analyse</span>aucune enregistrée : <a href="#macro/analyses">doctrine §11</a></p>`}
     ${t.conclusion ? `<p class="th-why"><span>Plan du Hub</span>${esc(t.conclusion)}</p>` : ""}
     ${t.inval_potential ? `<p class="th-why"><span>Invalidation</span>${esc(t.inval_potential)}</p>` : ""}
     <div class="dk-th-foot"><span class="muted">ouverte ${esc(day(t.created_at))} · échéance ${esc(day(t.target_date))} · cours au ${esc(t.price_asof || "—")}</span>
@@ -1271,10 +1272,8 @@ function journalBlock(d) {
 }
 
 function liveQuality(d) {
-  const lq = d.live_quality, tk = d.theses_kpis;
-  const ef = lq ? (lq.models || []).find((m) => m.model === "edge_finder") : null;
+  const tk = d.theses_kpis;
   return `<div class="dk-quality">
-    ${ef ? `<div><span>Edge Finder en live</span><b>${num(ef.hit_rate, 1)} %</b><i>réussite · IC ${signed(ef.ic, 3)} · ${int(ef.n_scored)} signaux · ${esc(lq.span || "")} · ${int(lq.horizon_d)} j</i></div>` : ""}
     ${tk ? `<div><span>Thèses du Hub closes</span><b class="${sign(tk.expectancy_r)}">${signed(tk.expectancy_r, 2)} R</b><i>espérance · ${int(tk.n_closed)} closes · réussite ${num(tk.hit_rate_pct, 0)} % · PF ${num(tk.profit_factor, 2)}</i></div>` : ""}
     <div><span>Ce compte</span><b class="${sign(d.stats.avg_r)}">${d.stats.avg_r == null ? "—" : `${signed(d.stats.avg_r, 2)} R`}</b><i>${int(d.stats.n)} trades journalisés · la mesure qui compte</i></div>
   </div>`;
@@ -1300,7 +1299,7 @@ function deskHtml(d) {
       ${card("Fil macro", d.news.length ? paperList(d.news, { showImpact: true }) : `<div class="empty">Rien sur ces devises depuis 2 jours.</div>`, { tag: "Research Platform · 2 j · par impact" })}
     </div>
 
-    <div class="block-head"><h3>2 · 3 · 4 · Thèses, niveaux et checklist</h3><span class="muted">niveaux de la thèse du Hub · taille par le Hub pour ${num(d.account.risk_eur, 0)} € de risque · une case vide = pas de trade</span>
+    <div class="block-head"><h3>2 · 3 · 4 · Thèses, niveaux et checklist</h3><span class="muted">thèse selon la doctrine d'analyse · niveaux de la thèse du Hub · taille par le Hub pour ${num(d.account.risk_eur, 0)} € de risque · une condition vide ou un filtre déclenché = pas de trade</span>
       <span class="dk-head-act">${btn("Saisir une position", { act: "desk-open", plan: 0 }, "btn-ghost btn-sm")}</span></div>
     ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse en cours ou en attente dans le Hub.</div>`}
 
@@ -1309,8 +1308,9 @@ function deskHtml(d) {
 
     <div class="block-head"><h3>6 · Journal</h3><span class="muted">R × risque engagé = P&L · plan respecté ou non</span></div>
     ${card("Trades clos", journalBlock(d))}
-    ${card("Mesure live", liveQuality(d), { tag: "signaux réellement émis, pas un backtest" })}
-    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/PLAN_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}</div>`;
+    ${card("Mesure live", liveQuality(d), { tag: "thèses closes et journal de ce compte" })}
+    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/PLAN_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}
+      · doctrine d'analyse <a href="/api/desk/doctrine" target="_blank" rel="noopener">docs/DOCTRINE_ANALYSE.md</a></div>`;
 }
 
 // Fenêtre de saisie (ouverture, clôture) : un seul <dialog>, construit à la demande
@@ -1421,14 +1421,142 @@ async function deskView(el, nav) {
   S.timers.push(setInterval(() => { const r = $(".dk-read", el); if (r && d) r.textContent = `lu ${ago(d.read_at)} · relu toutes les 60 s`; }, 10000));
 }
 
+
+// ── mémoire des analyses (doctrine §11) : ce que les LLM ont conclu, jour après jour ─────────────────────────
+const AN_DEC = { PRENDRE: ["prendre", "pos"], ATTENDRE: ["attendre", "warn"], NE_PAS_PRENDRE: ["ne pas prendre", "neg"], PAS_DE_THESE: ["pas de thèse", ""] };
+const AN_KIND = { daily: "daily", these: "thèse", revue: "revue" };
+const AN_WATCH = { open: ["ouvert", "warn"], pending: ["en attente", "warn"], confirmed: ["confirmé", "pos"], invalidated: ["infirmé", "neg"], expired: ["caduc", ""], dropped: ["abandonné", ""] };
+const anDec = (d) => `<span class="badge ${(AN_DEC[d] || [])[1] || ""}">${esc((AN_DEC[d] || [d])[0])}</span>`;
+const anDir = (d) => (d ? dirBadge(d) : '<span class="faint">—</span>');
+const anWatchBadge = (st) => `<span class="badge ${(AN_WATCH[st] || [])[1] || ""}">${esc((AN_WATCH[st] || [st])[0])}</span>`;
+const anDay = (ts) => (ts ? new Date(ts * 1000).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—");
+const anTime = (ts) => (ts ? new Date(ts * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
+
+// markdown des analyses : titres, tableaux, listes, paragraphes ; tout est échappé par mdInline
+function mdDoc(text) {
+  const lines = String(text || "").split("\n");
+  let out = "", para = [], list = [], tbl = [];
+  const flushP = () => { if (para.length) { out += `<p>${mdInline(para.join(" "))}</p>`; para = []; } };
+  const flushL = () => { if (list.length) { out += `<ul class="dm-list">${list.map((l) => `<li>${mdInline(l)}</li>`).join("")}</ul>`; list = []; } };
+  const flushT = () => {
+    if (!tbl.length) return;
+    const rows = tbl.filter((r) => !/^\|?\s*:?-{2,}/.test(r)).map((r) => r.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()));
+    if (rows.length) out += dmTable({ headers: rows[0], rows: rows.slice(1) });
+    tbl = [];
+  };
+  const flush = () => { flushP(); flushL(); flushT(); };
+  for (const raw of lines) {
+    const l = raw.trim();
+    if (!l) { flush(); continue; }
+    if (l.startsWith("|")) { flushP(); flushL(); tbl.push(l); continue; }
+    flushT();
+    const h = l.match(/^(#{1,6})\s+(.*)$/);
+    if (h) { flushP(); flushL(); out += `<h4 class="an-h an-h${Math.min(h[1].length, 4)}">${mdInline(h[2])}</h4>`; continue; }
+    const li = l.match(/^(?:[-•*]|\d+[.)])\s+(.*)$/);
+    if (li) { flushP(); list.push(li[1]); continue; }
+    flushL(); para.push(l);
+  }
+  flush();
+  return out;
+}
+
+function anList(rows, sel) {
+  return table(["Date", "Instrument", "Type", "Décision", "Sens", ">Solde", ">Note", ">Depuis", ">Suivi"], rows.map((a) => `
+    <tr class="an-row ${a.id === sel ? "on" : ""}" data-href="#macro/analyses/${int(a.id)}">
+      <td class="nowrap muted">${esc(anDay(a.created_at))}</td>
+      <td class="nowrap"><b>${esc(a.instrument ? pairTxt(a.instrument) : "toutes")}</b></td>
+      <td>${esc(AN_KIND[a.kind] || a.kind)}</td><td>${anDec(a.decision)}${(a.warnings || []).length ? ' <span class="badge warn" title="la décision contredit le tableau">!</span>' : ""}</td>
+      <td>${anDir(a.direction)}</td>
+      <td class="r ${sign(a.balance)}">${a.balance == null ? "—" : signed(a.balance, 1)}${a.veto ? ' <span class="neg">veto</span>' : ""}</td>
+      <td class="r">${a.grade == null ? "—" : int(a.grade)}</td>
+      <td class="r ${sign(a.move_pct)}" title="mouvement du cours depuis l'analyse, signé par son sens">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</td>
+      <td class="r">${a.watch_open ? int(a.watch_open) : '<span class="faint">0</span>'}</td></tr>`),
+  "Aucune analyse enregistrée pour ce filtre.");
+}
+
+function anWatchTable(items, { actions = true } = {}) {
+  return table(["Point de suivi", "Type", "Échéance", "Statut", actions ? "" : "Résolution"], items.map((w) => `<tr>
+    <td>${esc(w.text)}${w.resolution && actions ? `<div class="meta">${esc(w.resolution)}</div>` : ""}</td><td class="muted">${esc(w.kind || "—")}</td>
+    <td class="nowrap ${w.due && w.due <= new Date().toISOString().slice(0, 10) && ["open", "pending"].includes(w.status) ? "warn" : "muted"}">${esc(w.due || "—")}</td>
+    <td>${anWatchBadge(w.status)}</td>
+    <td class="nowrap">${actions ? (["open", "pending"].includes(w.status) ? ["confirmé", "infirmé", "caduc"].map((st) => btn(st, { act: "an-watch", id: w.id, status: st }, "btn-ghost btn-xs")).join(" ") : "") : esc(w.resolution || "")}</td></tr>`),
+  "Aucun point de suivi.");
+}
+
+function anDetail(r) {
+  const a = r.analysis, pc = a.pros_cons || [];
+  const sum = (side) => pc.filter((x) => x.side === side && x.weight !== "veto").length;
+  const chain = r.chain || [];
+  return `<article class="an-doc">
+    <div class="dk-th-head"><span class="dk-pair">${esc(a.instrument ? pairTxt(a.instrument) : "Daily")}</span>${anDir(a.direction)}${anDec(a.decision)}
+      <span class="badge">${esc(AN_KIND[a.kind] || a.kind)}</span>${a.conviction ? `<span class="badge">conviction ${esc(a.conviction)}</span>` : ""}
+      ${a.review ? `<span class="badge ${a.review === "acceptee" ? "ink" : a.review === "rejetee" ? "neg" : "warn"}">contradicteur : ${esc(a.review.replace("_", " "))}</span>` : ""}</div>
+    ${a.verdict ? `<p class="an-verdict">${mdInline(a.verdict)}</p>` : ""}
+    ${(a.warnings || []).map((w) => `<div class="note note-warn">${esc(w)}</div>`).join("")}
+    <div class="th-levels dk-levels">
+      <div><span>Solde</span><b class="${sign(a.balance)}">${a.balance == null ? "—" : signed(a.balance, 1)}</b><i>${a.veto ? "veto présent" : `${sum("POUR")} pour · ${sum("CONTRE")} contre`}</i></div>
+      <div><span>Note</span><b>${a.grade == null ? "—" : `${int(a.grade)}/100`}</b><i>seuil 75</i></div>
+      <div><span>Edge Finder</span><b class="${sign(a.ef_score)}">${a.ef_score == null ? "—" : signed(a.ef_score, 0)}</b><i>à l'enregistrement</i></div>
+      <div><span>Cours</span><b>${px(a.price)}</b><i>${esc(a.price_asof || "")}</i></div>
+      <div><span>Depuis</span><b class="${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</b><i>${a.price_now != null ? `cours ${px(a.price_now, a.price)}` : ""}</i></div>
+      <div><span>Horizon</span><b>${esc(a.horizon_date || "—")}</b><i>${esc(a.regime || "")}</i></div>
+    </div>
+    ${chain.length || (r.next || []).length ? `<div class="an-chain"><span>Fil</span>${chain.slice().reverse().map((c) => `<a href="#macro/analyses/${int(c.id)}">${esc(anDay(c.created_at) !== "—" ? anDay(c.created_at) : c.day)} ${anDec(c.decision)}${c.direction ? ` ${esc(c.direction)}` : ""}</a>`).join("<i>→</i>")}
+      ${chain.length ? "<i>→</i>" : ""}<b>${esc(a.day)} ${anDec(a.decision)}</b>${(r.next || []).map((n) => `<i>→</i><a href="#macro/analyses/${int(n.id)}">${esc(n.day)} ${anDec(n.decision)}</a>`).join("")}</div>` : ""}
+    ${a.summary ? `<p class="th-why an-sum"><span>Résumé</span>${esc(a.summary)}</p>` : ""}
+    ${(a.reviewed || []).length ? `<h4 class="an-h an-h3">Points revus dans cette analyse</h4>${anWatchTable(a.reviewed, { actions: false })}` : ""}
+    <h4 class="an-h an-h3">Points de suivi laissés</h4>${anWatchTable(a.watch || [])}
+    ${pc.length ? `<h4 class="an-h an-h3">Tableau POUR / CONTRE final</h4>${table(["Raison", "Sens", "Catégorie", ">Poids", "Pricé", "Horizon", "Renvoi"], pc.map((x) => `<tr>
+      <td>${mdInline(x.reason)}</td><td><span class="badge ${x.side === "POUR" ? "pos" : "neg"}">${esc(x.side.toLowerCase())}</span></td>
+      <td class="muted">${esc(x.category || "")}</td><td class="r">${x.weight === "veto" ? '<b class="neg">veto</b>' : int(x.weight)}</td>
+      <td>${esc(x.priced || "—")}</td><td class="muted">${esc(x.horizon || "")}</td><td class="muted">${esc(x.ref || "")}</td></tr>`))}` : ""}
+    ${a.body_md ? `<h4 class="an-h an-h3">Analyse complète</h4><div class="an-body">${mdDoc(a.body_md)}</div>` : '<div class="empty">Texte complet non enregistré.</div>'}
+    ${(a.sources || []).length ? `<h4 class="an-h an-h3">Sources</h4><ol class="an-src">${a.sources.map((x) => `<li value="${esc(String(x.n || "").replace(/\D/g, "") || "")}">${link(x.url, esc(x.title || x.url || "—"))} <span class="muted">${esc([x.origin, x.date].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>` : ""}
+    <div class="dk-th-foot"><span class="muted">enregistrée ${esc(anTime(a.created_at))} · ${esc([a.model, a.agent].filter(Boolean).join(" · ") || "modèle non précisé")}${a.thesis_id ? ` · thèse du Hub ${esc(a.thesis_id)}` : ""}</span></div>
+  </article>`;
+}
+
+async function analysesView(el, nav, selId) {
+  el.innerHTML = `<div id="v-body">${nav("")}<div class="subtab-body"><div class="skeleton">Lecture de la mémoire des analyses…</div></div></div>`;
+  const instr = S.anInstr || "";
+  const [list, one] = await Promise.all([
+    api(`/api/analyses?days=365${instr ? `&instrument=${encodeURIComponent(instr)}` : ""}`),
+    selId ? api(`/api/analyses/${encodeURIComponent(selId)}`) : Promise.resolve(null)]);
+  const rows = list.analyses || [];
+  const sel = one && one.ok ? one : null;
+  const watch = list.open_watch || [];
+  const today = new Date().toISOString().slice(0, 10);
+  const due = watch.filter((w) => w.due && w.due <= today);
+  const all = S.anAll || rows;
+  if (!instr) S.anAll = rows;
+  const instruments = [...new Set(all.map((a) => a.instrument).filter(Boolean))].sort();
+  const body = $("#v-body", el);
+  if (!body) return;
+  body.innerHTML = `${nav(`<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine d'analyse</a>`)}<div class="subtab-body">
+    ${list.ok === false ? failed(list, "Analyses") : ""}
+    ${kpis([["Analyses (12 mois)", int(rows.length), instr ? esc(pairTxt(instr)) : "tous instruments"],
+      ["Décisions prendre", int(rows.filter((a) => a.decision === "PRENDRE").length), "", "pos"],
+      ["Points de suivi ouverts", int(watch.length), "à revoir à la prochaine analyse"],
+      ["Arrivés à échéance", int(due.length), due.length ? "à trancher maintenant" : "rien d'échu", due.length ? "warn" : ""]], "kpi-grid-4")}
+    <div class="an-filter"><a class="${instr ? "" : "on"}" data-act="an-instr" data-instr="">tous</a>${instruments.map((i) => `<a class="${i === instr ? "on" : ""}" data-act="an-instr" data-instr="${esc(i)}">${esc(pairTxt(i))}</a>`).join("")}</div>
+    ${rows.length || sel ? `<div class="an-grid">
+      <div>${card("Fil des analyses", anList(rows, sel ? sel.analysis.id : null), { tag: "plus récentes d'abord · « depuis » = mouvement signé par le sens" })}
+        ${due.length ? card("Échus, à trancher", anWatchTable(due)) : ""}</div>
+      <div>${sel ? anDetail(sel) : `<div class="empty">Choisir une analyse dans le fil.</div>`}</div>
+    </div>` : `<div class="card"><div class="empty">Aucune analyse enregistrée. Les LLM les enregistrent selon la doctrine (§11) : outil MCP
+      <span class="mono">analysis_save</span> ou <span class="mono">POST /api/analyses</span>, après avoir lu <span class="mono">analysis_memory</span>.</div></div>`}
+  </div>`;
+  body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
+}
+
 VIEWS.hub = async (el, { refresh = false } = {}) => {
   const sub = (location.hash.slice(1).split("/")[1] || "");
   const tab = MACRO_TABS.some(([k]) => k === sub) ? sub : (S.macroTab || "desk");
   S.macroTab = tab;
-  if (tab === "desk") {
+  if (tab === "desk" || tab === "analyses") {
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === tab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
       <div class="subtabs-right">${rightHtml}</div></div>`;
-    return deskView(el, nav);
+    return tab === "desk" ? deskView(el, nav) : analysesView(el, nav, location.hash.slice(1).split("/")[2]);
   }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
   const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
@@ -1934,6 +2062,16 @@ async function onAction(t) {
       if (!confirm(`Passer le stop au prix d'entrée (${t.dataset.entry}) ?`)) return;
       await post(`/api/desk/trades/${encodeURIComponent(t.dataset.id)}`, { stop: +t.dataset.entry });
       toast("Stop au prix d'entrée");
+      render();
+    } else if (a === "an-instr") {
+      S.anInstr = t.dataset.instr || "";
+      location.hash = "#macro/analyses";
+      render();
+    } else if (a === "an-watch") {
+      const note = prompt(`Point de suivi ${t.dataset.status} : le fait daté qui le dit (facultatif)`);
+      if (note === null) return;
+      await post(`/api/analyses/watch/${encodeURIComponent(t.dataset.id)}`, { status: t.dataset.status, resolution: note });
+      toast(`Point de suivi : ${t.dataset.status}`);
       render();
     } else if (a === "desk-reload") {
       if (S.deskReload) await S.deskReload();
