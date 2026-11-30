@@ -130,3 +130,34 @@ def test_levels_and_desk_theses(db):
     good = desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "balance": 3.5})
     assert good["ok"] and good["items"][0]["key"] == "analyse"
     assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "balance": 4, "veto": True})["ok"]
+
+
+def test_weekly_needs_no_instrument_and_feeds_macro(db):
+    w = analyses.save({"kind": "weekly", "decision": "PAS_DE_THESE", "body_md": "## Semaine\nRien.", "verdict": "Calme."})
+    assert w["ok"]
+    with pytest.raises(analyses.Invalid):
+        analyses.save({"kind": "these", "decision": "PAS_DE_THESE"})
+    m = analyses.macro("weekly")
+    assert m["note"]["id"] == w["id"] and m["late_days"] == 0 and m["history"][0]["verdict"] == "Calme."
+    assert analyses.memory(None)["last_weekly"]["id"] == w["id"]
+    with pytest.raises(analyses.Invalid):
+        analyses.macro("these")
+    with pytest.raises(analyses.Invalid):
+        analyses.macro("daily", w["id"])  # un weekly n'est pas un daily
+
+
+def test_position_of_the_day_follows_new_analyses(db):
+    analyses.save({"kind": "daily", "decision": "PAS_DE_THESE", "watch": [{"text": "NFP", "due": "2026-12-04"}]})
+    assert analyses.macro("daily")["position"]["theses"] == []
+    analyses.save({"kind": "these", "instrument": "USDCAD", "direction": "long", "decision": "NE_PAS_PRENDRE"})
+    analyses.save({"kind": "these", "instrument": "USDCAD", "direction": "long", "decision": "ATTENDRE",
+                   "watch": [{"text": "BoC", "due": "2000-01-01", "kind": "catalyseur"}]})
+    p = analyses.macro("daily")["position"]
+    assert [(t["instrument"], t["decision"]) for t in p["theses"]] == [("USDCAD", "ATTENDRE")]  # la dernière seulement
+    assert len(p["active"]) == 1 and len(p["watch"]) == 2 and [w["text"] for w in p["due"]] == ["BoC"]
+
+
+def test_macro_route(db):
+    c = TestClient(main.app)
+    assert c.get("/api/macro/daily").json()["note"] is None
+    assert c.get("/api/macro/nope").status_code == 400

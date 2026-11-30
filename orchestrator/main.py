@@ -12,7 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
+from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from . import analyses, backups, changes, control, digest, drift, freshness, health, refresh, registry, store
@@ -446,6 +446,15 @@ def analyses_list(instrument: str | None = None, kind: str | None = None, days: 
             "open_watch": store.watch_items(_instr(instrument))}
 
 
+@app.get("/api/macro/{kind}")
+def macro_note(kind: str, id: int | None = None):
+    """Daily ou weekly macro (doctrine) : note choisie ou la plus récente, historique, position du jour."""
+    try:
+        return analyses.macro(kind, id)
+    except analyses.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
 @app.get("/api/analyses/memory")
 def analyses_memory(instrument: str | None = None, days: int = 30):
     return analyses.memory(_instr(instrument), max(1, min(days, 365)))
@@ -495,6 +504,20 @@ def research_view(refresh: bool = False):
             "institutional": research.institutional(w["institutional_days"], 15, refresh=refresh),
             "arxiv": research.arxiv_latest(10, refresh=refresh), "board": research.board(w["board_days"], refresh=refresh),
             "events": research.events(10, refresh=refresh)}
+
+
+@app.get("/api/research/articles")
+def research_articles(hours: int = research.CATALOG_HOURS, min_score: float | None = None, types: str | None = None,
+                      zone: str | None = None, collapse: bool = False, format: str = "json"):
+    """Catalogue des articles de Research Platform ; `format=csv` le renvoie en fichier à télécharger."""
+    if format != "csv":
+        return research.articles(hours, min_score, types, zone, collapse)
+    r = research.articles_csv(hours, min_score, types, zone, collapse)
+    if not r.get("ok"):
+        raise HTTPException(502, r.get("error") or "Research Platform injoignable")
+    name = f"research_articles_{date.today().isoformat()}_{hours}h.csv"
+    return Response(r["csv"], media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.post("/api/research/ingest")

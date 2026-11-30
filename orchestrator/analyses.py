@@ -12,14 +12,15 @@ import logging
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 from . import store
 from .bridges import desk
 
 log = logging.getLogger(__name__)
 
-KINDS = ("daily", "these", "revue")
+KINDS = ("daily", "weekly", "these", "revue")
+MACRO_KINDS = ("daily", "weekly")  # notes générales : sans instrument, lues dans les onglets Daily et Weekly macro
 DECISIONS = ("PRENDRE", "ATTENDRE", "NE_PAS_PRENDRE", "PAS_DE_THESE")
 CONVICTIONS = ("faible", "moyenne", "forte")
 REVIEWS = ("acceptee", "a_reprendre", "rejetee")
@@ -215,8 +216,8 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
     """Charge d'un enregistrement → (analyse, points de suivi, points revus). Lève Invalid."""
     kind = _choice(b.get("kind"), KINDS, "kind", required=True)
     instr = symbol(b.get("instrument"))
-    if kind != "daily" and not instr:
-        raise Invalid("instrument manquant (seul un daily peut s'en passer)")
+    if kind not in MACRO_KINDS and not instr:
+        raise Invalid("instrument manquant (seuls un daily et un weekly peuvent s'en passer)")
     decision = _choice(b.get("decision"), DECISIONS, "decision", required=True)
     direction = str(b.get("direction") or "").strip().lower() or None
     if direction and direction not in ("long", "short"):
@@ -284,7 +285,7 @@ def save(b: dict) -> dict:
         except Exception as e:  # le Hub absent ne bloque pas l'enregistrement
             log.warning("score Edge Finder illisible pour %s : %s", a["instrument"], e)
     aid = store.add_analysis(a, watch, resolve)
-    store.log_event(f"analysis:{a['instrument'] or 'daily'}", "save", True,
+    store.log_event(f"analysis:{a['instrument'] or a['kind']}", "save", True,
                     f"{a['kind']} {a['decision']} {a['direction'] or ''}".strip())
     return {"ok": True, "id": aid, "parent_id": a["parent_id"], "balance": a["balance"], "veto": bool(a["veto"]),
             "warnings": a["warnings"], "price": a["price"], "watch": len(watch), "resolved": len(resolve)}
@@ -322,9 +323,9 @@ def neighbours(instr: str) -> list[str]:
 def memory(instr: str | None, days: int = 30) -> dict:
     """Ce qu'un LLM lit avant d'analyser (doctrine §11)."""
     today = datetime.now(UTC).strftime("%Y-%m-%d")
-    daily = store.analyses(kind="daily", limit=1)
+    daily, weekly = store.analyses(kind="daily", limit=1), store.analyses(kind="weekly", limit=1)
     out = {"ok": True, "read_at": time.time(), "instrument": instr, "today": today,
-           "last_daily": daily[0] if daily else None}
+           "last_daily": daily[0] if daily else None, "last_weekly": weekly[0] if weekly else None}
     if not instr:
         out["open_watch"] = store.watch_items()
         return out
@@ -342,3 +343,39 @@ def memory(instr: str | None, days: int = 30) -> dict:
                  "et le fermer par `resolve` ; changer de décision exige un fait nouveau nommé et daté.",
     })
     return out
+
+
+POSITION_DAYS = 14  # « Position du jour » : dernière analyse de chaque instrument sur deux semaines
+
+
+def position(days: int = POSITION_DAYS) -> dict:
+    """Ce que la note du jour doit faire résonner : dernière analyse par instrument, points de suivi ouverts.
+
+    Recalculé à chaque lecture : une thèse enregistrée dans la journée apparaît aussitôt sous le daily."""
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    latest: dict[str, dict] = {}
+    for r in store.analyses(days=days, limit=500):
+        if r.get("instrument") and r["kind"] in ("these", "revue") and r["instrument"] not in latest:
+            latest[r["instrument"]] = r
+    rank = {d: i for i, d in enumerate(DECISIONS)}  # PRENDRE, ATTENDRE, NE PAS PRENDRE, PAS DE THÈSE
+    rows = with_moves(sorted(latest.values(), key=lambda r: (rank.get(r["decision"], 9), r["instrument"])))
+    watch = store.watch_items()
+    return {"days": days, "today": today, "theses": rows,
+            "active": [r for r in rows if r["decision"] in ("PRENDRE", "ATTENDRE")],
+            "watch": watch, "due": [w for w in watch if w.get("due") and w["due"] <= today]}
+
+
+def macro(kind: str, aid: int | None = None) -> dict:
+    """Daily ou weekly macro : la note choisie (par défaut la plus récente), l'historique et la position du jour."""
+    if kind not in MACRO_KINDS:
+        raise Invalid(f"kind : {', '.join(MACRO_KINDS)}")
+    notes = store.analyses(kind=kind, limit=60)
+    pick = aid or (notes[0]["id"] if notes else None)
+    note = store.analysis(pick) if pick else None
+    if note and note["kind"] != kind:
+        raise Invalid(f"l'analyse {pick} n'est pas un {kind}")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    return {"ok": True, "kind": kind, "today": today, "note": note,
+            "late_days": (date.fromisoformat(today) - date.fromisoformat(notes[0]["day"])).days if notes else None,
+            "history": [{k: n.get(k) for k in ("id", "day", "decision", "verdict", "grade")} for n in notes],
+            "position": position()}

@@ -407,7 +407,7 @@ sont l'ordre du jour de l'analyse suivante.
 
 **Enregistrer** : chaque analyse, y compris « pas de thèse », est enregistrée (`POST /api/analyses`, outil MCP
 `analysis_save`). L'enregistrement contient :
-- le type (daily, thèse, revue), l'instrument, le sens, la décision, la conviction ;
+- le type (daily, weekly, thèse, revue), l'instrument, le sens, la décision, la conviction ;
 - la phrase falsifiable, le régime, un résumé en trois phrases ;
 - le tableau POUR / CONTRE final (lignes structurées), les sources, les points de suivi ;
 - la note et le verdict du contradicteur, le modèle utilisé ;
@@ -438,6 +438,7 @@ Le LLM ne cherche pas les chiffres de mémoire. Chaque bloc a sa source ; une so
 | Positionnement | Hub : composante `cot` de l'Edge Finder (CFTC), `/api/retail_sentiment` (foule, lecture contrarienne) |
 | Saisonnalité | Hub : `/api/seasonality/scanner` (semaine et mois, 10 ans : moyenne, réussite, t) |
 | Mémoire des analyses | Orchestrateur : `/api/analyses/memory`, `/api/analyses`, `/api/analyses/{id}` ; outils MCP `analysis_memory`, `analysis_save`, `analysis_list` |
+| Catalogue des articles | Research : `/mcp/articles_catalog` (24 h pour un daily, 168 h pour un weekly ; JSON ou CSV : rang, score Qwen, type, zones, actifs, accès au texte, doublons) ; orchestrateur : `/api/research/articles?format=csv`, outil MCP `articles_catalog`. Le score trie, il ne juge pas |
 | Articles | Research : `papers_search` (banques centrales, desks, fonds, multilatéraux, fil macro), `paper_fulltext` (texte intégral, obligatoire avant de citer), fiches d'analyse par article (en cours de construction côté Research) |
 | Faits chiffrés tirés d'articles | Research : `macro_facts` (extrait exact de l'article, rien de dérivé) |
 | Consensus des desks | Research : `fx_calls` (opinion datée, pas un niveau) |
@@ -458,8 +459,60 @@ des desks datés) et le dit.
 - Une revue mensuelle : comparer les notes de la grille et le solde du tableau final au R obtenu dans le journal.
   Si la note ne prédit rien, la grille change.
 
+## 14. Le daily et le weekly macro
+
+Deux notes **générales**, sans instrument, enregistrées comme les thèses (`analysis_save`, kind `daily` ou
+`weekly`) et affichées dans les onglets **Daily macro** et **Weekly macro** de l'orchestrateur. Elles ne visent pas
+une idée unique : elles disent ce qui s'est passé, ce qui est pricé, et ce que cela fait **aux thèses et analyses en
+cours** (la « position du jour », recalculée par l'orchestrateur à chaque nouvelle analyse). Elles suivent le
+circuit (§2), les règles (§5), les interdits (§7) et la mémoire (§11) ; le tableau POUR / CONTRE et la grille ne
+s'appliquent qu'aux idées qui en sortent, analysées ensuite comme thèses.
+
+**Lecture préalable** (dans l'ordre) : garde de fraîcheur (`freshness_status`) ; `macro_note` (dernier daily ou
+weekly, position du jour, points de suivi échus) ; `analysis_memory` sans instrument ; catalogue des articles
+(`articles_catalog`, 24 h ou 168 h), puis texte intégral des articles retenus (§2 A) ; Hub : régime, Edge Finder,
+banques centrales, rendements, zones monétaires, matières premières, positionnement, agenda (`/api/events`).
+
+**Gabarit du daily** (chaque section commence par sa réponse en une phrase) :
+
+0. **Depuis le dernier daily** : points de suivi échus, tranchés (confirmé, infirmé, caduc) et fermés par `resolve`.
+1. **En une phrase** : ce qui a changé aujourd'hui et ce que le marché price désormais.
+2. **Régime** (§2 B).
+3. **Les faits du jour**, par importance (fiches §2 A, importance 3 et 2), chiffres datés, renvois `[Sn]`.
+4. **Banques centrales et pricing** : probabilités de la prochaine réunion, écarts entre pricing et données.
+5. **Zones, matières premières, indices** : un paragraphe par zone qui a bougé ; tableau 1 j / 5 j des corrélés.
+6. **Position du jour** : pour chaque thèse ou analyse en cours, ce que le jour lui fait (renforce, affaiblit,
+   rien) ; les idées qui émergent, à analyser comme thèses (pas des trades) ; « rien à faire » est une réponse.
+7. **Agenda** des 48 heures : événement, consensus, précédent, ce qu'une surprise changerait.
+8. **Risques** : ce qui ferait basculer le régime ou le pricing.
+9. **Sources** : liste numérotée et datée.
+10. **Points de suivi** : trois à six, avec seuil et échéance (§11).
+
+Décision enregistrée : `PAS_DE_THESE` si aucune idée ne mérite une thèse, `ATTENDRE` si une idée est à analyser ;
+`PRENDRE` n'appartient qu'à une thèse (§8). Rédigé les jours ouvrés, avant 08:00 heure de Paris quand c'est possible.
+
+**Gabarit du weekly** (fenêtre : les sept jours précédents ; rédigé le samedi, le dimanche ou le lundi matin) :
+
+0. **Bilan de la semaine** : points de suivi échus ; chaque analyse de la semaine avec le mouvement signé depuis
+   (vue Analyses), ce qui avait raison et pourquoi.
+1. **La semaine en une phrase**.
+2. **Régime** : où il était lundi, où il est vendredi, ce qui l'a fait bouger.
+3. **Les faits majeurs** (importance 3), cinq à huit, datés et sourcés.
+4. **Banques centrales** : pricing en début et en fin de semaine, ton, réunions passées.
+5. **Tableau de la semaine** : devises, taux 2 et 10 ans, indices, matières premières (variation sur 5 jours).
+6. **Positionnement** : COT de la semaine, foule retail, encombrements.
+7. **Thèses et analyses** : lesquelles tiennent, lesquelles sont à revoir, idées à analyser lundi.
+8. **Semaine à venir** : agenda clé avec consensus, scénarios, ce qui changerait le régime.
+9. **Sources**. 10. **Points de suivi** (échéances dans la semaine à venir).
+
+**Automatisation.** Une tâche planifiée de Claude (Mac allumé) rédige le daily les jours ouvrés et le weekly le
+samedi, selon `docs/RUNBOOK_MACRO.md` ; un créneau manqué (Mac en veille) se rattrape à la prochaine ouverture.
+L'orchestrateur signale un daily en retard dans l'onglet Daily macro.
+
 ## Historique
 
+- **0.5 — 2026-11-30** : daily et weekly macro (§14) : notes générales sans instrument, gabarits, position du
+  jour liée aux thèses et analyses en cours, catalogue des articles de Research (§12), rédaction planifiée.
 - **0.4 — 2026-11-30** : garde de fraîcheur lue en premier (une donnée périmée ne prouve rien, une thèse qui en
   dépend ne peut pas être PRENDRE) ; analyse ex ante, thèses qui émergent des rapports ; niveaux portés par la thèse.
 - **0.3 — 2026-11-30** : mémoire des analyses (§11) : lecture préalable, section 0 « Depuis la dernière

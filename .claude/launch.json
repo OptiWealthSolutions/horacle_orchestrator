@@ -4,8 +4,23 @@
     {
       "name": "orchestrator",
       "runtimeExecutable": ".venv/bin/python",
-      "runtimeArgs": ["-m", "orchestrator.main"],
+      "runtimeArgs": [
+        "-m",
+        "orchestrator.main"
+      ],
       "port": 8700
+    },
+    {
+      "name": "orchestrator-preview",
+      "runtimeExecutable": "/bin/sh",
+      "runtimeArgs": [
+        "-c",
+        "exec .venv/bin/uvicorn orchestrator.main:app --host 127.0.0.1 --port ${PORT:-8701}"
+      ],
+      "env": {
+        "HORACLE_PREVIEW": "1"
+      },
+      "port": 8701
     }
   ]
 }
