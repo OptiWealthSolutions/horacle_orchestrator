@@ -6,6 +6,30 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-11-30
 
+- **D0** — **Mémoire des analyses** (doctrine v0.3, §11) et vue **Macro › Analyses** (`#macro/analyses`). Chaque
+  analyse d'un LLM (daily, thèse, revue, y compris « pas de thèse ») s'enregistre dans `data/orchestrator.db`
+  (tables `analyses`, `analysis_watch`) par `POST /api/analyses` ou l'outil MCP `analysis_save` ; avant d'analyser,
+  le LLM lit `analysis_memory` (dernières analyses de l'instrument, voisins de devise, dernier daily, points de suivi
+  ouverts et échus, mouvement du cours depuis). L'orchestrateur date le cours et le score Edge Finder du Hub, relie
+  l'analyse à la précédente, recalcule le solde du tableau POUR / CONTRE (§8) et avertit si la décision le contredit.
+  Doctrine : section 0 « Depuis la dernière analyse », règle de cohérence (pas de revirement sans fait nouveau),
+  points de suivi, critère « Continuité » dans la grille. La vue montre le fil par instrument, les points échus à
+  trancher (confirmé, infirmé, caduc), le tableau final, le texte complet et le mouvement signé depuis chaque analyse ;
+  le desk affiche la dernière analyse de chaque thèse. Outil MCP `analysis_doctrine`.
+  *(Horacle Orchestrator · docs/doctrine-analyse · Claude Code)*
+- **D0** — **Doctrine d'analyse macro** `docs/DOCTRINE_ANALYSE.md` (v0.2) : méthode de raisonnement imposée aux LLM
+  (et à nous) pour les analyses et les thèses sur paires FX, matières premières et indices. Question centrale (écart
+  entre pricing et réalité à venir, ou « pas de thèse ») ; circuit en huit étapes : ingestion des articles Research en
+  texte intégral (fiche par article, tri par zone et importance), régime risk-on / risk-off, cinq circuits
+  d'interconnexion avec les variations des actifs corrélés, rapport par zone (données publiées et à venir, consensus,
+  réaction mesurée), rapport par actif (moteurs mesurés, carry qualifié comme facteur principal conditionné, pricing,
+  chaîne causale, saisonnalité), alignement avec l'Edge Finder 3.0, filtres négatifs, tableau POUR / CONTRE final
+  (poids, déjà pricé, horizon) et résultat. Argumentation rédigée en rapport, chaque affirmation reliée à une source
+  datée. Deux rôles (analyste, contradicteur), grille sur 100 (seuil 75). Plan v0.2 : l'étape 2 suit la doctrine ;
+  filtres négatifs COT (composante de l'Edge Finder), retail (`/api/retail_sentiment`, ignoré s'il est périmé) et
+  saisonnalité du mois (`/api/seasonality/scanner`) ajoutés à la checklist du desk ; le suivi live de l'Edge Finder,
+  qui mêle les versions, retiré du plan et de la carte « Mesure live ». Lien dans le desk, route
+  `/api/desk/doctrine`. *(Horacle Orchestrator · docs/doctrine-analyse · Claude Code)*
 - **D0** — **Desk macro** (`#macro/desk`, premier sous-onglet de Macro) et **plan de trading** `docs/PLAN_TRADING.md`
   (v0.1, document vivant ; son bloc `toml` fixe les chiffres appliqués : capital, risque par trade et ouvert,
   positions max, score minimal, veto catalyseur, écart d'entrée en ATR, durée max, disjoncteur, fraîcheur). Six étapes :

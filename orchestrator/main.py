@@ -15,7 +15,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import backups, changes, control, digest, drift, health, refresh, registry, store
+from . import analyses, backups, changes, control, digest, drift, health, refresh, registry, store
 from .bridges import applytracker, desk, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
@@ -290,6 +290,14 @@ def desk_plan():
         raise HTTPException(404, "plan introuvable")
 
 
+@app.get("/api/desk/doctrine", response_class=PlainTextResponse)
+def desk_doctrine():
+    try:
+        return desk.DOCTRINE_PATH.read_text(encoding="utf-8")
+    except OSError:
+        raise HTTPException(404, "doctrine introuvable")
+
+
 @app.get("/api/desk/size")
 def desk_size(symbol: str, entry: float, stop: float):
     plan = desk.load_plan()
@@ -400,6 +408,63 @@ async def desk_close(tid: int, request: Request):
         "lesson": str(b.get("lesson") or "")[:2000], **vals})
     store.log_event(f"desk:{t['symbol']}", "close", True, f"sortie {exit_px} · {vals['r_result']} R")
     return {"ok": True, "trade": done}
+
+
+# ── mémoire des analyses macro (doctrine §11) ──────────────────────────────
+
+def _instr(v) -> str | None:
+    try:
+        return analyses.symbol(v)
+    except analyses.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/analyses")
+def analyses_list(instrument: str | None = None, kind: str | None = None, days: int = 60, moves: bool = True):
+    rows = store.analyses(instrument=_instr(instrument), kind=kind or None, days=max(1, min(days, 3650)))
+    return {"ok": True, "analyses": analyses.with_moves(rows) if moves else rows,
+            "open_watch": store.watch_items(_instr(instrument))}
+
+
+@app.get("/api/analyses/memory")
+def analyses_memory(instrument: str | None = None, days: int = 30):
+    return analyses.memory(_instr(instrument), max(1, min(days, 365)))
+
+
+@app.get("/api/analyses/{aid}")
+def analyses_one(aid: int):
+    a = store.analysis(aid)
+    if not a:
+        raise HTTPException(404, "analyse introuvable")
+    chain, cur = [], a
+    while cur and cur.get("parent_id") and len(chain) < 30:  # le fil de l'instrument, du plus récent au plus ancien
+        cur = store.analysis(cur["parent_id"])
+        if cur:
+            chain.append({k: cur.get(k) for k in ("id", "day", "kind", "direction", "decision", "conviction", "balance",
+                                                  "grade", "verdict", "price")})
+    later = [x for x in store.analyses(instrument=a["instrument"], limit=50) if x.get("parent_id") == aid] \
+        if a.get("instrument") else []
+    return {"ok": True, "analysis": analyses.with_moves([a])[0], "chain": chain,
+            "next": [{k: x.get(k) for k in ("id", "day", "decision")} for x in later]}
+
+
+@app.post("/api/analyses")
+async def analyses_save(request: Request):
+    try:
+        return analyses.save(await _json(request))
+    except analyses.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/analyses/watch/{wid}")
+async def analyses_watch(wid: int, request: Request):
+    if not store.watch_item(wid):
+        raise HTTPException(404, "point de suivi introuvable")
+    b = await _json(request)
+    status = analyses.WATCH_ALIASES.get(analyses._norm(b.get("status"))) or str(b.get("status") or "")
+    if status not in store.WATCH_STATUS:
+        raise HTTPException(400, f"statut : {', '.join(store.WATCH_STATUS)}")
+    return {"ok": True, "watch": store.resolve_watch(wid, status, str(b.get("resolution") or "")[:600] or None)}
 
 
 @app.get("/api/research")

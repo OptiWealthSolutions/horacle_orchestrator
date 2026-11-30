@@ -141,6 +141,49 @@ def log_change(project: str, text: str, agent: str = "claude", branch: str = "")
     return r.json()
 
 
+@mcp.tool()
+def analysis_doctrine() -> str:
+    """La doctrine d'analyse macro (docs/DOCTRINE_ANALYSE.md) : à lire avant toute analyse, daily ou thèse."""
+    r = httpx.get(f"{BASE}/api/desk/doctrine", timeout=30)
+    r.raise_for_status()
+    return r.text
+
+
+@mcp.tool()
+def analysis_memory(instrument: str = "", days: int = 30) -> dict:
+    """Mémoire des analyses (doctrine §11), à lire AVANT d'analyser un instrument : dernières analyses (décision,
+    tableau POUR / CONTRE, phrase falsifiable, mouvement du cours depuis), dernière analyse complète, voisins de devise
+    sur 7 jours, dernier daily, points de suivi ouverts et arrivés à échéance (à revoir en section 0, puis fermer
+    par `resolve` dans analysis_save). Sans instrument : dernier daily et tous les points ouverts."""
+    return _get("/api/analyses/memory", **({"instrument": instrument} if instrument else {}), days=days)
+
+
+@mcp.tool()
+def analysis_list(instrument: str = "", kind: str = "", days: int = 60) -> dict:
+    """Analyses enregistrées (plus récentes d'abord), avec le mouvement signé du cours depuis chacune."""
+    params = {k: v for k, v in (("instrument", instrument), ("kind", kind)) if v}
+    return _get("/api/analyses", **params, days=days)
+
+
+@mcp.tool()
+def analysis_save(analysis: dict) -> dict:
+    """Enregistre une analyse (doctrine §11), y compris « pas de thèse ». Champs :
+    kind (daily | these | revue), instrument (USDCAD, XAUUSD, NAS100 ; facultatif pour un daily),
+    direction (long | short), decision (PRENDRE | ATTENDRE | NE_PAS_PRENDRE | PAS_DE_THESE),
+    conviction (faible | moyenne | forte), verdict (phrase falsifiable), summary (3 phrases), regime,
+    body_md (analyse complète en markdown, gabarit §6), pros_cons ([{reason, side: POUR|CONTRE, weight: 1|2|3|"veto",
+    priced: non|partiel|oui, category, horizon, ref}]), sources ([{n, title, url, date, origin}]),
+    watch ([{text, due: AAAA-MM-JJ, kind: falsification|catalyseur|confirmation|autre}]),
+    resolve ([{id, status: confirmé|infirmé|en attente|caduc, resolution}]) pour les points revus en section 0,
+    grade (note du contradicteur /100), review (acceptee | a_reprendre | rejetee), model, agent, thesis_id,
+    horizon_date. L'orchestrateur ajoute le cours du Hub, le score Edge Finder, le solde du tableau (§8), le lien avec
+    l'analyse précédente, et renvoie des avertissements si la décision contredit le tableau."""
+    r = httpx.post(f"{BASE}/api/analyses", json=analysis, timeout=60)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
 def main() -> None:
     mcp.run()
 

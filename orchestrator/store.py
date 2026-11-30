@@ -77,6 +77,49 @@ CREATE TABLE IF NOT EXISTS trades (
     followed_plan INTEGER,
     lesson TEXT
 );
+CREATE TABLE IF NOT EXISTS analyses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL,
+    day TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    instrument TEXT,
+    direction TEXT,
+    decision TEXT NOT NULL,
+    conviction TEXT,
+    balance REAL,
+    veto INTEGER,
+    grade REAL,
+    review TEXT,
+    regime TEXT,
+    verdict TEXT,
+    summary TEXT,
+    body_md TEXT,
+    pros_cons TEXT,
+    sources TEXT,
+    warnings TEXT,
+    ef_score REAL,
+    price REAL,
+    price_asof TEXT,
+    model TEXT,
+    agent TEXT,
+    parent_id INTEGER,
+    thesis_id TEXT,
+    trade_id INTEGER,
+    horizon_date TEXT
+);
+CREATE INDEX IF NOT EXISTS analyses_instr ON analyses(instrument, created_at);
+CREATE TABLE IF NOT EXISTS analysis_watch (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    analysis_id INTEGER NOT NULL,
+    instrument TEXT,
+    text TEXT NOT NULL,
+    kind TEXT,
+    due TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    resolved_at REAL,
+    resolution TEXT,
+    resolved_in INTEGER
+);
 CREATE TABLE IF NOT EXISTS digests (
     day TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -270,3 +313,106 @@ def update_trade(tid: int, fields: dict) -> dict | None:
     with _LOCK, _connect() as con:
         con.execute(f"UPDATE trades SET {', '.join(f'{k}=:{k}' for k in sets)} WHERE id=:id", {**sets, "id": tid})
     return trade(tid)
+
+
+# ── mémoire des analyses (doctrine §11) : écrites par les LLM, lues avant chaque nouvelle analyse ───────────
+
+ANALYSIS_FIELDS = ("day", "kind", "instrument", "direction", "decision", "conviction", "balance", "veto", "grade",
+                   "review", "regime", "verdict", "summary", "body_md", "pros_cons", "sources", "warnings", "ef_score",
+                   "price", "price_asof", "model", "agent", "parent_id", "thesis_id", "trade_id", "horizon_date")
+_JSON_COLS = ("pros_cons", "sources", "warnings")
+WATCH_STATUS = ("open", "confirmed", "invalidated", "pending", "expired", "dropped")
+
+
+def add_analysis(a: dict, watch: list[dict], resolve: list[dict]) -> int:
+    """Enregistre une analyse, ses points de suivi, et ferme ceux qu'elle a revus (une seule transaction)."""
+    row = {k: a.get(k) for k in ANALYSIS_FIELDS}
+    for k in _JSON_COLS:
+        row[k] = json.dumps(row[k] or [], ensure_ascii=False)
+    row["created_at"] = a.get("created_at") or datetime.now(UTC).timestamp()
+    with _LOCK, _connect() as con:
+        cur = con.execute(f"INSERT INTO analyses(created_at,{','.join(ANALYSIS_FIELDS)}) VALUES (:created_at,"
+                          + ",".join(f":{k}" for k in ANALYSIS_FIELDS) + ")", row)
+        aid = cur.lastrowid
+        for w in watch:
+            con.execute("INSERT INTO analysis_watch(analysis_id, instrument, text, kind, due) VALUES (?,?,?,?,?)",
+                        (aid, a.get("instrument"), w["text"], w.get("kind"), w.get("due")))
+        for r in resolve:
+            con.execute("UPDATE analysis_watch SET status=?, resolution=?, resolved_at=?, resolved_in=? WHERE id=?",
+                        (r["status"], r.get("resolution"), row["created_at"] if r["status"] != "pending" else None,
+                         aid, r["id"]))
+    return aid
+
+
+def _analysis_row(r: sqlite3.Row, full: bool = False) -> dict:
+    d = dict(r)
+    for k in _JSON_COLS:
+        try:
+            d[k] = json.loads(d.get(k) or "[]")
+        except ValueError:
+            d[k] = []
+    if not full:
+        d.pop("body_md", None)
+        d.pop("sources", None)
+    return d
+
+
+def analysis(aid: int) -> dict | None:
+    with _connect() as con:
+        r = con.execute("SELECT * FROM analyses WHERE id=?", (aid,)).fetchone()
+        if not r:
+            return None
+        w = con.execute("SELECT * FROM analysis_watch WHERE analysis_id=? ORDER BY id", (aid,)).fetchall()
+        closed = con.execute("SELECT * FROM analysis_watch WHERE resolved_in=? ORDER BY id", (aid,)).fetchall()
+    return {**_analysis_row(r, full=True), "watch": [dict(x) for x in w], "reviewed": [dict(x) for x in closed]}
+
+
+def analyses(instrument: str | None = None, kind: str | None = None, days: int | None = None,
+             instruments: list[str] | None = None, limit: int = 200) -> list[dict]:
+    q, args = ["1=1"], []
+    if instrument:
+        q.append("instrument = ?")
+        args.append(instrument)
+    if instruments:
+        q.append(f"instrument IN ({','.join('?' * len(instruments))})")
+        args += instruments
+    if kind:
+        q.append("kind = ?")
+        args.append(kind)
+    if days:
+        q.append("created_at >= ?")
+        args.append((datetime.now(UTC) - timedelta(days=days)).timestamp())
+    with _connect() as con:
+        rows = con.execute(f"SELECT a.*, (SELECT COUNT(*) FROM analysis_watch w WHERE w.analysis_id=a.id "
+                           f"AND w.status IN ('open','pending')) AS watch_open FROM analyses a WHERE "
+                           f"{' AND '.join(q)} ORDER BY created_at DESC LIMIT ?", (*args, limit)).fetchall()
+    return [_analysis_row(r) for r in rows]
+
+
+def last_analysis(instrument: str) -> dict | None:
+    got = analyses(instrument=instrument, limit=1)
+    return got[0] if got else None
+
+
+def watch_items(instrument: str | None = None, open_only: bool = True) -> list[dict]:
+    q, args = "SELECT * FROM analysis_watch WHERE 1=1", []
+    if instrument:
+        q += " AND instrument = ?"
+        args.append(instrument)
+    if open_only:
+        q += " AND status IN ('open','pending')"
+    with _connect() as con:
+        return [dict(r) for r in con.execute(q + " ORDER BY COALESCE(due, '9999'), id", args).fetchall()]
+
+
+def watch_item(wid: int) -> dict | None:
+    with _connect() as con:
+        r = con.execute("SELECT * FROM analysis_watch WHERE id=?", (wid,)).fetchone()
+    return dict(r) if r else None
+
+
+def resolve_watch(wid: int, status: str, resolution: str | None) -> dict | None:
+    with _LOCK, _connect() as con:
+        con.execute("UPDATE analysis_watch SET status=?, resolution=?, resolved_at=? WHERE id=?",
+                    (status, resolution, datetime.now(UTC).timestamp() if status != "pending" else None, wid))
+    return watch_item(wid)

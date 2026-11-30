@@ -11,7 +11,7 @@ passent à la main.
 ## Paramètres
 
 ```toml
-version = "0.1"
+version = "0.2"
 capital_eur = 8200            # capital du compte au départ du plan (2026-11-30, compte à −4,6 %)
 risque_par_trade_pct = 1.0    # perte maximale d'un trade au stop, en % du capital
 risque_ouvert_max_pct = 3.0   # somme des risques des positions ouvertes
@@ -23,6 +23,10 @@ tp1_part_pct = 50             # part fermée au premier objectif ; stop au prix 
 time_stop_j = 20              # sortie au plus tard après N jours
 disjoncteur_dd_pct = 10       # à −N % du capital du plan, la taille est divisée par 2
 fraicheur_max_h = 26          # une source plus vieille que N heures est signalée périmée
+# filtres négatifs (doctrine §2 G), appliqués même s'ils pèsent déjà dans le score Edge Finder
+cot_contre_max = 1.0          # bloque si la composante COT de l'Edge Finder vaut −N ou moins dans le sens du trade
+retail_foule_max_pct = 70     # bloque si N % ou plus de la foule retail est déjà dans le sens du trade
+saison_t_max = 1.5            # bloque si la saisonnalité du mois (10 ans) va contre le sens avec |t| ≥ N
 ```
 
 ## Les six étapes
@@ -36,7 +40,12 @@ fraicheur_max_h = 26          # une source plus vieille que N heures est signal�
 
 ### 2. Thèse (onglet Thèses du Hub)
 
-- Quatre blocs : pourquoi (trois facteurs au plus), ce que le marché price déjà, le catalyseur, l'invalidation chiffrée.
+- Méthode : [`DOCTRINE_ANALYSE.md`](DOCTRINE_ANALYSE.md). Une thèse nomme l'écart entre ce que le marché price et ce
+  qui va se passer, le chemine jusqu'au prix, traite le meilleur argument adverse et se falsifie par des seuils datés.
+- Contrôle : un second rôle (contradicteur) note la thèse sur 100 ; **sous 75, elle n'entre pas dans le desk**.
+- Sortie : le tableau POUR / CONTRE final et son résultat (PRENDRE, ATTENDRE, NE PAS PRENDRE, PAS DE THÈSE).
+  Seule une thèse au résultat PRENDRE passe à l'étape 3.
+- « Pas de thèse » est une sortie valable.
 - Règle : jamais de thèse contre le signal du Hub.
 
 ### 3. Niveaux clés
@@ -58,6 +67,13 @@ Checklist, une case vide = pas de trade :
 3. le cours est dans la zone d'entrée ;
 4. le risque ouvert, ce trade compris, reste sous `risque_ouvert_max_pct`, et pas plus de `positions_max` positions.
 
+Filtres négatifs, chacun bloque seul (une donnée indisponible est signalée mais ne bloque pas) :
+
+5. **COT** : la composante COT de l'Edge Finder ne va pas contre le sens au-delà de `cot_contre_max` ;
+6. **Retail** : moins de `retail_foule_max_pct` % de la foule (`/api/retail_sentiment`) dans le sens du trade ;
+7. **Saisonnalité** : la saisonnalité du mois en cours (`/api/seasonality/scanner`, 10 ans) ne va pas contre le
+   sens avec un |t| d'au moins `saison_t_max`.
+
 ### 5. Monitoring (une fois par jour)
 
 - Le signal va-t-il toujours dans le sens ? Un catalyseur tombe-t-il dans les 48 h ?
@@ -74,10 +90,11 @@ Checklist, une case vide = pas de trade :
 Pour savoir d'où l'on part, sans enjoliver :
 
 - **Thèses du Hub** : 23 closes, 39 % de réussite, espérance −0,11 R, profit factor 0,72 (`/api/theses`, kpis).
-- **Edge Finder en live** (signaux réellement émis, 104 jours, horizon 21 j) : 47 % de réussite, IC ≈ 0
-  (`/api/signal_log/live`). Le backtest (t = 3,0) ne s'est pas encore confirmé en live.
-- Conséquence : l'edge reste à démontrer en conditions réelles. Le journal est la mesure, et le risque par trade
-  reste modeste tant que 30 trades n'ont pas été journalisés.
+- **Edge Finder** : le plan suit la dernière version (3.0), dont l'IC hors échantillon est positif sur les
+  nouvelles données. Le suivi live du Hub (`/api/signal_log/live`, depuis juin 2026) mélange les versions
+  successives : il ne mesure pas la 3.0 et n'est plus cité ici.
+- Conséquence : les thèses écrites, pas le modèle, sont le maillon à améliorer (d'où la doctrine). Le journal de
+  ce compte est la mesure, et le risque par trade reste modeste tant que 30 trades n'ont pas été journalisés.
 
 ## À décider ensemble
 
@@ -88,4 +105,7 @@ Pour savoir d'où l'on part, sans enjoliver :
 
 ## Historique
 
+- **0.2 — 2026-11-30** : l'étape 2 suit la doctrine d'analyse (`DOCTRINE_ANALYSE.md`) et la note du contradicteur.
+  Filtres négatifs COT, retail et saisonnalité ajoutés à la checklist. L'Edge Finder est pris dans sa version 3.0 ;
+  le suivi live mêlant les versions n'est plus présenté comme sa mesure.
 - **0.1 — 2026-11-30** : première version, tirée de la discussion du jour (workflow en six étapes, chiffres de départ).

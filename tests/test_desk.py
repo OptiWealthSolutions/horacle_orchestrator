@@ -74,6 +74,34 @@ def test_checklist_cases():
     assert over["items"][3]["ok"] is False
 
 
+def test_checklist_negative_filters():
+    acct = desk.account(PLAN, [], [])
+    base = {"score": 6, "evs": [], "px": 1.1, "atr": 0.005, "entry": 1.1, "zone": None, "acct": acct, "new_risk": 100}
+
+    def run(direction, **kw):
+        cl = desk.checklist(PLAN, direction=direction, **{**base, "score": 6 if direction == "long" else -6}, **kw)
+        return cl, {i["key"]: i["ok"] for i in cl["items"] if i.get("filter")}
+
+    # données absentes : signalées, ne bloquent pas
+    cl, f = run("long")
+    assert cl["ok"] and cl["missing"] and f == {"cot": None, "retail": None, "saison": None}
+    # tout passe
+    cl, f = run("long", cot=0.5, crowd_long_pct=40, seas={"mean": 0.3, "t": 2.0})
+    assert cl["ok"] and set(f.values()) == {True}
+    # COT contre le sens au-delà du seuil (1.0) : bloque ; en deçà : passe
+    assert run("long", cot=-1.2)[1]["cot"] is False and not run("long", cot=-1.2)[0]["ok"]
+    assert run("long", cot=-0.8)[1]["cot"] is True
+    assert run("short", cot=1.4)[1]["cot"] is False
+    # foule : 70 % ou plus dans le sens bloque (en short, la foule courte = 100 − long)
+    assert run("long", crowd_long_pct=74)[1]["retail"] is False
+    assert run("short", crowd_long_pct=74)[1]["retail"] is True
+    assert run("short", crowd_long_pct=25)[1]["retail"] is False
+    # saisonnalité : contre le sens avec |t| ≥ 1.5 bloque ; contre mais non significative passe
+    assert run("long", seas={"mean": -0.4, "t": -1.8})[1]["saison"] is False
+    assert run("long", seas={"mean": -0.4, "t": -0.9})[1]["saison"] is True
+    assert run("short", seas={"mean": 0.5, "t": 2.1})[1]["saison"] is False
+
+
 def test_r_and_close_values():
     assert desk.r_of("long", 1.10, 1.09, 1.12) == 2.0
     assert desk.r_of("short", 1.10, 1.11, 1.12) == -2.0
@@ -118,3 +146,12 @@ def test_news_matched_to_currencies():
     assert desk.about({"title": "Bank of Canada holds; loonie slips"}, ["CAD", "USD"]) == ["CAD"]
     assert desk.about({"title": "Fed's Powell sees cuts as dollar weakens"}, ["CAD", "USD"]) == ["USD"]
     assert desk.about({"title": "Copper extends gains"}, ["CAD", "USD"]) == []
+
+
+def test_doctrine_served():
+    from fastapi.testclient import TestClient
+
+    from orchestrator.main import app
+
+    r = TestClient(app).get("/api/desk/doctrine")
+    assert r.status_code == 200 and "question centrale" in r.text
