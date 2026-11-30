@@ -51,6 +51,32 @@ CREATE TABLE IF NOT EXISTS notes (
     branch TEXT,
     text TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS trades (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    opened_at REAL NOT NULL,
+    symbol TEXT NOT NULL,
+    direction TEXT NOT NULL,
+    thesis_id TEXT,
+    entry REAL NOT NULL,
+    stop_initial REAL NOT NULL,
+    stop REAL NOT NULL,
+    tp1 REAL,
+    tp2 REAL,
+    lots REAL,
+    risk_eur REAL,
+    score_at_entry REAL,
+    checklist TEXT,
+    plan_ok INTEGER,
+    note TEXT,
+    status TEXT NOT NULL DEFAULT 'open',
+    closed_at REAL,
+    exit_price REAL,
+    exit_reason TEXT,
+    r_result REAL,
+    pnl_eur REAL,
+    followed_plan INTEGER,
+    lesson TEXT
+);
 CREATE TABLE IF NOT EXISTS digests (
     day TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -191,3 +217,56 @@ def notes(days: int = 14, project: str | None = None, limit: int = 200) -> list[
     with _connect() as con:
         rows = con.execute(q + " ORDER BY at DESC LIMIT ?", (*args, limit)).fetchall()
     return [dict(r) for r in rows]
+
+
+# ── journal de trading (compte macro manuel) : saisi à la main depuis la vue Desk ─────────────────
+
+TRADE_FIELDS = ("symbol", "direction", "thesis_id", "entry", "stop_initial", "stop", "tp1", "tp2", "lots", "risk_eur",
+                "score_at_entry", "checklist", "plan_ok", "note")
+
+
+def add_trade(t: dict) -> dict:
+    row = {k: t.get(k) for k in TRADE_FIELDS}
+    row["checklist"] = json.dumps(row["checklist"] or {}, ensure_ascii=False)
+    row["opened_at"] = t.get("opened_at") or datetime.now(UTC).timestamp()
+    with _LOCK, _connect() as con:
+        cur = con.execute(f"INSERT INTO trades(opened_at,{','.join(TRADE_FIELDS)}) VALUES (:opened_at,"
+                          + ",".join(f":{k}" for k in TRADE_FIELDS) + ")", row)
+        tid = cur.lastrowid
+    return trade(tid)
+
+
+def trade(tid: int) -> dict | None:
+    with _connect() as con:
+        r = con.execute("SELECT * FROM trades WHERE id=?", (tid,)).fetchone()
+    return _trade_row(r) if r else None
+
+
+def _trade_row(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    try:
+        d["checklist"] = json.loads(d.get("checklist") or "{}")
+    except ValueError:
+        d["checklist"] = {}
+    return d
+
+
+def trades(status: str | None = None, limit: int = 500) -> list[dict]:
+    q, args = "SELECT * FROM trades", []
+    if status:
+        q += " WHERE status = ?"
+        args.append(status)
+    with _connect() as con:
+        rows = con.execute(q + " ORDER BY opened_at DESC LIMIT ?", (*args, limit)).fetchall()
+    return [_trade_row(r) for r in rows]
+
+
+def update_trade(tid: int, fields: dict) -> dict | None:
+    allowed = {"stop", "tp1", "tp2", "note", "lesson", "status", "closed_at", "exit_price", "exit_reason", "r_result",
+               "pnl_eur", "followed_plan", "lots", "risk_eur"}
+    sets = {k: v for k, v in fields.items() if k in allowed}
+    if not sets:
+        return trade(tid)
+    with _LOCK, _connect() as con:
+        con.execute(f"UPDATE trades SET {', '.join(f'{k}=:{k}' for k in sets)} WHERE id=:id", {**sets, "id": tid})
+    return trade(tid)

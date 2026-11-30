@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import backups, changes, control, digest, drift, health, refresh, registry, store
-from .bridges import applytracker, facts, horacle_os, hub, proplab, research, thanos, track
+from .bridges import applytracker, desk, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -273,6 +273,133 @@ def hub_refresh_all():
     out = {mid: hub.refresh(mid) for mid in hub.DESK_MODELS}  # le desk ne rafraîchit que ses modèles
     store.log_event("hub:*", "refresh", all(v.get("ok") for v in out.values()), f"{len(out)} modèles du desk")
     return {"ok": True, "results": out}
+
+
+# ── desk macro : plan de trading + journal du compte manuel ─────────────────
+
+@app.get("/api/desk")
+def desk_view(refresh: bool = False):
+    return desk.overview(refresh=refresh)
+
+
+@app.get("/api/desk/plan", response_class=PlainTextResponse)
+def desk_plan():
+    try:
+        return desk.PLAN_PATH.read_text(encoding="utf-8")
+    except OSError:
+        raise HTTPException(404, "plan introuvable")
+
+
+@app.get("/api/desk/size")
+def desk_size(symbol: str, entry: float, stop: float):
+    plan = desk.load_plan()
+    acct = desk.account(plan, store.trades("closed"), store.trades("open"))
+    return {**desk.size(_symbol(symbol), acct["equity"], acct["risk_pct"], entry, stop), "capital": acct["equity"],
+            "risk_pct": acct["risk_pct"]}
+
+
+def _symbol(v) -> str:
+    s = str(v or "").upper().replace("/", "").strip()
+    if not re.fullmatch(r"[A-Z0-9]{3,10}", s):
+        raise HTTPException(400, "symbole invalide")
+    return s
+
+
+def _price(v, name: str, required: bool = True) -> float | None:
+    if v in (None, ""):
+        if required:
+            raise HTTPException(400, f"{name} manquant")
+        return None
+    try:
+        f = float(v)
+    except (TypeError, ValueError):
+        raise HTTPException(400, f"{name} : nombre attendu")
+    if not f > 0:
+        raise HTTPException(400, f"{name} : doit être positif")
+    return f
+
+
+async def _json(request: Request) -> dict:
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "JSON attendu")
+    if not isinstance(body, dict):
+        raise HTTPException(400, "objet JSON attendu")
+    return body
+
+
+@app.get("/api/desk/trades")
+def desk_trades(status: str | None = None):
+    if status not in (None, "open", "closed"):
+        raise HTTPException(400, "status : open | closed")
+    return {"ok": True, "trades": store.trades(status)}
+
+
+@app.post("/api/desk/trades")
+async def desk_open(request: Request):
+    """Ouvre une position au journal. Le risque engagé vient du calcul de taille du Hub (lots × risque par lot)."""
+    b = await _json(request)
+    sym, direction = _symbol(b.get("symbol")), str(b.get("direction", "")).lower()
+    if direction not in ("long", "short"):
+        raise HTTPException(400, "direction : long | short")
+    entry, stop = _price(b.get("entry"), "entrée"), _price(b.get("stop"), "stop")
+    tp1, tp2 = _price(b.get("tp1"), "objectif 1", False), _price(b.get("tp2"), "objectif 2", False)
+    if (stop - entry) * (1 if direction == "long" else -1) >= 0:
+        raise HTTPException(400, "stop du mauvais côté de l'entrée")
+    lots = _price(b.get("lots"), "lots", False)
+    risk = b.get("risk_eur")
+    if lots is not None and risk in (None, ""):
+        sz = desk.size(sym, 10000.0, 1.0, entry, stop)  # risque par lot, indépendant du capital
+        risk = round(lots * sz["risk_per_lot"], 2) if sz.get("ok") and sz.get("risk_per_lot") else None
+    t = store.add_trade({
+        "symbol": sym, "direction": direction, "thesis_id": str(b.get("thesis_id") or "")[:80] or None,
+        "entry": entry, "stop_initial": stop, "stop": stop, "tp1": tp1, "tp2": tp2, "lots": lots,
+        "risk_eur": _price(risk, "risque", False), "score_at_entry": b.get("score_at_entry"),
+        "checklist": b.get("checklist") if isinstance(b.get("checklist"), dict) else {},
+        "plan_ok": 1 if b.get("plan_ok") else 0, "note": str(b.get("note") or "")[:2000]})
+    store.log_event(f"desk:{sym}", "open", True, f"{direction} {lots or '?'} lots @ {entry} · stop {stop}")
+    return {"ok": True, "trade": t}
+
+
+@app.post("/api/desk/trades/{tid}")
+async def desk_update(tid: int, request: Request):
+    """Stop déplacé (au prix d'entrée après l'objectif 1), objectifs, note."""
+    t = store.trade(tid)
+    if not t or t["status"] != "open":
+        raise HTTPException(404, "position ouverte introuvable")
+    b = await _json(request)
+    f = {}
+    if "stop" in b:
+        f["stop"] = _price(b["stop"], "stop")
+    for k in ("tp1", "tp2"):
+        if k in b:
+            f[k] = _price(b[k], k, False)
+    if "note" in b:
+        f["note"] = str(b["note"] or "")[:2000]
+    return {"ok": True, "trade": store.update_trade(tid, f)}
+
+
+@app.post("/api/desk/trades/{tid}/close")
+async def desk_close(tid: int, request: Request):
+    t = store.trade(tid)
+    if not t or t["status"] != "open":
+        raise HTTPException(404, "position ouverte introuvable")
+    b = await _json(request)
+    exit_px = _price(b.get("exit_price"), "prix de sortie")
+    r_over = None
+    if b.get("r_result") not in (None, ""):
+        try:
+            r_over = float(b["r_result"])
+        except (TypeError, ValueError):
+            raise HTTPException(400, "R : nombre attendu")
+    vals = desk.close_values(t, exit_px, r_over)
+    done = store.update_trade(tid, {
+        "status": "closed", "closed_at": time.time(), "exit_price": exit_px,
+        "exit_reason": str(b.get("exit_reason") or "")[:80], "followed_plan": 1 if b.get("followed_plan") else 0,
+        "lesson": str(b.get("lesson") or "")[:2000], **vals})
+    store.log_event(f"desk:{t['symbol']}", "close", True, f"sortie {exit_px} · {vals['r_result']} R")
+    return {"ok": True, "trade": done}
 
 
 @app.get("/api/research")

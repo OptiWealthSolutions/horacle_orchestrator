@@ -7,7 +7,7 @@
 const SECTIONS = [
   { id: "overview", label: "Dashboard" },
   { id: "live", label: "Live", parts: ["track"], scene: "track", sub: "comptes MT5 du VPS, relevés par le Track Record" },
-  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "daily macro, thèses et scoreboard du Hub" },
+  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
   { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
@@ -819,7 +819,7 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["daily", "Daily macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
+const MACRO_TABS = [["desk", "Desk"], ["daily", "Daily macro"], ["theses", "Thèses macro"], ["scoreboard", "Scoreboard"]];
 
 function efTable(ef) {
   const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
@@ -1155,10 +1155,281 @@ function bindDaily(root, g) {
   });
 }
 
+// ── Desk macro : le plan de trading (docs/PLAN_TRADING.md) appliqué aux données du jour ────────────────────
+// Six étapes : analyse → thèses → niveaux et checklist → exécution (journal) → suivi → clôture.
+const fmtH = (h) => (h == null ? "—" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${num(h, h < 10 ? 1 : 0)} h`);
+const ageTxt = (h) => (h == null ? "date absente" : h < 1 / 60 ? "à l'instant" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${num(h, h < 10 ? 1 : 0)} h` : `${Math.round(h / 24)} j`);
+const okBadge = (ok) => (ok === true ? `<span class="badge pos">oui</span>` : ok === false ? `<span class="badge neg">non</span>` : `<span class="badge warn">?</span>`);
+const dirBadge = (d) => `<span class="badge ${d === "long" ? "pos" : "neg"}">${d === "long" ? "achat" : "vente"}</span>`;
+const pairTxt = (s) => (s && s.length === 6 ? `${s.slice(0, 3)}/${s.slice(3)}` : s || "");
+const IMPACT = { red: "neg", ora: "warn" };
+const EXIT_REASONS = ["stop", "objectif 1", "objectif 2", "invalidation macro", "signal inversé", "durée maximale", "décision manuelle"];
+
+function deskStamp(d) {
+  return JSON.stringify([d.plan, d.account, d.candidates, d.theses.map((t) => [t.id, t.price, t.checklist.ok, t.size.lots]),
+    d.positions.map((p) => [p.id, p.price, p.stop, p.flags]), d.journal.map((t) => t.id), d.agenda.map((e) => e.event + e.date),
+    d.freshness.map((f) => f.at), d.alerts.length]);
+}
+
+function deskFresh(d) {
+  const stale = d.freshness.filter((f) => f.stale);
+  return `<div class="dk-fresh">${d.freshness.map((f) => `<span class="dk-src ${f.stale ? "stale" : ""}" title="${esc(f.note || f.at || "")}">
+      <b>${esc(f.name)}</b>${f.read ? "lu" : "daté"} ${esc(ageTxt(f.age_h))}${f.empty ? " · vide" : f.stale ? " · périmé" : ""}
+      ${f.stale && f.model ? btn("Recalculer", { act: "hub-refresh", model: f.model }, "btn-ghost btn-xs") : ""}</span>`).join("")}</div>
+    ${stale.length ? `<div class="note note-warn">${stale.length} source${stale.length > 1 ? "s" : ""} au-delà de ${num(d.plan.fraicheur_max_h, 0)} h : vérifier avant toute décision.</div>` : ""}`;
+}
+
+function deskAccount(d) {
+  const a = d.account, p = d.plan;
+  return kpis([
+    ["Capital", `${num(a.equity, 0)} €`, `plan ${num(a.capital_plan, 0)} € + journal`],
+    ["P&L journal", `<span class="${sign(a.pnl)}">${signed(a.pnl, 0)} €</span>`, `${int(d.stats.n)} trade${d.stats.n > 1 ? "s" : ""} clos`],
+    ["Drawdown", `<span class="${a.dd_pct < 0 ? "neg" : ""}">${num(a.dd_pct, 1)} %</span>`, a.breaker ? `<span class="neg">disjoncteur : taille ÷ 2</span>` : `disjoncteur à −${num(p.disjoncteur_dd_pct, 0)} %`],
+    ["Risque par trade", `${num(a.risk_eur, 0)} €`, `${num(a.risk_pct, 2)} % du capital`],
+    ["Risque ouvert", `<span class="${a.open_risk_eur > a.open_risk_max_eur ? "neg" : ""}">${num(a.open_risk_eur, 0)} €</span>`, `max ${num(a.open_risk_max_eur, 0)} € · ${int(a.n_open)}/${int(a.positions_max)} positions`],
+  ], "kpi-grid-5");
+}
+
+function candTable(d) {
+  return table(["Paire", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs", "Prochain événement", "État"], d.candidates.map((x) => {
+    const ev = x.next_event || {};
+    return `<tr><td class="nowrap"><b>${esc(pairTxt(x.symbol))}</b>${x.validated ? ` <span class="badge ink">validé</span>` : ""}</td>
+      <td><span class="bias ${BIAS_CLS(x.bias)}">${esc(x.bias || "—")}</span></td>
+      <td class="r ${sign(x.score)}"><b>${signed(x.score, 0)}</b></td><td class="r">${delta(x.d1)}</td><td class="r">${delta(x.d1w)}</td>
+      <td><div class="drvs">${(x.drivers || []).map(([k, v]) => `<span class="drv"><i>${esc(EF_DRIVER[k] || k)}</i>${sgn(v)}</span>`).join("") || '<span class="faint">—</span>'}</div></td>
+      <td class="nowrap">${ev.next_event ? `<span class="${EV_CLS[ev.level] || ""}">${esc(ev.next_event)}</span> <span class="muted">${esc(ev.next_zone || "")} · ${fmtH(ev.next_hours)}</span>` : '<span class="faint">—</span>'}</td>
+      <td class="nowrap">${x.is_open ? `<span class="badge ink">ouverte</span>` : x.has_thesis ? `<span class="badge">thèse</span>` : `<span class="faint">à analyser</span>`}</td></tr>`;
+  }), `Aucune paire FX à |score| ≥ ${num(d.plan.score_min, 0)} aujourd'hui.`);
+}
+
+function agendaList(evs) {
+  if (!evs.length) return `<div class="empty">Aucune publication rouge ou orange sur 48 h.</div>`;
+  return `<ul class="list dk-agenda">${evs.map((e) => `<li><span class="dk-when">${fmtH(e.hours)}</span>
+    <span><b class="mono">${esc(e.ccy)}</b> <span class="${IMPACT[e.impact] || ""}">${esc(e.event)}</span>
+    ${e.forecast != null || e.previous != null ? `<div class="meta">prévu ${esc(e.forecast ?? "—")} · précédent ${esc(e.previous ?? "—")}</div>` : ""}</span></li>`).join("")}</ul>`;
+}
+
+function consensusLine(c) {
+  if (!c) return "";
+  const arrow = (z) => { const s = (z.dirs || []).reduce((a, b) => a + (b || 0), 0); return s > 0 ? ["pos", "haussier"] : s < 0 ? ["neg", "baissier"] : ["", "neutre"]; };
+  return `<div class="dk-cons">${c.zones.map((z) => { const [cls, txt] = arrow(z); return `<span class="dk-zone" title="accord ${pct(z.agreement, 0)} · ${int(z.n)} modèles · au ${esc(z.asof)}">
+    <b class="mono">${esc(z.zone)}</b><span class="${cls}">${txt}</span><i>${pct(z.agreement, 0)}</i></span>`; }).join("")}</div>
+    <div class="muted">${esc(c.regime?.label || "")} · consensus ELSM et zones monétaires · au ${esc(String(c.asof || "").replace("T", " ").slice(0, 16))}</div>`;
+}
+
+function thesisDesk(t, d) {
+  const cl = t.checklist, sz = t.size || {};
+  const zone = t.entry_zone_low != null && t.entry_zone_low !== t.entry_zone_high ? `${px(t.entry_zone_low)}–${px(t.entry_zone_high)}` : "";
+  const data = { act: "desk-open", symbol: t.symbol, direction: t.direction, entry: t.price ?? t.entry_price, stop: t.invalidation_price,
+    tp1: t.target_price ?? "", tp2: t.target_price_2 ?? "", lots: sz.lots ?? "", thesis: t.id, score: t.score ?? "", plan: cl.ok ? 1 : 0,
+    checklist: JSON.stringify(Object.fromEntries(cl.items.map((i) => [i.key, i.ok]))) };
+  return `<article class="dk-th">
+    <div class="dk-th-head"><span class="dk-pair">${esc(pairTxt(t.symbol))}</span>${dirBadge(t.direction)}
+      <span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span>
+      <span class="dk-th-title">${esc(String(t.title || "").replace(/^[A-Z]{3}\/?[A-Z]{3}\s*:\s*/, ""))}</span></div>
+    <div class="th-levels dk-levels">
+      <div><span>Entrée thèse</span><b>${px(t.entry_price)}</b>${zone ? `<i>${zone}</i>` : ""}</div>
+      <div><span>Cours</span><b>${px(t.price, t.entry_price)}</b><i>${cl.gap_atr != null ? `${num(cl.gap_atr, 2)} ATR` : ""}</i></div>
+      <div><span>Stop</span><b class="neg">${px(t.invalidation_price)}</b></div>
+      <div><span>Objectif 1</span><b class="pos">${px(t.target_price)}</b><i>${t.r_multiple != null ? `${num(t.r_multiple, 1)} R` : ""}</i></div>
+      <div><span>Objectif 2</span><b class="pos">${px(t.target_price_2)}</b></div>
+      <div><span>Taille au cours</span><b>${sz.ok ? `${num(sz.lots, 2)} lot` : "—"}</b><i>${sz.ok ? `risque ${num(sz.risk_actual, 0)} €` : esc(sz.error || sz.status || "")}</i></div>
+    </div>
+    <div class="dk-check">${cl.items.map((i) => `<div>${okBadge(i.ok)}<span>${esc(i.label)}</span><i>${esc(i.why)}</i></div>`).join("")}</div>
+    ${t.conclusion ? `<p class="th-why"><span>Plan du Hub</span>${esc(t.conclusion)}</p>` : ""}
+    ${t.inval_potential ? `<p class="th-why"><span>Invalidation</span>${esc(t.inval_potential)}</p>` : ""}
+    <div class="dk-th-foot"><span class="muted">ouverte ${esc(day(t.created_at))} · échéance ${esc(day(t.target_date))} · cours au ${esc(t.price_asof || "—")}</span>
+      ${t.is_open ? `<span class="badge ink">position ouverte</span>` : cl.ok ? btn("Ouvrir au journal", data, "btn btn-sm") : btn("Hors plan : ouvrir quand même", { ...data, offplan: 1 }, "btn-ghost btn-sm")}</div>
+  </article>`;
+}
+
+function positionsTable(d) {
+  return table(["Paire", "Sens", ">Lots", ">Entrée", ">Stop", ">Objectif 1", ">Cours", ">R", ">Jours", ">Score", "48 h", "À voir", ""], d.positions.map((p) => `<tr>
+    <td class="nowrap"><b>${esc(pairTxt(p.symbol))}</b>${p.thesis_id ? `<div class="meta">${esc(p.thesis_id)}</div>` : ""}</td><td>${dirBadge(p.direction)}</td>
+    <td class="r">${num(p.lots, 2)}</td><td class="r">${px(p.entry)}</td>
+    <td class="r">${px(p.stop)}${p.stop !== p.stop_initial ? `<div class="meta">initial ${px(p.stop_initial)}</div>` : ""}</td>
+    <td class="r">${px(p.tp1)}</td><td class="r">${px(p.price, p.entry)}<div class="meta">${esc(p.price_asof || "")}</div></td>
+    <td class="r ${sign(p.r_live)}"><b>${p.r_live == null ? "—" : signed(p.r_live, 2)}</b></td>
+    <td class="r ${p.days >= d.plan.time_stop_j ? "warn" : ""}">${num(p.days, 0)}/${int(d.plan.time_stop_j)}</td>
+    <td class="r">${p.score_at_entry != null ? `${signed(p.score_at_entry, 0)} → ` : ""}<b class="${sign(p.score_now)}">${signed(p.score_now, 0)}</b></td>
+    <td class="nowrap">${p.events.length ? p.events.slice(0, 2).map((e) => `<div><span class="${IMPACT[e.impact] || ""}">${esc(e.ccy)} ${esc(e.event)}</span> <span class="muted">${fmtH(e.hours)}</span></div>`).join("") : '<span class="faint">—</span>'}</td>
+    <td>${p.flags.map((f) => `<span class="badge ${/stop|inversé/.test(f) ? "neg" : /objectif/.test(f) ? "pos" : "warn"}">${esc(f)}</span>`).join(" ") || '<span class="faint">rien</span>'}</td>
+    <td class="nowrap">${p.stop !== p.entry ? btn("Stop à l'entrée", { act: "desk-be", id: p.id, entry: p.entry }) : ""} ${btn("Clôturer", { act: "desk-close", id: p.id, price: p.price ?? "" })}</td></tr>`),
+  "Aucune position ouverte.");
+}
+
+function journalBlock(d) {
+  const s = d.stats;
+  return `${kpis([["Trades clos", int(s.n)], ["Réussite", s.hit_pct == null ? "—" : `${num(s.hit_pct, 0)} %`],
+    ["R moyen", `<span class="${sign(s.avg_r)}">${signed(s.avg_r, 2)}</span>`], ["R cumulé", `<span class="${sign(s.sum_r)}">${signed(s.sum_r, 2)}</span>`],
+    ["Plan respecté", s.plan_pct == null ? "—" : `${num(s.plan_pct, 0)} %`]], "kpi-grid-5")}
+    ${table(["Clos", "Paire", "Sens", ">Entrée", ">Sortie", "Motif", ">R", ">P&L", "Plan", "Leçon"], d.journal.map((t) => `<tr>
+      <td class="nowrap muted">${esc(day(new Date(t.closed_at * 1000).toISOString()))}</td><td class="nowrap"><b>${esc(pairTxt(t.symbol))}</b></td><td>${dirBadge(t.direction)}</td>
+      <td class="r">${px(t.entry)}</td><td class="r">${px(t.exit_price, t.entry)}</td><td>${esc(t.exit_reason || "—")}</td>
+      <td class="r ${sign(t.r_result)}"><b>${signed(t.r_result, 2)}</b></td><td class="r ${sign(t.pnl_eur)}">${t.pnl_eur == null ? "—" : `${signed(t.pnl_eur, 0)} €`}</td>
+      <td>${okBadge(t.followed_plan == null ? null : !!t.followed_plan)}</td><td>${esc(t.lesson || "")}</td></tr>`), "Journal vide : la première position clôturée apparaîtra ici.")}`;
+}
+
+function liveQuality(d) {
+  const lq = d.live_quality, tk = d.theses_kpis;
+  const ef = lq ? (lq.models || []).find((m) => m.model === "edge_finder") : null;
+  return `<div class="dk-quality">
+    ${ef ? `<div><span>Edge Finder en live</span><b>${num(ef.hit_rate, 1)} %</b><i>réussite · IC ${signed(ef.ic, 3)} · ${int(ef.n_scored)} signaux · ${esc(lq.span || "")} · ${int(lq.horizon_d)} j</i></div>` : ""}
+    ${tk ? `<div><span>Thèses du Hub closes</span><b class="${sign(tk.expectancy_r)}">${signed(tk.expectancy_r, 2)} R</b><i>espérance · ${int(tk.n_closed)} closes · réussite ${num(tk.hit_rate_pct, 0)} % · PF ${num(tk.profit_factor, 2)}</i></div>` : ""}
+    <div><span>Ce compte</span><b class="${sign(d.stats.avg_r)}">${d.stats.avg_r == null ? "—" : `${signed(d.stats.avg_r, 2)} R`}</b><i>${int(d.stats.n)} trades journalisés · la mesure qui compte</i></div>
+  </div>`;
+}
+
+function deskHtml(d) {
+  const errs = Object.entries(d.errors || {});
+  return `
+    ${d.plan_error ? `<div class="note note-bad">Plan : ${esc(d.plan_error)} (valeurs par défaut appliquées)</div>` : ""}
+    ${errs.length ? `<div class="note note-warn">Sources indisponibles : ${errs.map(([k, v]) => `${esc(k)} (${esc(v)})`).join(" · ")}</div>` : ""}
+    ${deskFresh(d)}
+    ${deskAccount(d)}
+    ${d.alerts.length ? d.alerts.map((a) => `<div class="note note-warn"><b>${esc(pairTxt(a.ticker))}</b> · ${esc(a.message)}</div>`).join("") : ""}
+
+    <div class="block-head"><h3>1 · Analyse</h3><span class="muted">paires FX à |score Edge Finder| ≥ ${num(d.plan.score_min, 0)} · ${int(d.n_candidates)} aujourd'hui · régime ${esc(d.regime || "—")}</span></div>
+    <div class="dk-grid">
+      ${card("Candidats", candTable(d), { tag: "Edge Finder · tel quel" })}
+      <div>${card("Agenda 48 h", agendaList(d.agenda), { tag: d.focus.length ? esc(d.focus.join(" · ")) : "toutes devises" })}
+        ${d.consensus ? card("Consensus des zones", consensusLine(d.consensus)) : ""}</div>
+    </div>
+    <div class="grid-2">
+      ${card("Banques centrales et desks", d.publications.length ? paperList(d.publications, { showImpact: false }) : `<div class="empty">Aucune publication sur ces devises depuis 7 jours.</div>`, { tag: "Research Platform · 7 j" })}
+      ${card("Fil macro", d.news.length ? paperList(d.news, { showImpact: true }) : `<div class="empty">Rien sur ces devises depuis 2 jours.</div>`, { tag: "Research Platform · 2 j · par impact" })}
+    </div>
+
+    <div class="block-head"><h3>2 · 3 · 4 · Thèses, niveaux et checklist</h3><span class="muted">niveaux de la thèse du Hub · taille par le Hub pour ${num(d.account.risk_eur, 0)} € de risque · une case vide = pas de trade</span>
+      <span class="dk-head-act">${btn("Saisir une position", { act: "desk-open", plan: 0 }, "btn-ghost btn-sm")}</span></div>
+    ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse en cours ou en attente dans le Hub.</div>`}
+
+    <div class="block-head"><h3>5 · Positions</h3><span class="muted">R sur le stop initial · cours de la barre 1d du Hub · stop au prix d'entrée seulement après l'objectif 1</span></div>
+    ${card("Positions ouvertes", positionsTable(d), { tag: `${int(d.positions.length)}/${int(d.plan.positions_max)}` })}
+
+    <div class="block-head"><h3>6 · Journal</h3><span class="muted">R × risque engagé = P&L · plan respecté ou non</span></div>
+    ${card("Trades clos", journalBlock(d))}
+    ${card("Mesure live", liveQuality(d), { tag: "signaux réellement émis, pas un backtest" })}
+    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/PLAN_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}</div>`;
+}
+
+// Fenêtre de saisie (ouverture, clôture) : un seul <dialog>, construit à la demande
+function deskDialog(html, onSubmit) {
+  let dlg = $("#dk-dlg");
+  if (!dlg) { dlg = document.createElement("dialog"); dlg.id = "dk-dlg"; dlg.className = "dk-dlg"; document.body.appendChild(dlg); }
+  dlg.innerHTML = html;
+  const form = $("form", dlg);
+  $("[data-cancel]", dlg).onclick = () => dlg.close();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const sub = $("button[type=submit]", form);
+    sub.classList.add("busy");
+    try { await onSubmit(Object.fromEntries(new FormData(form)), form); dlg.close(); }
+    catch (err) { toast(err.message, true); }
+    finally { sub.classList.remove("busy"); }
+  };
+  dlg.showModal();
+  return dlg;
+}
+const field = (label, name, value = "", attrs = "") => `<label class="dk-f"><span>${esc(label)}</span><input class="input" name="${esc(name)}" value="${esc(value)}" ${attrs}></label>`;
+
+function openTradeForm(t) {
+  const ds = t.dataset;
+  if (ds.offplan && !confirm("La checklist n'est pas complète : ce trade sera journalisé hors plan. Continuer ?")) return;
+  const dlg = deskDialog(`<form class="dk-form">
+    <div class="card-head"><div class="card-title">${ds.thesis ? `Ouvrir ${esc(pairTxt(ds.symbol))} au journal` : "Saisir une position"}</div></div>
+    <div class="dk-fields">
+      ${field("Paire", "symbol", ds.symbol || "", 'required placeholder="EURUSD"')}
+      <label class="dk-f"><span>Sens</span><select class="input" name="direction"><option value="long" ${ds.direction !== "short" ? "selected" : ""}>achat</option><option value="short" ${ds.direction === "short" ? "selected" : ""}>vente</option></select></label>
+      ${field("Prix d'entrée exécuté", "entry", ds.entry || "", 'required inputmode="decimal"')}
+      ${field("Stop", "stop", ds.stop || "", 'required inputmode="decimal"')}
+      ${field("Objectif 1", "tp1", ds.tp1 || "", 'inputmode="decimal"')}
+      ${field("Objectif 2", "tp2", ds.tp2 || "", 'inputmode="decimal"')}
+      ${field("Lots", "lots", ds.lots || "", 'required inputmode="decimal"')}
+      <div class="dk-f"><span>Taille du plan</span><div class="dk-size muted">—</div></div>
+    </div>
+    <label class="dk-f wide"><span>Note (pourquoi maintenant)</span><input class="input" name="note"></label>
+    <div class="dk-form-foot"><span class="muted">${ds.plan === "1" ? "checklist complète" : "hors plan ou saisie libre"}</span>
+      <button type="button" class="btn btn-ghost btn-sm" data-cancel>Annuler</button><button type="submit" class="btn btn-sm">Journaliser</button></div>
+  </form>`, async (v) => {
+    const r = await post("/api/desk/trades", { ...v, thesis_id: ds.thesis || null, score_at_entry: ds.score ? +ds.score : null,
+      plan_ok: ds.plan === "1", checklist: ds.checklist ? JSON.parse(ds.checklist) : {} });
+    toast(`${pairTxt(r.trade.symbol)} journalisée`);
+    render();
+  });
+  const f = $("form", dlg);
+  const resize = async () => {
+    const box = $(".dk-size", f), s = f.symbol.value, e = f.entry.value, st = f.stop.value;
+    if (!s || !e || !st) { box.textContent = "—"; return; }
+    try {
+      const r = await api(`/api/desk/size?symbol=${encodeURIComponent(s)}&entry=${encodeURIComponent(e)}&stop=${encodeURIComponent(st)}`);
+      box.innerHTML = r.ok ? `${num(r.lots, 2)} lot · risque ${num(r.risk_actual, 0)} € <a data-lots="${esc(r.lots)}">appliquer</a>` : esc(r.error || r.status || "calcul impossible");
+      const a = $("[data-lots]", box);
+      if (a) a.onclick = () => { f.lots.value = a.dataset.lots; };
+      if (!f.lots.value && r.ok) f.lots.value = r.lots;
+    } catch (err) { box.textContent = err.message; }
+  };
+  ["symbol", "entry", "stop"].forEach((n) => f[n].addEventListener("change", resize));
+  resize();
+}
+
+function closeTradeForm(t) {
+  const id = t.dataset.id;
+  deskDialog(`<form class="dk-form">
+    <div class="card-head"><div class="card-title">Clôturer la position</div></div>
+    <div class="dk-fields">
+      ${field("Prix de sortie exécuté", "exit_price", t.dataset.price || "", 'required inputmode="decimal"')}
+      <label class="dk-f"><span>Motif</span><select class="input" name="exit_reason">${EXIT_REASONS.map((x) => `<option>${esc(x)}</option>`).join("")}</select></label>
+      ${field("R (si sortie partielle)", "r_result", "", 'inputmode="decimal" placeholder="calculé sur le stop initial"')}
+      <label class="dk-f dk-cb"><input type="checkbox" name="followed_plan" value="1" checked><span>Plan respecté</span></label>
+    </div>
+    <label class="dk-f wide"><span>Leçon en une phrase</span><input class="input" name="lesson"></label>
+    <div class="dk-form-foot"><span></span><button type="button" class="btn btn-ghost btn-sm" data-cancel>Annuler</button><button type="submit" class="btn btn-sm">Clôturer</button></div>
+  </form>`, async (v) => {
+    const r = await post(`/api/desk/trades/${encodeURIComponent(id)}/close`, { ...v, followed_plan: v.followed_plan === "1" });
+    toast(`Clôturée : ${signed(r.trade.r_result, 2)} R`);
+    render();
+  });
+}
+
+async function deskView(el, nav) {
+  el.innerHTML = `<div id="v-body">${nav("")}<div class="subtab-body"><div class="skeleton">Lecture du Hub et de Research Platform…</div></div></div>`;
+  const load = (refresh = false) => api(`/api/desk${refresh ? "?refresh=1" : ""}`);
+  let d, stamp;
+  const right = () => `<span class="muted dk-read">lu ${d ? ago(d.read_at) : "—"} · relu toutes les 60 s</span>${btn("Relire maintenant", { act: "desk-reload" }, "btn-ghost btn-sm")}`;
+  const paint = () => {
+    const body = $("#v-body", el);
+    if (!body) return;
+    const y = window.scrollY;
+    body.innerHTML = `${nav(right())}<div class="subtab-body">${d.ok === false ? failed(d, "Desk") : deskHtml(d)}</div>`;
+    paintServices();
+    window.scrollTo(0, y);
+  };
+  d = await load(); stamp = deskStamp(d.ok === false ? { plan: 0, account: 0, candidates: [], theses: [], positions: [], journal: [], agenda: [], freshness: [], alerts: [] } : d);
+  paint();
+  S.deskReload = async () => { d = await load(true); stamp = d.ok === false ? "" : deskStamp(d); paint(); toast("Desk relu, caches contournés"); };
+  S.timers.push(setInterval(async () => {
+    if (document.hidden || $("#dk-dlg")?.open) return;
+    try {
+      const nd = await load();
+      if (nd.ok === false) return;
+      const ns = deskStamp(nd);
+      d = nd;
+      if (ns !== stamp) { stamp = ns; paint(); } else { const r = $(".dk-read", el); if (r) r.textContent = `lu ${ago(d.read_at)} · relu toutes les 60 s`; }
+    } catch { /* source injoignable : on garde l'affichage */ }
+  }, 60000));
+  S.timers.push(setInterval(() => { const r = $(".dk-read", el); if (r && d) r.textContent = `lu ${ago(d.read_at)} · relu toutes les 60 s`; }, 10000));
+}
+
 VIEWS.hub = async (el, { refresh = false } = {}) => {
   const sub = (location.hash.slice(1).split("/")[1] || "");
-  const tab = MACRO_TABS.some(([k]) => k === sub) ? sub : (S.macroTab || "daily");
+  const tab = MACRO_TABS.some(([k]) => k === sub) ? sub : (S.macroTab || "desk");
   S.macroTab = tab;
+  if (tab === "desk") {
+    const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === tab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
+      <div class="subtabs-right">${rightHtml}</div></div>`;
+    return deskView(el, nav);
+  }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
   const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
   const paint = (d) => {
@@ -1655,6 +1926,17 @@ async function onAction(t) {
       const bad = res.filter((x) => !x.ok);
       toast(bad.length ? `Échec : ${bad.map((x) => x.name).join(", ")}` : `${res.length} bases sauvegardées`, bad.length > 0);
       render();
+    } else if (a === "desk-open") {
+      openTradeForm(t);
+    } else if (a === "desk-close") {
+      closeTradeForm(t);
+    } else if (a === "desk-be") {
+      if (!confirm(`Passer le stop au prix d'entrée (${t.dataset.entry}) ?`)) return;
+      await post(`/api/desk/trades/${encodeURIComponent(t.dataset.id)}`, { stop: +t.dataset.entry });
+      toast("Stop au prix d'entrée");
+      render();
+    } else if (a === "desk-reload") {
+      if (S.deskReload) await S.deskReload();
     } else if (a === "hub-refresh") {
       const r = await post(`/api/hub/refresh/${encodeURIComponent(t.dataset.model)}`);
       toast(r.ok ? `${t.dataset.model} : ${r.status}` : r.error, !r.ok);
