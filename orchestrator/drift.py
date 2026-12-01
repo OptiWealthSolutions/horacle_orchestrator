@@ -1,7 +1,11 @@
 """Écarts entre ce que l'orchestrateur attend et ce qui tourne : branches, code non relancé, chemins, bases suivies.
 
-Lecture seule (git en lecture : branch, status, log, rev-list, worktree list). Rien n'est corrigé ici : chaque écart
-est un message pour l'utilisateur ou l'agent, qui corrige dans la session du projet concerné.
+Lecture seule (git en lecture : status, for-each-ref, log, rev-list, worktree list). Rien n'est corrigé ici : chaque
+écart est un message pour l'utilisateur ou l'agent, qui corrige dans la session du projet concerné.
+
+Coût (docs/PROFIL_CPU.md) : à chaque passage, deux appels git par dépôt (`status --porcelain=v2 --branch` et
+`for-each-ref`). Le reste (dernier commit, fichiers suivis, worktrees, branches non fusionnées, dernier commit de
+code serveur) ne change que si l'empreinte du dépôt change : il est gardé en mémoire tant qu'elle est identique.
 
 Niveaux : `bad` (casse ou risque de perte), `warn` (à faire bientôt), `info` (à savoir).
 """
@@ -34,9 +38,71 @@ def _issue(level: str, msg: str, fix: str = "") -> dict:
     return {"level": level, "msg": msg, "fix": fix}
 
 
+def _status(root: Path) -> tuple[str, str, list[str]] | None:
+    """Un seul `git status` : (oid de HEAD, branche courante, fichiers modifiés ou non suivis)."""
+    out = _git(root, "status", "--porcelain=v2", "--branch", "--untracked-files=normal", "-z")
+    if out is None:
+        return None
+    oid, head, dirty = "", "", []
+    items = out.split("\0")
+    i = 0
+    while i < len(items):
+        e = items[i]
+        i += 1
+        if e.startswith("# branch.oid "):
+            oid = e[13:]
+        elif e.startswith("# branch.head "):
+            head = e[14:]
+        elif e[:2] in ("1 ", "u "):
+            dirty.append(e.split(" ", 8 if e[0] == "1" else 10)[-1])
+        elif e.startswith("2 "):
+            dirty.append(e.split(" ", 9)[-1])
+            i += 1  # chemin d'origine du renommage
+        elif e.startswith("? "):
+            dirty.append(e[2:])
+    return oid, ("(détachée)" if head in ("", "(detached)") else head), dirty
+
+
 def _dirty(root: Path) -> list[str]:
-    out = _git(root, "status", "--porcelain", "--untracked-files=normal") or ""
-    return [ln[3:].split(" -> ")[-1].strip('"') for ln in out.splitlines() if len(ln) > 3]
+    st = _status(root)
+    return st[2] if st else []
+
+
+def _refs(root: Path) -> list[tuple[str, float, str, str]]:
+    """Branches locales, plus récentes d'abord : (nom, date du dernier commit, amont, suivi de l'amont)."""
+    out = _git(root, "for-each-ref", "--sort=-committerdate",
+               "--format=%(refname:short)%1f%(committerdate:unix)%1f%(upstream:short)%1f%(upstream:track,nobracket)",
+               "refs/heads") or ""
+    refs = []
+    for ln in out.splitlines():
+        name, ts, up, track = (ln.split("\x1f") + ["", "", ""])[:4]
+        refs.append((name, float(ts) if ts else 0.0, up, track))
+    return refs
+
+
+def _track(track: str) -> tuple[int, int] | None:
+    """« ahead 1, behind 2 » → (1, 2) ; vide → (0, 0) ; « gone » → None (amont disparu)."""
+    if track == "gone":
+        return None
+    ab = {"ahead": 0, "behind": 0}
+    for part in filter(None, (x.strip() for x in track.split(","))):
+        k, _, n = part.partition(" ")
+        if k in ab and n.isdigit():
+            ab[k] = int(n)
+    return ab["ahead"], ab["behind"]
+
+
+def _wt_stamp(root: Path) -> tuple:
+    """Empreinte des worktrees : ajout, retrait ou changement de branche (HEAD de chacun)."""
+    base = root / ".git" / "worktrees"
+    try:
+        return (base.stat().st_mtime,) + tuple(sorted((d.name, (d / "HEAD").stat().st_mtime)
+                                                      for d in base.iterdir() if (d / "HEAD").exists()))
+    except OSError:
+        return ()
+
+
+_SLOW: dict[str, tuple[tuple, dict]] = {}  # dépôt → (empreinte, résultats git lents)
 
 
 def _worktrees(root: Path) -> list[dict]:
@@ -56,14 +122,19 @@ def _worktrees(root: Path) -> list[dict]:
     return wts
 
 
-def code_changed_at(root: Path) -> float | None:
+def _server_commit_at(root: Path) -> float:
+    head = _git(root, "log", "-1", "--format=%ct", "--", *(f"*{e}" for e in SERVER_EXT))
+    return float(head) if head and head.strip() else 0.0
+
+
+def code_changed_at(root: Path, dirty: list[str] | None = None, committed: float | None = None) -> float | None:
     """Dernière modification du code serveur (dernier commit qui en touche, ou fichier modifié non committé).
 
-    Le front statique (html, css, js) est relu à chaque requête : il ne demande pas de relance.
+    Le front statique (html, css, js) est relu à chaque requête : il ne demande pas de relance. `dirty` et
+    `committed` évitent de relancer git quand `project()` les a déjà lus.
     """
-    head = _git(root, "log", "-1", "--format=%ct", "--", *(f"*{e}" for e in SERVER_EXT))
-    t = float(head) if head and head.strip() else 0.0
-    for f in _dirty(root):
+    t = _server_commit_at(root) if committed is None else committed
+    for f in (_dirty(root) if dirty is None else dirty):
         p = root / f
         if p.suffix in SERVER_EXT and p.is_file():
             try:
@@ -83,26 +154,53 @@ def project(p: Project) -> dict:
         out["git"] = False
         return out
     out["git"] = True
-    cur = (_git(root, "branch", "--show-current") or "").strip() or "(détachée)"
-    dirty = _dirty(root)
-    out.update(branch=cur, dirty=len(dirty), dirty_code=sum(Path(f).suffix in CODE_EXT for f in dirty),
-               worktrees=_worktrees(root))
-    head = (_git(root, "log", "-1", "--format=%h%x1f%ct%x1f%s") or "").strip().split("\x1f")
-    if len(head) == 3:
-        out["head"] = {"hash": head[0], "at": float(head[1]), "subject": head[2]}
-    tracked = [f for f in (_git(root, "ls-files") or "").splitlines() if f.endswith(DB_EXT)]
-    out["tracked_dbs"] = tracked
+    st = _status(root)
+    if st is None:
+        out["issues"].append(_issue("warn", "git status a échoué"))
+        out["level"] = "warn"
+        return out
+    oid, cur, dirty = st
+    refs = _refs(root)
     exp = p.branch
+    since = time.time() - RECENT_DAYS * 86400
+    recent = tuple((n, ts) for n, ts, _, _ in refs[:25] if n != exp and ts >= since)
+    key = (oid, tuple(r[:2] for r in refs), tuple(dirty), _wt_stamp(root))
+    hit = _SLOW.get(str(root))
+    if hit and hit[0] == key:
+        slow = hit[1]
+    else:
+        head = (_git(root, "log", "-1", "--format=%h%x1f%ct%x1f%s") or "").strip().split("\x1f")
+        unmerged = []
+        if exp and any(r[0] == exp for r in refs):
+            for name, ts in recent:
+                n = (_git(root, "rev-list", "--count", f"{exp}..{name}") or "0").strip()
+                if n.isdigit() and int(n):
+                    unmerged.append({"branch": name, "commits": int(n), "at": ts})
+        slow = {
+            "head": {"hash": head[0], "at": float(head[1]), "subject": head[2]} if len(head) == 3 else None,
+            "tracked": [f for f in (_git(root, "ls-files") or "").splitlines() if f.endswith(DB_EXT)],
+            "worktrees": _worktrees(root),
+            "unmerged": unmerged,
+            "server_commit_at": _server_commit_at(root),
+        }
+        _SLOW[str(root)] = (key, slow)
+    out.update(branch=cur, dirty=len(dirty), dirty_code=sum(Path(f).suffix in CODE_EXT for f in dirty),
+               worktrees=slow["worktrees"], _dirty_files=dirty, _server_commit_at=slow["server_commit_at"])
+    if slow["head"]:
+        out["head"] = slow["head"]
+    tracked = slow["tracked"]
+    out["tracked_dbs"] = tracked
     I = out["issues"]
     if exp and cur != exp:
         I.append(_issue("bad", f"checkout principal sur « {cur} », attendu « {exp} » : les serveurs tournent ce code-là",
                         f"fusionner « {cur} » dans « {exp} » puis `git switch {exp}` (session du projet)"))
-    if exp and _git(root, "rev-parse", "--verify", "-q", f"refs/heads/{exp}") is None:
+    exp_ref = next((r for r in refs if r[0] == exp), None) if exp else None
+    if exp and exp_ref is None:
         I.append(_issue("bad", f"branche attendue « {exp} » absente du dépôt"))
-    elif exp:
-        ab = (_git(root, "rev-list", "--left-right", "--count", f"{exp}...{exp}@{{u}}") or "").split()
-        if len(ab) == 2:
-            out["ahead"], out["behind"] = int(ab[0]), int(ab[1])
+    elif exp_ref and exp_ref[2]:
+        ab = _track(exp_ref[3])
+        if ab:
+            out["ahead"], out["behind"] = ab
             if out["behind"]:
                 I.append(_issue("warn", f"« {exp} » a {out['behind']} commit(s) de retard sur son amont", "git pull"))
     for f in tracked:
@@ -110,19 +208,7 @@ def project(p: Project) -> dict:
                         f"`git rm --cached {f}` + .gitignore (session du projet)"))
     if out["dirty_code"]:
         I.append(_issue("info", f"{out['dirty_code']} fichier(s) de code non committé(s) sur « {cur} »"))
-    # branches récentes qui ont du travail absent de la branche attendue
-    unmerged = []
-    if exp:
-        since = time.time() - RECENT_DAYS * 86400
-        refs = _git(root, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)%1f%(committerdate:unix)",
-                    "refs/heads") or ""
-        for ln in refs.splitlines()[:25]:
-            name, _, ts = ln.partition("\x1f")
-            if name == exp or not ts or float(ts) < since:
-                continue
-            n = (_git(root, "rev-list", "--count", f"{exp}..{name}") or "0").strip()
-            if n.isdigit() and int(n):
-                unmerged.append({"branch": name, "commits": int(n), "at": float(ts)})
+    unmerged = slow["unmerged"]
     out["unmerged"] = unmerged
     if unmerged:
         I.append(_issue("info", "travail hors de « {} » : {}".format(
@@ -131,7 +217,19 @@ def project(p: Project) -> dict:
     return out
 
 
+_STARTED: dict[int, float] = {}  # pid → heure de lancement (elle ne change pas tant que le pid vit)
+
+
 def _proc_started(pid: int) -> float | None:
+    if pid in _STARTED:
+        return _STARTED[pid]
+    t = _ps_started(pid)
+    if t:
+        _STARTED[pid] = t
+    return t
+
+
+def _ps_started(pid: int) -> float | None:
     try:
         r = subprocess.run(["ps", "-o", "lstart=", "-p", str(pid)], capture_output=True, text=True, timeout=3)
         s = r.stdout.strip()
@@ -175,10 +273,15 @@ def scan(reg: Registry, states: dict[str, dict]) -> dict:
     for s in reg.services.values():
         if s.port:
             ports.setdefault(s.port, []).append(s.id)
+    live = {int(st["pid"]) for st in states.values() if st and st.get("pid")}
+    for pid in list(_STARTED):
+        if pid not in live:
+            del _STARTED[pid]
     for p in reg.projects.values():
         d = project(p)
         projects[p.id] = d
-        changed = code_changed_at(p.root) if d.get("git") else None
+        dirty, committed = d.pop("_dirty_files", None), d.pop("_server_commit_at", None)
+        changed = code_changed_at(p.root, dirty, committed) if "branch" in d else None
         d["code_changed"] = changed
         for s in reg.by_project(p.id):
             services[s.id] = service(s, p.root, states.get(s.id), changed)
