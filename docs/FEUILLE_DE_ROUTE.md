@@ -5,18 +5,18 @@ testées une fois, déployées sous contrôle, suivies en live, et chaque chiffr
 Ce document dit **qui fait quoi** et **dans quel ordre**. Le détail de chaque chantier vit dans le dépôt concerné ;
 ce qui a été fait est noté dans [MISES_A_JOUR.md](MISES_A_JOUR.md).
 
-Mise à jour : 2026-11-27.
+Mise à jour : 2026-12-01.
 
 ## Qui fait quoi
 
 | Application | Rôle unique | Ne fait plus |
 |---|---|---|
-| **Research Platform** | le texte : ingestion, NLP, sentiment, recherche, calendrier, faits macro extraits des articles | — |
+| **Research Platform** | le texte : ingestion, NLP, sentiment, recherche, calendrier, faits macro extraits des articles, catalogue d'articles | — |
 | **Horacle Hub** | les chiffres macro : modèles, régimes, ranking des zones, signaux Edge Finder, consensus des modèles | news GDELT, ton des banques centrales, calendrier (lus chez Research) ; backtest de stratégies tradables |
 | **Thanos** | **l'unique moteur** de backtest et de validation, le générateur de stratégies, le ledger de **tous** les essais | — |
 | **PropFirm Research Lab** | le déploiement : export MQL5, vérification en ticks réels (testeur MT5), règles prop firm, paniers, plan d'achat | ses moteurs Python de backtest (à terme, axe B) |
 | **Track Record** | la vérité du live : relevés MT5 du VPS, transactions, rendement, creux, règles, attribution par stratégie | — |
-| **Orchestrator** | la colle et l'écran : santé, pilotage, ponts en lecture, vues par fonction, digest, journal | rien ne s'y calcule, rien ne s'y possède |
+| **Orchestrator** | la colle et l'écran : santé, garde de fraîcheur, actualisation commune, ponts en lecture, vues par fonction, mémoire des analyses et journal du desk, digest, journal | rien ne s'y calcule comme modèle de marché, aucune donnée d'un autre projet n'y est possédée |
 
 Hors desk : Apply Tracker et Horacle OS (espace personnel).
 
@@ -83,18 +83,18 @@ fenêtre × sortie, jumelles numpy / MQL5, budget d'essais annoncé avant le pre
 
 Fini quand : un lot nocturne produit une liste courte, avec son seuil de bruit, sans gonfler le DSR.
 
-## D. Recherche et macro — *à lancer*
+## D. Recherche et macro — *en cours*
 
 Où : `Horacle Hub`, `Research Platform` (chacun dans sa session), vue **Macro** de l'orchestrateur.
 
-| | Étape | Où |
+| | Étape | Statut / Où |
 |---|---|---|
-| D1 | **Consensus des modèles** : une route du Hub qui expose, par zone / devise / actif, le signal de chaque modèle (sens, force, confiance, date) et leur accord. Brief : [`briefs/HUB_D1_consensus_desk.md`](briefs/HUB_D1_consensus_desk.md) | Hub |
-| D2 | **Faits macro extraits des articles** : chaque article reçu donne des lignes structurées (indicateur, zone, valeur, période, réel / prévision / consensus, source, date). `fxcalls.py` (appels de change des desks) en est le premier cas. Brief : [`briefs/RESEARCH_D2_faits_macro.md`](briefs/RESEARCH_D2_faits_macro.md) | Research Platform |
-| D0 | **Desk recentré sur 4 blocs du Hub** : Edge Finder (scoreboard + dashboard), ELSM, ranking des zones, daily macro digest. Les autres modèles restent dans le Hub et nourrissent Edge Finder | **fait** (2026-11-27) |
-| D3 | Le Hub lit les news, le ton des banques centrales et le calendrier chez Research Platform (client `research_mcp` existant) ; retrait de `news/` GDELT + lexique | Hub |
-| D4 | Vue **Macro** : par zone, la ligne des modèles (D1) à côté des faits et prévisions relevés dans les articles (D2) | Orchestrator |
-| D5 | Briefing desk du matin : régime, agenda du jour, positions ouvertes (A), stratégies dont le régime est défavorable | Orchestrator (digest) |
+| D0 | **Desk recentré et outillé** : vue **Macro** refaite (sous-onglets `#macro/desk`, `#macro/daily`, `#macro/weekly`, `#macro/hubdaily`, `#macro/analyses`, `#macro/theses`, `#macro/scoreboard`), daily macro structuré avec graphiques ; **plan de trading** `docs/PLAN_TRADING.md` (v0.3, bloc `toml`, filtres négatifs COT/retail/saisonnalité, fraîcheur, journal `trades`) ; **doctrine d'analyse macro** `docs/DOCTRINE_ANALYSE.md` (**v0.5**) ; **mémoire des analyses** (`analyses`, `analysis_watch`, thèses nées des analyses avec `levels`, lien `/api/analyses*`, MCP `analysis_*`) ; **daily et weekly macro** de la doctrine (§14, `docs/RUNBOOK_MACRO.md`, position du jour recalculée, `/api/macro/{daily|weekly}`, MCP `macro_note`) ; **articles Research en CSV** (`/api/research/articles?format=csv`, MCP `articles_catalog`, lien CSV dans Daily et Weekly) | **fait** (2026-11-27 → 2026-11-30) · Orchestrator |
+| D1 | **Consensus des modèles** : route du Hub exposant, par zone / devise / actif, le signal de chaque modèle (sens, force, confiance, date) et leur accord. Brief prêt : [`briefs/HUB_D1_consensus_desk.md`](briefs/HUB_D1_consensus_desk.md) | à faire · Hub |
+| D2 | **Faits macro extraits des articles** : lignes structurées extraites des articles (indicateur, zone, valeur, période, réel / prévision / consensus, source, date). Brief prêt : [`briefs/RESEARCH_D2_faits_macro.md`](briefs/RESEARCH_D2_faits_macro.md) | à faire · Research Platform |
+| D3 | Le Hub lit les news, le ton des banques centrales et le calendrier chez Research Platform (client `research_mcp` existant) ; retrait de `news/` GDELT + lexique | à faire · Hub |
+| D4 | Vue **Macro** : par zone, la ligne des modèles (D1) à côté des faits et prévisions relevés dans les articles (D2) | après D1 + D2 · Orchestrator |
+| D5 | Briefing desk du matin : Digest v2 (Dashboard) et daily/weekly macro de la doctrine en place ; reste l'intégration des positions ouvertes (axe A) et des stratégies dont le régime est défavorable | partiel · Orchestrator (digest) |
 
 Fini quand : pour une zone donnée, on lit en un écran ce que disent nos modèles et ce que disent les desks.
 
@@ -108,22 +108,25 @@ de choc simples (−3 % indices, +2 % USD).
 
 ## F. Desk — *après A3 et B2*
 
-Où : orchestrateur (`data/desk.db`, ses propres objets), vues par fonction.
+Où : orchestrateur (`data/desk.db` / `data/orchestrator.db`, ses propres objets), vues par fonction.
 
 F1 **Pipeline** : une colonne par étape (idée → hypothèse → significative → backtest IS → OOS → testeur MT5 →
 démo → live → surveillée → retirée), une carte par stratégie avec son identifiant commun · F2 **Boîte à idées** :
 papier Research, signal Edge Finder ou note → idée datée → hypothèse Thanos en un clic · F3 **Journal des
-décisions** : pourquoi on alloue, pourquoi on coupe, règle de retrait.
+décisions** : pourquoi on alloue, pourquoi on coupe, règle de retrait *(le journal d'exécution manuel du desk macro
+est déjà en place dans `trades` via D0)*.
 
 ## G. Infra et hygiène — *continu*
 
 | | Étape | Statut |
 |---|---|---|
 | G1 | Orchestrateur versionné (git local, branches par famille) | **fait** (2026-11-27) · `OptiWealthSolutions/horacle_orchestrator` |
-| G2 | Travail non committé : Thanos (32 fichiers de code), PropLab (15), `feature/horacle-ui` non poussée | à faire, dans chaque session |
-| G3 | Santé des données : âge du cache du Hub, dernier export MT5, dernier run Thanos, dernier relevé live | à faire |
-| G4 | Notification macOS quand un service tombe | à faire |
-| G5 | Ports réservés : conflit détecté avant démarrage | à faire |
+| G2 | Travail non committé : Thanos, PropLab, `feature/horacle-ui` non poussée | à faire, dans chaque session |
+| G3 | Santé des données / **Garde de fraîcheur** (`orchestrator/freshness.py`) : lecture toutes les 5 min du Hub (`/api/status`, 48 sources) et de Research, `ERROR [STALE]` avec « où corriger », journal, notification macOS, bannière UI, blocage du desk (`/api/freshness`, MCP `freshness_status`). Reste : dernier export MT5, dernier run Thanos, dernier relevé live | **partiel (Hub + Research faits)** (2026-11-30) |
+| G4 | Notification macOS quand un service tombe (notifications déjà en place pour la garde de fraîcheur) | à faire |
+| G5 | Ports réservés : conflit détecté avant démarrage (détection statique déjà dans `drift.py`) | à faire |
+| G6 | **Actualisation commune** (`orchestrator/refresh.py`, agent `io.horacle.refresh`) : créneaux 07:00 / 12:00 / 20:00, relance des services tombés, familles de données périmées et modèles vieillis du Hub (3 à la fois, attente de fin), ingestion Research, Track Record, Apply, digest en deux passages ; passage toutes les 15 min qui recharge `io.horacle.orchestrator` si déchargé | **fait** (2026-11-27 → 2026-11-30) |
+| G7 | **Navigation, charte Horacle UI 1.2.1 et performance** : barre unique de l'écosystème, 8 sections, Digest v2 sur le Dashboard, Thanos responsive, sondes mutualisées et caches | **fait** (2026-11-27) |
 
 ---
 
