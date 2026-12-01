@@ -6,6 +6,12 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-01
 
+- **A / B / G** — **Pont SSH VPS Nord ↔ Mac & onglet VPS** : backend `orchestrator/vps.py` (mode hors ligne par défaut,
+  durcissement OpenSSH `BatchMode=yes` / `PasswordAuthentication=no`, générateur `.ini` MetaTrader 5, 8 profils de
+  tâches déléguées dont backtests/optimisations/compilation MT5, export ticks, staging EA, batch Python et sonde
+  santé, tunnels `ssh -N -L`, parseurs XML/HTML MT5, JSON et CSV), tables `vps_jobs` / `vps_tunnels`, pont
+  `bridges/vps.py`, routes `/api/vps*`, outils MCP `vps_*`, nouvel onglet UI **VPS** (`#vps`) et tests `tests/test_vps.py`
+  (`docs/VPS_BRIDGE.md`). Orchestrator · `feature/vps-bridge` · Antigravity.
 - **F / G** — **Fonds propres & onglet Investissement (Capitalis)** : vue `Live › Fonds propres` (pont `proplab.py`,
   Monte Carlo et pondérations) ; intégration de `capitalis_terminal` dans `services.toml` (`:8003` / `:3002`), `.mcp.json`
   et le pont lecture seule `orchestrator/bridges/capitalis.py` (`/api/capitalis`, `/api/capitalis/picks`, table

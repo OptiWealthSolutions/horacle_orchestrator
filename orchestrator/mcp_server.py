@@ -246,6 +246,91 @@ def articles_catalog(hours: int = 24, min_score: float = 0, types: str = "", zon
     return _get("/api/research/articles", **params)
 
 
+@mcp.tool()
+def vps_status() -> dict:
+    """État du pont SSH VPS Nord, profils de tâches déléguées, tunnels et derniers jobs MT5."""
+    return _get("/api/vps")
+
+
+@mcp.tool()
+def vps_prepare_backtest(
+    expert: str,
+    symbol: str,
+    timeframe: str = "H1",
+    from_date: str = "2024-01-01",
+    to_date: str = "2025-12-31",
+    model: int = 4,
+    deposit: float = 100000.0,
+    currency: str = "USD",
+    optimization: int = 0,
+    strategy_id: str = "",
+    inputs: dict | None = None,
+    dry_run: bool = True,
+) -> dict:
+    """Prépare (dry_run=True par défaut) ou lance un backtest MetaTrader 5 sur le VPS Nord via le pont SSH."""
+    payload = {
+        "kind": "mt5_optimization" if optimization > 0 else "mt5_backtest",
+        "dry_run": dry_run,
+        "strategy_id": strategy_id,
+        "params": {
+            "expert": expert,
+            "symbol": symbol,
+            "timeframe": timeframe,
+            "from_date": from_date,
+            "to_date": to_date,
+            "model": model,
+            "deposit": deposit,
+            "currency": currency,
+            "optimization": optimization,
+            "strategy_id": strategy_id,
+            "inputs": inputs or {},
+        },
+    }
+    r = httpx.post(f"{BASE}/api/vps/jobs", json=payload, timeout=30)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+@mcp.tool()
+def vps_jobs(kind: str = "", status: str = "", limit: int = 20) -> dict:
+    """Liste les jobs VPS (backtests MT5, optimisations, compilations, batches Python, imports locaux)."""
+    params = {k: v for k, v in (("kind", kind), ("status", status), ("limit", limit)) if v}
+    return _get("/api/vps/jobs", **params)
+
+
+@mcp.tool()
+def vps_job_detail(job_uid: str) -> dict:
+    """Détail d'un job VPS : résumé normalisé JSON, aperçu trades.csv, artefacts et logs."""
+    return _get(f"/api/vps/jobs/{job_uid}")
+
+
+@mcp.tool()
+def vps_import_result(
+    filename: str,
+    content: str,
+    fmt: str = "auto",
+    title: str = "",
+    strategy_id: str = "",
+    symbol: str = "",
+    timeframe: str = "",
+) -> dict:
+    """Importe un résultat local (JSON, CSV ou rapport XML/HTML MT5) dans l'Orchestrator pour inspection."""
+    payload = {
+        "filename": filename,
+        "content": content,
+        "fmt": fmt,
+        "title": title,
+        "strategy_id": strategy_id,
+        "symbol": symbol,
+        "timeframe": timeframe,
+    }
+    r = httpx.post(f"{BASE}/api/vps/jobs/import", json=payload, timeout=60)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
 def main() -> None:
     mcp.run()
 

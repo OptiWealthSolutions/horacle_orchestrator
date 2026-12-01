@@ -11,11 +11,13 @@ const SECTIONS = [
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
+  { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
   { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
-const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab", os: "Horacle OS", apply: "Apply Tracker",
-  code: "Code et branches", journal: "Actions, logs et sauvegardes" };
+const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
+  vps_bridge: "Connexion & Tunnels SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
+  os: "Horacle OS", apply: "Apply Tracker", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
 const ALIAS = {};
 for (const sec of SECTIONS) for (const part of (sec.tabs || sec.parts || [])) ALIAS[part] = sec.id;
@@ -38,6 +40,7 @@ const S = {
   eco: null, tab: null, timers: [], logSvc: null, secTab: {},
   fpData: null, fpCapital: 1000, fpVol: "reco", fpWorld: "central", fpCurveMode: "mc", fpSelected: "FP_OPT_6J",
   capAccount: "IBKR_30k",
+  vpsJob: null, vpsProfile: "mt5_compile", vpsFilterKind: "", vpsFilterStatus: "", vpsHealth: null,
 };
 
 // ── utilitaires ─────────────────────────────────────────────────────────────
@@ -213,6 +216,7 @@ const SCENES = {
   os:       { kind: "sea", sky: ["#ff9a8b", "#ffd3a5"], sun: "#fff1d6", sunAt: [0.5, 0.58], layers: ["#d9807a"], water: ["#4b6cb7", "#f6a38a"] },
   macro:    { kind: "lake", sky: ["#0f2b4c", "#2f6690", "#9ec5e8"], sun: "#ffe9b0", sunAt: [0.82, 0.42], layers: ["#4a7aa6", "#2f5c86", "#1d3f63"], water: ["#16324f", "#6a9cc8"] },
   capitalis:{ kind: "peaks", sky: ["#0d1b2a", "#1b3a4b", "#415a77"], sun: "#e0e1dd", sunAt: [0.8, 0.3], layers: ["#344e41", "#243b30", "#16261f"] },
+  vps:      { kind: "night", sky: ["#091324", "#152b48", "#274c77"], sun: "#dbeafe", sunAt: [0.22, 0.28], layers: ["#1e3550", "#14273e", "#0b1726"], aurora: "#60a5fa", stars: true },
   apply:    { kind: "hills", sky: ["#fbc2eb", "#a6c1ee"], sun: "#fff6fb", sunAt: [0.68, 0.36], layers: ["#9fc79a", "#79ad7a", "#55915d", "#3b7448"] },
 };
 
@@ -2605,6 +2609,530 @@ VIEWS.capitalis = async (el, { refresh = false } = {}) => {
       { tag: `${int(mdFiles.length)} fiche(s) .md · ${int(picks.length)} en base · Cron dimanche 10h00` })}`;
 };
 
+// ── VPS : pont SSH sécurisé, backtests MT5, tâches déléguées, résultats ──────
+const VPS_STATE_LABEL = { unconfigured: "non configuré", disabled: "prêt (hors ligne)", ready: "prêt SSH" };
+const VPS_STATE_CLS = { unconfigured: "", disabled: "warn", ready: "pos" };
+const VPS_JOB_CLS = { prepared: "", queued: "warn", running: "warn", completed: "pos", failed: "neg", cancelled: "" };
+const VPS_JOB_LABEL = { prepared: "préparé (dry-run)", queued: "en file", running: "en cours", completed: "terminé", failed: "échec", cancelled: "annulé" };
+const VPS_TUN_CLS = { stopped: "", running: "pos", error: "neg" };
+
+function vpsHeaderKpis(d) {
+  const st = d.status || {};
+  const stats = d.stats || {};
+  const state = st.connection_state || "unconfigured";
+  return kpis([
+    ["État du pont", `<span class="badge ${VPS_STATE_CLS[state] || ""}">${esc(VPS_STATE_LABEL[state] || state)}</span>`, esc(st.os_type || "windows")],
+    ["Cible SSH", `<span class="mono">${esc(st.target_display || "non configuré")}</span>`, st.identity_exists ? "clé présente" : "clé non vérifiée"],
+    ["Tunnels SSH", int(stats.tunnels_running || 0), `${int((d.tunnels || []).length)} configuré(s)`],
+    ["Jobs VPS", int(stats.total || 0), `${int(stats.completed || 0)} terminé(s) · ${int(stats.prepared || 0)} préparé(s)`],
+  ], "kpi-grid-4");
+}
+
+VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Lecture de la configuration SSH locale…</div>`;
+  const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "VPS"); return; }
+  const cfg = d.config || {};
+  const st = d.status || {};
+  const env = d.ssh_env || {};
+  const tunnels = d.tunnels || [];
+
+  const aliasPills = (env.aliases || []).length
+    ? `<div class="vps-pills">${env.aliases.map((a) => `<button type="button" class="vps-pill" data-act="vps-pick-alias" data-val="${esc(a)}">${esc(a)}</button>`).join("")}</div>`
+    : `<div class="muted" style="font-size:11px;margin-top:4px">Aucun alias détecté dans ~/.ssh/config</div>`;
+  const keyPills = (env.keys || []).length
+    ? `<div class="vps-pills">${env.keys.map((k) => `<button type="button" class="vps-pill" data-act="vps-pick-key" data-val="${esc(k.path)}">${esc(k.name)}${k.has_pub ? " (.pub)" : ""}</button>`).join("")}</div>`
+    : `<div class="muted" style="font-size:11px;margin-top:4px">Aucune clé détectée dans ~/.ssh/</div>`;
+
+  const bannerNote = st.connection_state === "ready"
+    ? `<div class="note note-info">Pont SSH activé et prêt pour <b>${esc(st.target_display)}</b>. Les appels ne sont lancés que sur action explicite.</div>`
+    : `<div class="note note-warn"><b>Aucune connexion active :</b> configuration prête pour le branchement SSH (${esc((st.warnings || []).join(" · ") || "mode hors ligne")}). Tous les dry-runs, générations .ini et imports JSON/CSV fonctionnent déjà localement.</div>`;
+
+  const cfgForm = `<form id="vps-cfg-form">
+    <div class="vps-form-grid">
+      <label class="vps-field"><span>Nom du serveur</span><input class="input" name="label" value="${esc(cfg.label)}"></label>
+      <label class="vps-field"><span>OS du VPS</span>
+        <select class="input" name="os_type">
+          <option value="windows" ${cfg.os_type === "windows" ? "selected" : ""}>Windows Server (MT5 natif)</option>
+          <option value="linux" ${cfg.os_type === "linux" ? "selected" : ""}>Linux (Wine / Python)</option>
+        </select>
+      </label>
+      <label class="vps-field"><span>Alias ~/.ssh/config (optionnel)</span>
+        <input class="input mono" id="vps-in-alias" name="ssh_alias" placeholder="ex: vps-nord" value="${esc(cfg.ssh_alias)}">
+        ${aliasPills}
+      </label>
+      <label class="vps-field"><span>Clé privée SSH</span>
+        <input class="input mono" id="vps-in-key" name="identity_file" placeholder="~/.ssh/id_ed25519_vps" value="${esc(cfg.identity_file)}">
+        ${keyPills}
+      </label>
+      <label class="vps-field"><span>Hôte / IP (si pas d'alias)</span><input class="input mono" name="host" placeholder="ex: 203.0.113.10" value="${esc(cfg.host)}"></label>
+      <label class="vps-field"><span>Utilisateur SSH</span><input class="input mono" name="user" placeholder="Administrator" value="${esc(cfg.user)}"></label>
+      <label class="vps-field"><span>Port SSH</span><input class="input mono" type="number" name="port" min="1" max="65535" value="${esc(cfg.port ?? 22)}"></label>
+      <label class="vps-field"><span>Vérification clé d'hôte</span>
+        <select class="input" name="strict_host_key">
+          <option value="yes" ${cfg.strict_host_key === "yes" ? "selected" : ""}>StrictHostKeyChecking=yes (recommandé)</option>
+          <option value="accept-new" ${cfg.strict_host_key === "accept-new" ? "selected" : ""}>accept-new (premier branchement)</option>
+        </select>
+      </label>
+      <label class="vps-field"><span>Timeout connexion (s)</span><input class="input mono" type="number" name="connect_timeout" min="2" max="60" value="${esc(cfg.connect_timeout ?? 10)}"></label>
+      <label class="vps-field"><span>Timeout job distant (s)</span><input class="input mono" type="number" name="command_timeout" min="30" max="14400" value="${esc(cfg.command_timeout ?? 900)}"></label>
+      <label class="vps-field full"><span>Chemin terminal64.exe (MT5)</span><input class="input mono" name="mt5_terminal_path" value="${esc(cfg.mt5_terminal_path)}"></label>
+      <label class="vps-field full"><span>Chemin metaeditor64.exe</span><input class="input mono" name="mt5_metaeditor_path" value="${esc(cfg.mt5_metaeditor_path)}"></label>
+      <label class="vps-field full"><span>Dossier Common\\Files MT5</span><input class="input mono" name="mt5_data_dir" value="${esc(cfg.mt5_data_dir)}"></label>
+      <label class="vps-field"><span>Workspace distant VPS</span><input class="input mono" name="remote_work_dir" value="${esc(cfg.remote_work_dir)}"></label>
+      <label class="vps-field"><span>Python distant</span><input class="input mono" name="remote_python" value="${esc(cfg.remote_python)}"></label>
+      <label class="vps-field full"><span>Notes</span><input class="input" name="notes" placeholder="Ex: VPS Nord MT5 · 8 vCPU · 16 Go RAM" value="${esc(cfg.notes)}"></label>
+    </div>
+    <label class="vps-cb"><input type="checkbox" name="enabled" ${cfg.enabled ? "checked" : ""}> <span>Activer les appels SSH vers le VPS (décoché = préparation locale uniquement)</span></label>
+    <div class="vps-actions">
+      <button class="btn" type="submit">Enregistrer la configuration</button>
+      ${btn("Tester SSH", { act: "vps-test" }, "btn-ghost")}
+      ${btn("Sonde santé VPS", { act: "vps-health" }, "btn-ghost")}
+    </div>
+  </form>`;
+
+  const healthBox = S.vpsHealth
+    ? card("Dernière sonde VPS", S.vpsHealth.ok
+        ? `<pre class="vps-pre">${esc(JSON.stringify(S.vpsHealth.metrics, null, 2))}</pre><div class="muted" style="margin-top:6px;font-size:11.5px">Sondé ${esc(ago(S.vpsHealth.checked_at))}</div>`
+        : `<div class="note note-bad">${esc(S.vpsHealth.error || "échec sonde")}</div>`, { tag: "diagnostic" })
+    : "";
+
+  const tunRows = tunnels.map((t) => `<tr>
+    <td><b>${esc(t.name)}</b>${t.note ? `<div class="muted" style="font-size:11px">${esc(t.note)}</div>` : ""}</td>
+    <td class="mono">127.0.0.1:${int(t.local_port)} → ${esc(t.remote_host)}:${int(t.remote_port)}</td>
+    <td><span class="badge ${VPS_TUN_CLS[t.status] || ""}">${esc(t.status)}</span></td>
+    <td class="mono">${t.pid ? int(t.pid) : "—"}</td>
+    <td class="r nowrap">
+      ${t.status === "running"
+        ? btn("Arrêter", { act: "vps-tunnel-stop", id: t.id }, "btn-ghost btn-sm")
+        : btn("Démarrer", { act: "vps-tunnel-start", id: t.id }, "btn btn-sm")}
+      ${t.status !== "running" ? btn("Supprimer", { act: "vps-tunnel-del", id: t.id }, "btn-ghost btn-sm") : ""}
+    </td>
+  </tr>`);
+
+  const tunForm = `<form id="vps-tun-form" style="margin-top:12px;padding-top:12px;border-top:1px solid var(--line2)">
+    <div class="vps-form-grid">
+      <label class="vps-field"><span>Nom du tunnel</span><input class="input" name="name" placeholder="ex: MT5 Reporter / DB" required></label>
+      <label class="vps-field"><span>Port local Mac (1024-65535)</span><input class="input mono" type="number" name="local_port" min="1024" max="65535" value="18840" required></label>
+      <label class="vps-field"><span>Hôte côté VPS</span><input class="input mono" name="remote_host" value="127.0.0.1" required></label>
+      <label class="vps-field"><span>Port côté VPS</span><input class="input mono" type="number" name="remote_port" min="1" max="65535" value="8840" required></label>
+    </div>
+    <button class="btn btn-sm" type="submit">Ajouter un tunnel</button>
+  </form>`;
+
+  $("#v-body", el).outerHTML = `
+    ${vpsHeaderKpis(d)}
+    ${bannerNote}
+    <div class="vps-grid">
+      ${card("Configuration du pont SSH", cfgForm, { tag: "data/vps/config.json · 0o600" })}
+      <div>
+        ${card("Commande SSH durcie & environnement local", `
+          <div class="muted" style="font-size:12px;margin-bottom:8px">Binaire : <span class="mono">${esc(env.ssh_bin || "absent")}</span> ·
+            scp : <span class="mono">${esc(env.scp_bin || "absent")}</span> ·
+            known_hosts : <span class="mono">${env.known_hosts_exists ? "présent" : "absent"}</span></div>
+          <pre class="vps-pre">${esc(st.ssh_cmd_sample || "")}</pre>
+          <div class="muted" style="font-size:11.5px;margin-top:8px">BatchMode=yes · PasswordAuthentication=no · IdentitiesOnly=yes · aucune commande shell libre exposée.</div>
+        `, { tag: "OpenSSH" })}
+        ${healthBox}
+        ${card("Tunnels Port-Forwarding (ssh -N -L)",
+          table(["Tunnel", "Redirection", "État", "PID", ">Actions"], tunRows, "Aucun tunnel configuré.") + tunForm,
+          { tag: "127.0.0.1 uniquement" })}
+      </div>
+    </div>`;
+
+  $("#vps-cfg-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const payload = {
+      label: fd.get("label"), os_type: fd.get("os_type"), ssh_alias: fd.get("ssh_alias"),
+      identity_file: fd.get("identity_file"), host: fd.get("host"), user: fd.get("user"),
+      port: Number(fd.get("port") || 22), strict_host_key: fd.get("strict_host_key"),
+      connect_timeout: Number(fd.get("connect_timeout") || 10), command_timeout: Number(fd.get("command_timeout") || 900),
+      mt5_terminal_path: fd.get("mt5_terminal_path"), mt5_metaeditor_path: fd.get("mt5_metaeditor_path"),
+      mt5_data_dir: fd.get("mt5_data_dir"), remote_work_dir: fd.get("remote_work_dir"),
+      remote_python: fd.get("remote_python"), notes: fd.get("notes"),
+      enabled: e.target.querySelector('[name="enabled"]').checked,
+    };
+    try {
+      await post("/api/vps/config", payload);
+      toast("Configuration VPS enregistrée");
+      render({ refresh: true });
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-tun-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      await post("/api/vps/tunnels", {
+        name: fd.get("name"), local_port: Number(fd.get("local_port")),
+        remote_host: fd.get("remote_host"), remote_port: Number(fd.get("remote_port")),
+      });
+      toast("Tunnel ajouté");
+      render({ refresh: true });
+    } catch (err) { toast(err.message, true); }
+  };
+};
+
+VIEWS.vps_backtest = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Chargement du lanceur MT5…</div>`;
+  const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "VPS"); return; }
+  const ready = d.status?.connection_state === "ready";
+
+  const tfOpts = ["M1", "M5", "M15", "M30", "H1", "H4", "D1", "W1", "MN1"].map((tf) =>
+    `<option value="${tf}" ${tf === "H1" ? "selected" : ""}>${tf}</option>`).join("");
+
+  const formHtml = `<form id="vps-bt-form">
+    <div class="vps-form-grid">
+      <label class="vps-field full"><span>Expert MT5 (.ex5 relatif à MQL5\\Experts)</span>
+        <input class="input mono" name="expert" value="Horacle\\TrendBreakout.ex5" required></label>
+      <label class="vps-field"><span>ID stratégie (Thanos / PropLab)</span>
+        <input class="input mono" name="strategy_id" placeholder="ex: STRAT_EURUSD_H1_V2"></label>
+      <label class="vps-field"><span>Titre du run (optionnel)</span>
+        <input class="input" name="title" placeholder="ex: EURUSD H1 ticks réels 2024-2025"></label>
+      <label class="vps-field"><span>Symbole</span>
+        <input class="input mono" name="symbol" value="EURUSD" required></label>
+      <label class="vps-field"><span>Timeframe</span>
+        <select class="input mono" name="timeframe">${tfOpts}</select></label>
+      <label class="vps-field"><span>Modélisation MT5</span>
+        <select class="input" name="model">
+          <option value="4" selected>4 — Chaque tick basé sur ticks réels</option>
+          <option value="0">0 — Chaque tick</option>
+          <option value="1">1 — OHLC 1 minute</option>
+          <option value="2">2 — Prix d'ouverture seulement</option>
+          <option value="3">3 — Calculs mathématiques</option>
+        </select>
+      </label>
+      <label class="vps-field"><span>Latence d'exécution (ms)</span>
+        <input class="input mono" type="number" name="execution_mode" min="0" max="5000" value="0"></label>
+      <label class="vps-field"><span>Date de début</span>
+        <input class="input mono" type="date" name="from_date" value="2024-01-01" required></label>
+      <label class="vps-field"><span>Date de fin</span>
+        <input class="input mono" type="date" name="to_date" value="2025-12-31" required></label>
+      <label class="vps-field"><span>Dépôt initial</span>
+        <input class="input mono" type="number" name="deposit" min="100" step="100" value="100000" required></label>
+      <label class="vps-field"><span>Devise & Levier</span>
+        <div style="display:flex;gap:8px">
+          <select class="input mono" name="currency"><option>USD</option><option>EUR</option><option>GBP</option><option>CHF</option></select>
+          <input class="input mono" type="number" name="leverage" min="1" max="2000" value="100" title="Levier 1:N">
+        </div>
+      </label>
+      <label class="vps-field"><span>Optimisation</span>
+        <select class="input" name="optimization">
+          <option value="0" selected>0 — Backtest simple</option>
+          <option value="1">1 — Complète lente</option>
+          <option value="2">2 — Génétique rapide</option>
+          <option value="3">3 — Tous les symboles du Market Watch</option>
+        </select>
+      </label>
+      <label class="vps-field"><span>Forward Walk</span>
+        <select class="input" name="forward_mode">
+          <option value="0" selected>0 — Désactivé</option>
+          <option value="1">1 — 1/2</option>
+          <option value="2">2 — 1/3</option>
+          <option value="3">3 — 1/4</option>
+          <option value="4">4 — Date personnalisée</option>
+        </select>
+      </label>
+      <label class="vps-field full"><span>Paramètres [TesterInputs] (une ligne par cle=valeur)</span>
+        <textarea name="inputs" rows="4" placeholder="RiskPct=1.0&#10;AtrPeriod=14&#10;MagicNumber=202601"></textarea>
+      </label>
+    </div>
+    <div class="vps-actions">
+      <button class="btn-ghost btn" type="button" id="vps-bt-preview-btn">Mettre à jour l'aperçu</button>
+      <button class="btn" type="submit" data-mode="dry">Préparer (dry-run local)</button>
+      <button class="btn-ghost btn" type="button" id="vps-bt-run-btn" ${ready ? "" : 'title="Activez SSH dans Connexion pour exécuter"'}>Lancer sur le VPS</button>
+    </div>
+  </form>`;
+
+  $("#v-body", el).outerHTML = `
+    ${vpsHeaderKpis(d)}
+    <div class="vps-grid">
+      ${card("Paramètres Strategy Tester MetaTrader 5", formHtml, { tag: "terminal64.exe /config" })}
+      <div>
+        ${card("Aperçu tester.ini généré", `<pre class="vps-pre" id="vps-ini-pre">…</pre>`, { tag: "INI" })}
+        ${card("Commandes SSH / SCP prévues", `<pre class="vps-pre" id="vps-cmd-pre">…</pre>`, { tag: "OpenSSH" })}
+      </div>
+    </div>`;
+
+  const readParams = () => {
+    const fd = new FormData($("#vps-bt-form"));
+    const opt = Number(fd.get("optimization") || 0);
+    return {
+      kind: opt > 0 ? "mt5_optimization" : "mt5_backtest",
+      title: String(fd.get("title") || ""),
+      strategy_id: String(fd.get("strategy_id") || ""),
+      params: {
+        expert: fd.get("expert"), strategy_id: fd.get("strategy_id"),
+        symbol: fd.get("symbol"), timeframe: fd.get("timeframe"),
+        model: Number(fd.get("model") || 4), execution_mode: Number(fd.get("execution_mode") || 0),
+        from_date: fd.get("from_date"), to_date: fd.get("to_date"),
+        deposit: Number(fd.get("deposit") || 100000), currency: fd.get("currency"),
+        leverage: Number(fd.get("leverage") || 100), optimization: opt,
+        forward_mode: Number(fd.get("forward_mode") || 0), inputs: fd.get("inputs"),
+      },
+    };
+  };
+
+  const refreshPreview = async () => {
+    try {
+      const p = readParams();
+      const prev = await post("/api/vps/preview", { kind: p.kind, params: p.params });
+      $("#vps-ini-pre").textContent = prev.ini_content || "—";
+      $("#vps-cmd-pre").textContent = prev.command_preview || "—";
+    } catch (err) {
+      $("#vps-ini-pre").textContent = `Validation : ${err.message}`;
+    }
+  };
+
+  const submitBt = async (dryRun) => {
+    try {
+      const p = readParams();
+      const res = await post("/api/vps/jobs", { ...p, dry_run: dryRun });
+      S.vpsJob = res.job.job_uid;
+      toast(dryRun ? `Backtest préparé (${res.job.job_uid})` : `Backtest mis en file sur le VPS (${res.job.job_uid})`);
+      location.hash = "vps/vps_results";
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-bt-preview-btn").onclick = refreshPreview;
+  $("#vps-bt-form").onchange = refreshPreview;
+  $("#vps-bt-form").onsubmit = (e) => { e.preventDefault(); submitBt(true); };
+  $("#vps-bt-run-btn").onclick = () => submitBt(false);
+  refreshPreview();
+};
+
+VIEWS.vps_offload = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Chargement du catalogue de tâches…</div>`;
+  const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "VPS"); return; }
+  const profiles = d.profiles || [];
+  if (!profiles.some((p) => p.id === S.vpsProfile) && profiles.length) S.vpsProfile = profiles[0].id;
+  const sel = profiles.find((p) => p.id === S.vpsProfile) || profiles[0];
+  const ready = d.status?.connection_state === "ready";
+
+  const cardsHtml = profiles.map((p) => `
+    <button type="button" class="vps-prof ${p.id === sel.id ? "on" : ""}" data-act="vps-select-profile" data-id="${esc(p.id)}">
+      <div class="vps-prof-head"><span class="vps-prof-name">${esc(p.name)}</span><span class="badge">${esc(p.category)}</span></div>
+      <div class="vps-prof-desc">${esc(p.summary)}</div>
+      <div class="vps-prof-out">Sorties : ${esc((p.outputs || []).join(", "))}</div>
+    </button>`).join("");
+
+  const fieldInput = (f) => {
+    if (f.type === "select") {
+      return `<select class="input mono" name="${esc(f.key)}">${(f.options || []).map((o) => `<option ${o === f.default ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+    }
+    if (f.type === "textarea") {
+      return `<textarea name="${esc(f.key)}" rows="3">${esc(f.default || "")}</textarea>`;
+    }
+    return `<input class="input mono" type="${esc(f.type || "text")}" name="${esc(f.key)}" value="${esc(f.default ?? "")}">`;
+  };
+
+  const fieldsHtml = (sel.fields || []).length
+    ? `<div class="vps-form-grid">${sel.fields.map((f) => `<label class="vps-field ${f.type === "textarea" ? "full" : ""}"><span>${esc(f.label)}</span>${fieldInput(f)}</label>`).join("")}</div>`
+    : `<div class="note note-info">Cette tâche ne requiert aucun paramètre supplémentaire.</div>`;
+
+  const recentRows = (d.jobs || []).slice(0, 10).map((j) => `<tr class="vps-row" data-act="vps-select-job" data-id="${esc(j.job_uid)}">
+    <td class="nowrap">${ago(j.created_at)}</td>
+    <td class="mono">${esc(j.kind)}</td>
+    <td>${esc(j.title)}</td>
+    <td><span class="badge ${VPS_JOB_CLS[j.status] || ""}">${esc(VPS_JOB_LABEL[j.status] || j.status)}</span></td>
+  </tr>`);
+
+  $("#v-body", el).outerHTML = `
+    ${vpsHeaderKpis(d)}
+    <div class="vps-profiles">${cardsHtml}</div>
+    <div class="vps-grid">
+      ${card(sel.name, `
+        <p class="muted" style="margin:0 0 12px">${esc(sel.benefit || sel.summary)}</p>
+        <form id="vps-off-form">
+          <label class="vps-field" style="margin-bottom:12px"><span>Titre du job (optionnel)</span><input class="input" name="title" placeholder="${esc(sel.name)}"></label>
+          ${fieldsHtml}
+          <div class="vps-actions">
+            <button class="btn-ghost btn" type="button" id="vps-off-prev-btn">Aperçu commande</button>
+            <button class="btn" type="submit">Préparer (dry-run local)</button>
+            <button class="btn-ghost btn" type="button" id="vps-off-run-btn" ${ready ? "" : 'title="Activez SSH dans Connexion pour exécuter"'}>Lancer sur le VPS</button>
+          </div>
+        </form>
+      `, { tag: sel.id })}
+      <div>
+        ${card("Aperçu SSH / SCP", `<pre class="vps-pre" id="vps-off-pre">…</pre>`, { tag: "dry-run" })}
+        ${card("Dernières tâches déléguées", table(["Quand", "Profil", "Titre", "Statut"], recentRows, "Aucune tâche enregistrée."), { tag: "cliquer pour inspecter" })}
+      </div>
+    </div>`;
+
+  const readOff = () => {
+    const fd = new FormData($("#vps-off-form"));
+    const params = {};
+    for (const f of sel.fields || []) params[f.key] = fd.get(f.key);
+    return { kind: sel.id, title: String(fd.get("title") || ""), params };
+  };
+
+  const refreshOffPreview = async () => {
+    try {
+      const p = readOff();
+      const prev = await post("/api/vps/preview", p);
+      $("#vps-off-pre").textContent = (prev.ini_content ? `${prev.ini_content}\n` : "") + (prev.command_preview || "—");
+    } catch (err) { $("#vps-off-pre").textContent = `Validation : ${err.message}`; }
+  };
+
+  const submitOff = async (dryRun) => {
+    try {
+      const p = readOff();
+      const res = await post("/api/vps/jobs", { ...p, dry_run: dryRun });
+      S.vpsJob = res.job.job_uid;
+      toast(dryRun ? `Tâche préparée (${res.job.job_uid})` : `Tâche lancée (${res.job.job_uid})`);
+      location.hash = "vps/vps_results";
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-off-prev-btn").onclick = refreshOffPreview;
+  $("#vps-off-form").onchange = refreshOffPreview;
+  $("#vps-off-form").onsubmit = (e) => { e.preventDefault(); submitOff(true); };
+  $("#vps-off-run-btn").onclick = () => submitOff(false);
+  refreshOffPreview();
+};
+
+VIEWS.vps_results = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Lecture des résultats VPS et imports locaux…</div>`;
+  const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "VPS"); return; }
+  const allJobs = d.jobs || [];
+  const filtered = allJobs.filter((j) =>
+    (!S.vpsFilterKind || j.kind === S.vpsFilterKind) && (!S.vpsFilterStatus || j.status === S.vpsFilterStatus));
+  if (!S.vpsJob || !allJobs.some((j) => j.job_uid === S.vpsJob)) {
+    S.vpsJob = filtered[0]?.job_uid || allJobs[0]?.job_uid || null;
+  }
+
+  let detail = null;
+  if (S.vpsJob) {
+    try { detail = (await api(`/api/vps/jobs/${encodeURIComponent(S.vpsJob)}`)).job; } catch { detail = null; }
+  }
+
+  const kinds = [...new Set(allJobs.map((j) => j.kind))];
+  const filtersHtml = `<div class="j-filter" style="margin-bottom:10px">
+    <select class="input" id="vps-f-kind"><option value="">Tous les types</option>${kinds.map((k) => `<option value="${esc(k)}" ${S.vpsFilterKind === k ? "selected" : ""}>${esc(k)}</option>`).join("")}</select>
+    <select class="input" id="vps-f-status"><option value="">Tous les statuts</option>${Object.entries(VPS_JOB_LABEL).map(([k, lab]) => `<option value="${esc(k)}" ${S.vpsFilterStatus === k ? "selected" : ""}>${esc(lab)}</option>`).join("")}</select>
+  </div>`;
+
+  const jobRows = filtered.map((j) => {
+    const sm = j.summary || {};
+    return `<tr class="vps-row ${j.job_uid === S.vpsJob ? "on" : ""}" data-act="vps-select-job" data-id="${esc(j.job_uid)}">
+      <td class="nowrap">${ago(j.created_at)}</td>
+      <td class="mono">${esc(j.kind)}</td>
+      <td>${esc(j.title)}</td>
+      <td class="mono">${esc(j.symbol || "—")}${j.timeframe ? " · " + esc(j.timeframe) : ""}</td>
+      <td><span class="badge ${VPS_JOB_CLS[j.status] || ""}">${esc(VPS_JOB_LABEL[j.status] || j.status)}</span></td>
+      <td class="r ${sign(sm.net_profit)}">${sm.net_profit != null ? num(sm.net_profit, 2) : "—"}</td>
+      <td class="r">${sm.sharpe_ratio != null ? num(sm.sharpe_ratio, 2) : "—"}</td>
+      <td class="r">${sm.total_trades != null ? int(sm.total_trades) : "—"}</td>
+    </tr>`;
+  });
+
+  let detailHtml = `<div class="empty">Sélectionnez un job dans le tableau ou importez un fichier JSON / CSV / XML MT5 ci-dessous.</div>`;
+  if (detail) {
+    const sm = detail.summary || {};
+    const tp = detail.trades_preview || { headers: [], rows: [], total_rows: 0 };
+    const metricItems = [
+      ["Profit net", sm.net_profit != null ? `<span class="${sign(sm.net_profit)}">${num(sm.net_profit, 2)}</span>` : "—"],
+      ["Sharpe", sm.sharpe_ratio != null ? num(sm.sharpe_ratio, 2) : "—"],
+      ["Profit Factor", sm.profit_factor != null ? num(sm.profit_factor, 2) : "—"],
+      ["Drawdown max", sm.max_drawdown_pct != null ? `${num(sm.max_drawdown_pct, 2)} %` : (sm.max_drawdown_abs != null ? num(sm.max_drawdown_abs, 2) : "—")],
+      ["Trades", sm.total_trades != null ? int(sm.total_trades) : "—"],
+      ["Win rate", sm.win_rate_pct != null ? `${num(sm.win_rate_pct, 1)} %` : "—"],
+    ];
+    const dlLinks = (detail.artifacts || []).map((a) =>
+      `<a class="btn btn-ghost btn-sm" href="/api/vps/jobs/${encodeURIComponent(detail.job_uid)}/download/${encodeURIComponent(a.name)}" download>${esc(a.name)} (${bytes(a.size)})</a>`).join("");
+    const actionBtns = [
+      (detail.status === "prepared" || detail.status === "failed") ? btn("Lancer sur le VPS", { act: "vps-run-job", id: detail.job_uid }, "btn btn-sm") : "",
+      (detail.status === "running" || detail.status === "queued") ? btn("Annuler", { act: "vps-cancel-job", id: detail.job_uid }, "btn-ghost btn-sm") : "",
+    ].filter(Boolean).join(" ");
+    const tradesTbl = tp.headers.length
+      ? table(tp.headers, tp.rows.map((r) => `<tr>${r.map((c) => `<td class="mono">${esc(c)}</td>`).join("")}</tr>`))
+      : `<div class="empty">Aucun trade CSV associé à ce job.</div>`;
+    const errNote = detail.error ? `<div class="note note-bad" style="margin-bottom:10px">${esc(detail.error)}</div>` : "";
+    detailHtml = `
+      ${errNote}
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px">
+        <div><b style="font-size:15px">${esc(detail.title)}</b> <span class="mono muted">${esc(detail.job_uid)}</span></div>
+        <div><span class="badge ${VPS_JOB_CLS[detail.status] || ""}">${esc(VPS_JOB_LABEL[detail.status] || detail.status)}</span> ${actionBtns}</div>
+      </div>
+      ${kpis(metricItems)}
+      <div class="vps-dl">${dlLinks || '<span class="muted">Aucun artefact</span>'}</div>
+      <div class="section-label">Aperçu trades.csv (${int(tp.rows.length)} / ${int(tp.total_rows)} lignes)</div>
+      ${tradesTbl}
+      ${detail.ini_content ? `<details class="dm-sources" style="margin-top:12px"><summary>tester.ini</summary><pre class="vps-pre">${esc(detail.ini_content)}</pre></details>` : ""}
+      ${detail.command_preview ? `<details class="dm-sources" style="margin-top:8px"><summary>Plan SSH / SCP</summary><pre class="vps-pre">${esc(detail.command_preview)}</pre></details>` : ""}
+      <details class="dm-sources" style="margin-top:8px" open><summary>runner.log</summary><pre class="vps-pre">${esc(detail.log_tail || "(vide)")}</pre></details>
+    `;
+  }
+
+  const importHtml = `<form id="vps-import-form">
+    <div class="vps-form-grid">
+      <label class="vps-field"><span>Fichier résultat (.json, .csv, .xml, .html)</span>
+        <input class="input" type="file" id="vps-imp-file" accept=".json,.csv,.xml,.html,.htm"></label>
+      <label class="vps-field"><span>Format</span>
+        <select class="input" name="fmt">
+          <option value="auto" selected>Détection automatique</option>
+          <option value="json">JSON</option>
+          <option value="csv">CSV (liste de trades)</option>
+          <option value="mt5">Rapport MT5 (XML / HTML)</option>
+        </select>
+      </label>
+      <label class="vps-field"><span>Titre</span><input class="input" name="title" placeholder="ex: Import EURUSD H1 MT5"></label>
+      <label class="vps-field"><span>Stratégie / Symbole / TF</span>
+        <div style="display:flex;gap:6px">
+          <input class="input mono" name="strategy_id" placeholder="STRAT_ID">
+          <input class="input mono" name="symbol" placeholder="EURUSD">
+          <input class="input mono" name="timeframe" placeholder="H1">
+        </div>
+      </label>
+      <label class="vps-field full"><span>Ou coller le contenu brut (JSON / CSV / XML)</span>
+        <textarea name="content" id="vps-imp-content" rows="4" placeholder='{"metrics":{"net_profit":12450,"sharpe_ratio":1.82,"total_trades":145}}'></textarea>
+      </label>
+    </div>
+    <button class="btn" type="submit">Importer et normaliser (JSON + CSV)</button>
+  </form>`;
+
+  $("#v-body", el).outerHTML = `
+    ${vpsHeaderKpis(d)}
+    ${card("Historique des jobs VPS", filtersHtml + table(["Quand", "Type", "Titre", "Actif", "Statut", ">Profit", ">Sharpe", ">Trades"], jobRows, "Aucun job enregistré."), { tag: `${int(filtered.length)} job(s)` })}
+    ${card("Inspecteur du job", detailHtml, { tag: detail ? detail.kind : "aucune sélection" })}
+    ${card("Importer un résultat local (test pipeline JSON / CSV / XML MT5)", importHtml, { tag: "sans SSH" })}`;
+
+  $("#vps-f-kind").onchange = (e) => { S.vpsFilterKind = e.target.value; render(); };
+  $("#vps-f-status").onchange = (e) => { S.vpsFilterStatus = e.target.value; render(); };
+  $("#vps-imp-file").onchange = (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => { $("#vps-imp-content").value = String(reader.result || ""); };
+    reader.readAsText(file);
+  };
+  $("#vps-import-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const file = $("#vps-imp-file").files?.[0];
+    const content = String(fd.get("content") || "");
+    if (!content.trim()) { toast("Sélectionnez un fichier ou collez un contenu", true); return; }
+    try {
+      const res = await post("/api/vps/jobs/import", {
+        filename: file ? file.name : (fd.get("fmt") === "csv" ? "trades.csv" : fd.get("fmt") === "mt5" ? "report.xml" : "result.json"),
+        fmt: fd.get("fmt"),
+        title: fd.get("title"),
+        strategy_id: fd.get("strategy_id"),
+        symbol: fd.get("symbol"),
+        timeframe: fd.get("timeframe"),
+        content,
+      });
+      S.vpsJob = res.job.job_uid;
+      toast(`Résultat importé (${res.job.job_uid})`);
+      render({ refresh: true });
+    } catch (err) { toast(err.message, true); }
+  };
+};
+
 function backupsCard(b) {
   if (!b) return "";
   const rows = b.databases.map((d) => {
@@ -2860,6 +3388,46 @@ async function onAction(t) {
       await post(`/api/capitalis/picks/${encodeURIComponent(t.dataset.id)}/status`, { status: t.dataset.status });
       toast("Statut mis à jour");
       render();
+    } else if (a === "vps-pick-alias") {
+      const inp = $("#vps-in-alias");
+      if (inp) inp.value = t.dataset.val || "";
+    } else if (a === "vps-pick-key") {
+      const inp = $("#vps-in-key");
+      if (inp) inp.value = t.dataset.val || "";
+    } else if (a === "vps-test") {
+      const r = await post("/api/vps/test");
+      toast(r.ok ? `SSH OK (${r.latency_ms} ms)` : `Échec SSH : ${r.detail}`, !r.ok);
+    } else if (a === "vps-health") {
+      S.vpsHealth = await post("/api/vps/health");
+      toast(S.vpsHealth.ok ? "Sonde VPS reçue" : `Sonde échouée : ${S.vpsHealth.error}`, !S.vpsHealth.ok);
+      render();
+    } else if (a === "vps-tunnel-start") {
+      await post(`/api/vps/tunnels/${encodeURIComponent(t.dataset.id)}/start`);
+      toast("Tunnel SSH démarré");
+      render({ refresh: true });
+    } else if (a === "vps-tunnel-stop") {
+      await post(`/api/vps/tunnels/${encodeURIComponent(t.dataset.id)}/stop`);
+      toast("Tunnel SSH arrêté");
+      render({ refresh: true });
+    } else if (a === "vps-tunnel-del") {
+      await api(`/api/vps/tunnels/${encodeURIComponent(t.dataset.id)}`, { method: "DELETE" });
+      toast("Tunnel supprimé");
+      render({ refresh: true });
+    } else if (a === "vps-select-profile") {
+      S.vpsProfile = t.dataset.id;
+      render();
+    } else if (a === "vps-select-job") {
+      S.vpsJob = t.dataset.id;
+      if (location.hash !== "#vps/vps_results") location.hash = "vps/vps_results";
+      else render();
+    } else if (a === "vps-run-job") {
+      await post(`/api/vps/jobs/${encodeURIComponent(t.dataset.id)}/run`);
+      toast("Job mis en file sur le VPS");
+      render({ refresh: true });
+    } else if (a === "vps-cancel-job") {
+      await post(`/api/vps/jobs/${encodeURIComponent(t.dataset.id)}/cancel`);
+      toast("Job annulé");
+      render({ refresh: true });
     }
   } catch (e) {
     toast(e.message, true);

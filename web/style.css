@@ -832,3 +832,32 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .fp-bt-block { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line2); }
 .fp-bt-note { margin-top: 6px; font-size: 11.5px; }
 @media (max-width: 1280px) { .fp-split { grid-template-columns: 1fr; } }
+
+/* ── VPS : pont SSH, backtests MT5, tâches déléguées ── */
+.vps-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr); gap: 18px; align-items: start; }
+.vps-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; margin-bottom: 12px; }
+.vps-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; min-width: 0; }
+.vps-field > span { font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.vps-field.full { grid-column: 1 / -1; }
+.vps-field .input, .vps-field textarea { width: 100%; border-radius: 0; }
+.vps-field textarea { font-family: var(--mono); font-size: 12px; padding: 8px 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); resize: vertical; }
+.vps-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.vps-pre { margin: 0; padding: 12px 14px; border: 1px solid var(--line); background: var(--soft); font-family: var(--mono); font-size: 11.5px; line-height: 1.5; overflow-x: auto; white-space: pre-wrap; word-break: break-word; max-height: 360px; }
+.vps-pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.vps-pill { border: 1px solid var(--line); background: var(--bg); padding: 2px 8px; font-size: 11px; font-family: var(--mono); cursor: pointer; color: var(--ink); transition: border-color 0.15s ease-out; }
+.vps-pill:hover { border-color: var(--ink); background: var(--soft); }
+.vps-profiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; margin-bottom: 18px; }
+.vps-prof { border: 1px solid var(--line); padding: 14px 16px; cursor: pointer; background: var(--bg); text-align: left; transition: border-color 0.15s ease-out, background 0.15s ease-out; display: flex; flex-direction: column; gap: 6px; }
+.vps-prof:hover { border-color: var(--ink); background: var(--soft); }
+.vps-prof.on { border-color: var(--ink); border-top: 2px solid var(--ink); background: var(--soft); }
+.vps-prof-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.vps-prof-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.vps-prof-desc { font-size: 12px; color: var(--muted); line-height: 1.45; }
+.vps-prof-out { font-family: var(--mono); font-size: 10.5px; color: var(--faint); margin-top: auto; }
+.vps-row { cursor: pointer; }
+.vps-row:hover td, .vps-row.on td { background: var(--line2); }
+.vps-row.on td:first-child { box-shadow: inset 2px 0 0 var(--ink); }
+.vps-dl { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; }
+.vps-cb { display: flex; align-items: center; gap: 8px; font-size: 12.5px; padding: 8px 0; }
+@media (max-width: 1100px) { .vps-grid { grid-template-columns: 1fr; } }
+@media (max-width: 720px) { .vps-form-grid { grid-template-columns: 1fr; } }

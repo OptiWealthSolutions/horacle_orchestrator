@@ -146,6 +146,43 @@ CREATE TABLE IF NOT EXISTS investment_picks (
     agent TEXT
 );
 CREATE INDEX IF NOT EXISTS ix_picks_week ON investment_picks(week, created_at);
+CREATE TABLE IF NOT EXISTS vps_jobs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    job_uid TEXT NOT NULL UNIQUE,
+    created_at REAL NOT NULL,
+    started_at REAL,
+    finished_at REAL,
+    kind TEXT NOT NULL,
+    title TEXT NOT NULL,
+    strategy_id TEXT,
+    symbol TEXT,
+    timeframe TEXT,
+    status TEXT NOT NULL DEFAULT 'prepared',
+    dry_run INTEGER NOT NULL DEFAULT 1,
+    params_json TEXT,
+    command_preview TEXT,
+    ini_content TEXT,
+    summary_json TEXT,
+    artifacts_json TEXT,
+    exit_code INTEGER,
+    error TEXT,
+    local_dir TEXT,
+    remote_dir TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_vps_jobs_created ON vps_jobs(created_at DESC);
+CREATE TABLE IF NOT EXISTS vps_tunnels (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    local_port INTEGER NOT NULL UNIQUE,
+    remote_host TEXT NOT NULL DEFAULT '127.0.0.1',
+    remote_port INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'stopped',
+    pid INTEGER,
+    created_at REAL NOT NULL,
+    started_at REAL,
+    last_error TEXT,
+    note TEXT
+);
 """
 
 
@@ -525,3 +562,183 @@ def update_investment_pick_status(pid: int, status: str) -> dict | None:
             return None
         row = con.execute("SELECT * FROM investment_picks WHERE id=?", (pid,)).fetchone()
     return _pick_row(row) if row else None
+
+
+# ── pont VPS : jobs de backtest / tâches déléguées et tunnels SSH ───────────
+
+VPS_JOB_STATUSES = {"prepared", "queued", "running", "completed", "failed", "cancelled"}
+VPS_TUNNEL_STATUSES = {"stopped", "running", "error"}
+_VPS_JOB_UPDATABLE = {
+    "started_at", "finished_at", "status", "dry_run", "params_json", "command_preview",
+    "ini_content", "summary_json", "artifacts_json", "exit_code", "error", "local_dir", "remote_dir",
+}
+_VPS_TUNNEL_UPDATABLE = {"name", "remote_host", "remote_port", "status", "pid", "started_at", "last_error", "note"}
+
+
+def _vps_job_row(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    for src, dst, default in (
+        ("params_json", "params", {}),
+        ("summary_json", "summary", None),
+        ("artifacts_json", "artifacts", []),
+    ):
+        raw = d.get(src)
+        try:
+            d[dst] = json.loads(raw) if raw else default
+        except (TypeError, ValueError):
+            d[dst] = default
+    d["dry_run"] = bool(d.get("dry_run"))
+    return d
+
+
+def add_vps_job(job: dict) -> dict:
+    now = datetime.now(UTC).timestamp()
+    status = str(job.get("status") or "prepared")
+    if status not in VPS_JOB_STATUSES:
+        status = "prepared"
+    params = job.get("params")
+    summary = job.get("summary")
+    artifacts = job.get("artifacts")
+    with _LOCK, _connect() as con:
+        con.execute(
+            """INSERT INTO vps_jobs(job_uid, created_at, started_at, finished_at, kind, title, strategy_id,
+               symbol, timeframe, status, dry_run, params_json, command_preview, ini_content, summary_json,
+               artifacts_json, exit_code, error, local_dir, remote_dir)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                str(job["job_uid"]),
+                float(job.get("created_at") or now),
+                job.get("started_at"),
+                job.get("finished_at"),
+                str(job["kind"]),
+                str(job["title"]),
+                (str(job.get("strategy_id") or "").strip() or None),
+                (str(job.get("symbol") or "").strip() or None),
+                (str(job.get("timeframe") or "").strip() or None),
+                status,
+                1 if job.get("dry_run", True) else 0,
+                json.dumps(params if isinstance(params, dict) else {}, ensure_ascii=False),
+                job.get("command_preview"),
+                job.get("ini_content"),
+                json.dumps(summary, ensure_ascii=False) if isinstance(summary, dict) else None,
+                json.dumps(artifacts if isinstance(artifacts, list) else [], ensure_ascii=False),
+                job.get("exit_code"),
+                job.get("error"),
+                job.get("local_dir"),
+                job.get("remote_dir"),
+            ),
+        )
+        row = con.execute("SELECT * FROM vps_jobs WHERE job_uid=?", (str(job["job_uid"]),)).fetchone()
+    return _vps_job_row(row)
+
+
+def vps_job(job_uid: str) -> dict | None:
+    with _connect() as con:
+        r = con.execute("SELECT * FROM vps_jobs WHERE job_uid=?", (job_uid,)).fetchone()
+    return _vps_job_row(r) if r else None
+
+
+def vps_jobs(kind: str | None = None, status: str | None = None, limit: int = 100) -> list[dict]:
+    q, args = ["1=1"], []
+    if kind:
+        q.append("kind = ?")
+        args.append(kind)
+    if status:
+        q.append("status = ?")
+        args.append(status)
+    with _connect() as con:
+        rows = con.execute(
+            f"SELECT * FROM vps_jobs WHERE {' AND '.join(q)} ORDER BY created_at DESC, id DESC LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+    return [_vps_job_row(r) for r in rows]
+
+
+def update_vps_job(job_uid: str, fields: dict) -> dict | None:
+    payload = dict(fields)
+    if "params" in payload and "params_json" not in payload:
+        p = payload.pop("params")
+        payload["params_json"] = json.dumps(p if isinstance(p, dict) else {}, ensure_ascii=False)
+    if "summary" in payload and "summary_json" not in payload:
+        s = payload.pop("summary")
+        payload["summary_json"] = json.dumps(s, ensure_ascii=False) if isinstance(s, dict) else None
+    if "artifacts" in payload and "artifacts_json" not in payload:
+        a = payload.pop("artifacts")
+        payload["artifacts_json"] = json.dumps(a if isinstance(a, list) else [], ensure_ascii=False)
+    if "dry_run" in payload:
+        payload["dry_run"] = 1 if payload["dry_run"] else 0
+    if "status" in payload and payload["status"] not in VPS_JOB_STATUSES:
+        raise ValueError(f"statut job VPS invalide : {payload['status']}")
+    sets = {k: v for k, v in payload.items() if k in _VPS_JOB_UPDATABLE}
+    if not sets:
+        return vps_job(job_uid)
+    with _LOCK, _connect() as con:
+        cur = con.execute(
+            f"UPDATE vps_jobs SET {', '.join(f'{k}=:{k}' for k in sets)} WHERE job_uid=:uid",
+            {**sets, "uid": job_uid},
+        )
+        if cur.rowcount == 0:
+            return None
+        row = con.execute("SELECT * FROM vps_jobs WHERE job_uid=?", (job_uid,)).fetchone()
+    return _vps_job_row(row) if row else None
+
+
+def add_vps_tunnel(t: dict) -> dict:
+    now = datetime.now(UTC).timestamp()
+    status = str(t.get("status") or "stopped")
+    if status not in VPS_TUNNEL_STATUSES:
+        status = "stopped"
+    with _LOCK, _connect() as con:
+        cur = con.execute(
+            """INSERT INTO vps_tunnels(name, local_port, remote_host, remote_port, status, pid,
+               created_at, started_at, last_error, note) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (
+                str(t["name"]).strip(),
+                int(t["local_port"]),
+                str(t.get("remote_host") or "127.0.0.1").strip(),
+                int(t["remote_port"]),
+                status,
+                t.get("pid"),
+                float(t.get("created_at") or now),
+                t.get("started_at"),
+                t.get("last_error"),
+                (str(t.get("note") or "").strip() or None),
+            ),
+        )
+        row = con.execute("SELECT * FROM vps_tunnels WHERE id=?", (cur.lastrowid,)).fetchone()
+    return dict(row)
+
+
+def vps_tunnel(tid: int) -> dict | None:
+    with _connect() as con:
+        r = con.execute("SELECT * FROM vps_tunnels WHERE id=?", (tid,)).fetchone()
+    return dict(r) if r else None
+
+
+def vps_tunnels() -> list[dict]:
+    with _connect() as con:
+        rows = con.execute("SELECT * FROM vps_tunnels ORDER BY local_port ASC, id ASC").fetchall()
+    return [dict(r) for r in rows]
+
+
+def update_vps_tunnel(tid: int, fields: dict) -> dict | None:
+    if "status" in fields and fields["status"] not in VPS_TUNNEL_STATUSES:
+        raise ValueError(f"statut tunnel VPS invalide : {fields['status']}")
+    sets = {k: v for k, v in fields.items() if k in _VPS_TUNNEL_UPDATABLE}
+    if not sets:
+        return vps_tunnel(tid)
+    with _LOCK, _connect() as con:
+        cur = con.execute(
+            f"UPDATE vps_tunnels SET {', '.join(f'{k}=:{k}' for k in sets)} WHERE id=:id",
+            {**sets, "id": tid},
+        )
+        if cur.rowcount == 0:
+            return None
+        row = con.execute("SELECT * FROM vps_tunnels WHERE id=?", (tid,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_vps_tunnel(tid: int) -> bool:
+    with _LOCK, _connect() as con:
+        cur = con.execute("DELETE FROM vps_tunnels WHERE id=?", (tid,))
+        return cur.rowcount > 0

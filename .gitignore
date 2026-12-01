@@ -15,6 +15,7 @@ data/shots
 data/backups
 data/cache/
 data/investment_picks/
+data/vps/
 .claude/settings.local.json
 # généré toutes les 5 min par orchestrator/changes.py : lu en local par les agents, pas versionné
 ECOSYSTEM.md

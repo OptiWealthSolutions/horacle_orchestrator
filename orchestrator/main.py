@@ -15,8 +15,9 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import analyses, backups, changes, control, digest, drift, freshness, health, refresh, registry, store
+from . import analyses, backups, changes, control, digest, drift, freshness, health, refresh, registry, store, vps
 from .bridges import applytracker, capitalis, desk, facts, horacle_os, hub, proplab, research, thanos, track
+from .bridges import vps as vps_bridge
 
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -149,9 +150,12 @@ async def _freshness_loop():
 async def lifespan(app: FastAPI):
     store.init()
     tasks = [asyncio.create_task(_sampler()), asyncio.create_task(_freshness_loop())]
-    yield
-    for t in tasks:
-        t.cancel()
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+        vps.stop_all_tunnels()
 
 
 app = FastAPI(title="Horacle Orchestrator", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
@@ -634,6 +638,206 @@ def facts_view():
 @app.get("/api/os")
 def os_view(refresh: bool = False):
     return horacle_os.overview(refresh=refresh)
+
+
+# ── VPS : pont SSH, backtests MT5, tâches déléguées ────────────────────────
+
+@app.get("/api/vps")
+def vps_view(refresh: bool = False):
+    return vps_bridge.overview(refresh=refresh)
+
+
+@app.get("/api/vps/config")
+def vps_config_get():
+    cfg = vps.load_config()
+    return {"ok": True, "config": cfg, "status": vps.config_status(cfg), "ssh_env": vps.discover_ssh_environment()}
+
+
+@app.post("/api/vps/config")
+async def vps_config_save(request: Request):
+    b = await _json(request)
+    try:
+        cfg = vps.save_config(b)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    st = vps.config_status(cfg)
+    store.log_event("vps", "config", True, f"{st['connection_state']} · {st['target_display']}")
+    return {"ok": True, "config": cfg, "status": st}
+
+
+@app.post("/api/vps/test")
+async def vps_test():
+    try:
+        res = await asyncio.to_thread(vps.test_connection)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    store.log_event("vps", "test", bool(res.get("ok")), str(res.get("detail") or "")[:300])
+    return res
+
+
+@app.post("/api/vps/health")
+async def vps_health():
+    try:
+        res = await asyncio.to_thread(vps.probe_health)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    store.log_event("vps", "health", bool(res.get("ok")), str(res.get("error") or "ok")[:300])
+    return res
+
+
+@app.get("/api/vps/profiles")
+def vps_profiles():
+    return {"ok": True, "profiles": vps.list_profiles()}
+
+
+@app.post("/api/vps/preview")
+async def vps_preview(request: Request):
+    b = await _json(request)
+    kind = str(b.get("kind") or "mt5_backtest").strip()
+    params = b.get("params") if isinstance(b.get("params"), dict) else b
+    try:
+        return vps.preview_task(kind, params)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/vps/jobs")
+def vps_jobs_list(kind: str | None = None, status: str | None = None, limit: int = 100):
+    return {"ok": True, "jobs": store.vps_jobs(kind=kind or None, status=status or None, limit=max(1, min(limit, 200)))}
+
+
+@app.post("/api/vps/jobs/import")
+async def vps_job_import(request: Request):
+    b = await _json(request)
+    content = b.get("content")
+    if not isinstance(content, str) or not content.strip():
+        raise HTTPException(400, "contenu de résultat manquant")
+    try:
+        job = vps.import_result(
+            str(b.get("filename") or "result.json"),
+            content,
+            fmt=str(b.get("fmt") or "auto"),
+            title=str(b.get("title") or ""),
+            strategy_id=str(b.get("strategy_id") or ""),
+            symbol=str(b.get("symbol") or ""),
+            timeframe=str(b.get("timeframe") or ""),
+        )
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "job": job}
+
+
+@app.get("/api/vps/jobs/{job_uid}")
+def vps_job_detail(job_uid: str):
+    detail = vps.get_job_detail(job_uid)
+    if not detail:
+        raise HTTPException(404, "job VPS introuvable")
+    return {"ok": True, "job": detail}
+
+
+@app.post("/api/vps/jobs")
+async def vps_job_create(request: Request):
+    b = await _json(request)
+    kind = str(b.get("kind") or "mt5_backtest").strip()
+    params = b.get("params") if isinstance(b.get("params"), dict) else b
+    dry_run = bool(b.get("dry_run", True))
+    try:
+        job = vps.create_job(
+            kind,
+            params,
+            dry_run=dry_run,
+            title=str(b.get("title") or ""),
+            strategy_id=str(b.get("strategy_id") or ""),
+        )
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "job": job}
+
+
+@app.post("/api/vps/jobs/{job_uid}/run")
+def vps_job_run(job_uid: str):
+    try:
+        job = vps.run_prepared_job(job_uid)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "job": job}
+
+
+@app.post("/api/vps/jobs/{job_uid}/cancel")
+def vps_job_cancel(job_uid: str):
+    try:
+        job = vps.cancel_job(job_uid)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "job": job}
+
+
+@app.get("/api/vps/jobs/{job_uid}/download/{artifact}")
+def vps_job_download(job_uid: str, artifact: str):
+    try:
+        path = vps.artifact_path(job_uid, artifact)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    except FileNotFoundError as e:
+        raise HTTPException(404, str(e))
+    return FileResponse(path, filename=path.name)
+
+
+@app.get("/api/vps/tunnels")
+def vps_tunnels_list():
+    return {"ok": True, "tunnels": vps.list_tunnels()}
+
+
+@app.post("/api/vps/tunnels")
+async def vps_tunnel_create(request: Request):
+    b = await _json(request)
+    try:
+        t = vps.create_tunnel(
+            str(b.get("name") or ""),
+            b.get("local_port") or 0,
+            b.get("remote_port") or 0,
+            str(b.get("remote_host") or "127.0.0.1"),
+            str(b.get("note") or ""),
+        )
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "tunnel": t}
+
+
+@app.post("/api/vps/tunnels/{tid}/start")
+def vps_tunnel_start(tid: int):
+    try:
+        t = vps.start_tunnel(tid)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "tunnel": t}
+
+
+@app.post("/api/vps/tunnels/{tid}/stop")
+def vps_tunnel_stop(tid: int):
+    try:
+        t = vps.stop_tunnel(tid)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "tunnel": t}
+
+
+@app.delete("/api/vps/tunnels/{tid}")
+def vps_tunnel_delete(tid: int):
+    try:
+        ok = vps.delete_tunnel(tid)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": ok}
 
 
 # ── paysages des tuiles (photos facultatives : web/landscapes/<projet>.jpg) ──────

@@ -1,0 +1,251 @@
+"""Tests du pont SSH VPS Nord ↔ Mac : configuration, sécurité, générateur MT5 .ini, dry-run, parseurs et API.
+
+Aucun appel réseau SSH réel ni écriture dans le dossier `data/` du dépôt.
+"""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import stat
+
+import pytest
+from fastapi.testclient import TestClient
+
+from orchestrator import store, vps
+from orchestrator.bridges import vps as vps_bridge
+from orchestrator.main import app
+
+
+@pytest.fixture()
+def vps_env(tmp_path, monkeypatch):
+    """Isole totalement SQLite et `data/vps/` dans `tmp_path`."""
+    db_path = tmp_path / "orch_test.db"
+
+    def connect(path=db_path):
+        c = sqlite3.connect(path)
+        c.row_factory = sqlite3.Row
+        return c
+
+    monkeypatch.setattr(store, "DB_PATH", db_path)
+    monkeypatch.setattr(store, "_connect", connect)
+    store.init(db_path)
+
+    vdir = tmp_path / "vps"
+    monkeypatch.setattr(vps, "VPS_DIR", vdir)
+    monkeypatch.setattr(vps, "CONFIG_PATH", vdir / "config.json")
+    monkeypatch.setattr(vps, "RESULTS_DIR", vdir / "results")
+    vps_bridge.invalidate()
+    return tmp_path
+
+
+def test_default_config_and_save_validation(vps_env):
+    cfg = vps.load_config()
+    assert cfg["enabled"] is False
+    st = vps.config_status(cfg)
+    assert st["connection_state"] == "unconfigured"
+
+    saved = vps.save_config({
+        "enabled": False,
+        "ssh_alias": "vps-nord",
+        "host": "203.0.113.10",
+        "port": 2222,
+        "user": "Administrator",
+        "identity_file": "~/.ssh/id_ed25519_vps",
+        "os_type": "windows",
+        "strict_host_key": "yes",
+    })
+    assert saved["port"] == 2222
+    assert saved["ssh_alias"] == "vps-nord"
+    mode = stat.S_IMODE(vps.CONFIG_PATH.stat().st_mode)
+    assert mode == 0o600
+    assert vps.config_status(saved)["connection_state"] == "disabled"
+
+    with pytest.raises(vps.VpsError):
+        vps.save_config({"port": 70000})
+    with pytest.raises(vps.VpsError):
+        vps.save_config({"strict_host_key": "no"})
+    with pytest.raises(vps.VpsError):
+        vps.save_config({"host": "1.2.3.4; rm -rf /"})
+    with pytest.raises(vps.VpsError):
+        vps.save_config({"remote_work_dir": r"C:\Horacle & calc.exe"})
+
+
+def test_ssh_and_scp_argv_hardening(vps_env):
+    cfg = vps.save_config({
+        "enabled": False,
+        "host": "198.51.100.5",
+        "port": 2222,
+        "user": "trader",
+        "identity_file": "~/.ssh/id_ed25519_test",
+        "strict_host_key": "yes",
+    })
+    argv = vps.build_ssh_argv(cfg, "echo HORACLE_VPS_OK")
+    joined = " ".join(argv)
+    assert argv[0] == "ssh"
+    assert "BatchMode=yes" in joined
+    assert "PasswordAuthentication=no" in joined
+    assert "IdentitiesOnly=yes" in joined
+    assert "StrictHostKeyChecking=yes" in joined
+    assert "-p 2222" in joined
+    assert argv[-2:] == ["trader@198.51.100.5", "echo HORACLE_VPS_OK"]
+
+    scp_argv = vps.build_scp_argv(cfg, "tester.ini", r"trader@198.51.100.5:C:\HoracleVPS\tester.ini")
+    assert scp_argv[0] == "scp"
+    assert "-P" in scp_argv and "2222" in scp_argv
+
+
+def test_mt5_ini_generation_and_validation():
+    ini = vps.build_mt5_ini({
+        "expert": r"Horacle\TrendBreakout.ex5",
+        "symbol": "EURUSD",
+        "timeframe": "H1",
+        "model": 4,
+        "from_date": "2024-01-01",
+        "to_date": "2025-12-31",
+        "deposit": 100000,
+        "currency": "USD",
+        "leverage": 100,
+        "optimization": 2,
+        "forward_mode": 4,
+        "forward_date": "2025-06-01",
+        "inputs": "RiskPct=1.0\nAtrPeriod=14",
+    }, remote_report="job123.xml")
+    assert "[Tester]" in ini
+    assert "Model=4" in ini
+    assert "FromDate=2024.01.01" in ini
+    assert "ToDate=2025.12.31" in ini
+    assert "ForwardDate=2025.06.01" in ini
+    assert "Optimization=2" in ini
+    assert "[TesterInputs]" in ini
+    assert "RiskPct=1.0" in ini
+    assert "ShutdownTerminal=1" in ini
+
+    with pytest.raises(vps.VpsError):
+        vps.build_mt5_ini({"expert": r"..\evil.ex5", "symbol": "EURUSD"})
+    with pytest.raises(vps.VpsError):
+        vps.build_mt5_ini({"expert": "EA.ex5", "symbol": "EUR;USD"})
+    with pytest.raises(vps.VpsError):
+        vps.build_mt5_ini({"expert": "EA.ex5", "symbol": "EURUSD", "from_date": "2025-12-31", "to_date": "2024-01-01"})
+
+
+def test_dry_run_jobs_and_disabled_ssh_refusals(vps_env):
+    for kind, params in (
+        ("mt5_backtest", {"expert": r"Horacle\EA.ex5", "symbol": "EURUSD", "timeframe": "H1"}),
+        ("mt5_compile", {"source_mq5": r"Experts\Horacle\EA.mq5"}),
+        ("python_offload", {"script_rel": "scripts/mc.py", "script_args": "--trials 10000"}),
+        ("vps_health", {}),
+    ):
+        job = vps.create_job(kind, params, dry_run=True)
+        assert job["status"] == "prepared"
+        assert job["dry_run"] is True
+        jdir = vps.RESULTS_DIR / job["job_uid"]
+        assert (jdir / "meta.json").is_file()
+        assert (jdir / "plan.txt").is_file()
+        assert (jdir / "runner.log").is_file()
+        if kind == "mt5_backtest":
+            assert (jdir / "tester.ini").is_file()
+
+    with pytest.raises(vps.VpsError, match="désactivé"):
+        vps.test_connection()
+    with pytest.raises(vps.VpsError, match="désactivé"):
+        vps.probe_health()
+    with pytest.raises(vps.VpsError, match="désactivé"):
+        vps.create_job("mt5_backtest", {"expert": "EA.ex5", "symbol": "EURUSD"}, dry_run=False)
+
+
+def test_import_parsers_xml_json_csv(vps_env):
+    xml_report = """<?xml version="1.0" encoding="UTF-8"?>
+    <Report>
+      <TotalNetProfit>15420.50</TotalNetProfit>
+      <GrossProfit>28900.00</GrossProfit>
+      <GrossLoss>-13479.50</GrossLoss>
+      <ProfitFactor>2.14</ProfitFactor>
+      <SharpeRatio>1.87</SharpeRatio>
+      <RecoveryFactor>3.42</RecoveryFactor>
+      <Metric name="Balance Drawdown Relative" value="4.25%" />
+      <TotalTrades>128</TotalTrades>
+      <Deals>
+        <Deal ticket="1001" symbol="EURUSD" type="buy" profit="245.50" />
+        <Deal ticket="1002" symbol="EURUSD" type="sell" profit="-110.00" />
+      </Deals>
+    </Report>"""
+    j_xml = vps.import_result("mt5_run.xml", xml_report, title="MT5 XML test", strategy_id="STRAT_1", symbol="EURUSD", timeframe="H1")
+    assert j_xml["status"] == "completed"
+    assert j_xml["summary"]["net_profit"] == 15420.5
+    assert j_xml["summary"]["sharpe_ratio"] == 1.87
+    assert j_xml["summary"]["profit_factor"] == 2.14
+    assert j_xml["summary"]["max_drawdown_pct"] == 4.25
+    assert j_xml["summary"]["total_trades"] == 128
+
+    detail_xml = vps.get_job_detail(j_xml["job_uid"])
+    assert detail_xml["trades_preview"]["total_rows"] == 2
+
+    json_payload = json.dumps({
+        "metrics": {"net_profit": 8200.0, "sharpe_ratio": 1.45, "profit_factor": 1.65},
+        "trades": [{"id": 1, "profit": 500}, {"id": 2, "profit": -100}],
+    })
+    j_json = vps.import_result("thanos_mc.json", json_payload, title="JSON import")
+    assert j_json["summary"]["total_trades"] == 2
+    assert j_json["summary"]["net_profit"] == 8200.0
+
+    csv_payload = "ticket,symbol,profit\n1,XAUUSD,300.0\n2,XAUUSD,-100.0\n3,XAUUSD,200.0\n"
+    j_csv = vps.import_result("trades.csv", csv_payload, title="CSV import", symbol="XAUUSD")
+    assert j_csv["summary"]["total_trades"] == 3
+    assert j_csv["summary"]["net_profit"] == 400.0
+    assert j_csv["summary"]["profit_factor"] == 5.0
+    assert j_csv["summary"]["win_rate_pct"] == 66.67
+
+
+def test_api_routes_download_tunnels_and_csrf(vps_env):
+    client = TestClient(app)
+
+    # CSRF bloqué sur POST cross-origin
+    r_csrf = client.post("/api/vps/config", json={"enabled": False}, headers={"Origin": "http://127.0.0.1:3001"})
+    assert r_csrf.status_code == 403
+    r_csrf_job = client.post("/api/vps/jobs", json={"kind": "vps_health"}, headers={"Origin": "http://127.0.0.1:3001"})
+    assert r_csrf_job.status_code == 403
+
+    # Lecture initiale + aperçu
+    r_ov = client.get("/api/vps")
+    assert r_ov.status_code == 200
+    body = r_ov.json()
+    assert body["ok"] is True
+    assert len(body["profiles"]) == 8
+
+    r_prev = client.post("/api/vps/preview", json={
+        "kind": "mt5_backtest",
+        "params": {"expert": r"Horacle\TestEA.ex5", "symbol": "GBPUSD", "timeframe": "H4"},
+    })
+    assert r_prev.status_code == 200
+    assert "Symbol=GBPUSD" in r_prev.json()["ini_content"]
+
+    # Import via API puis téléchargement et garde anti-traversal
+    r_imp = client.post("/api/vps/jobs/import", json={
+        "filename": "res.json",
+        "content": json.dumps({"metrics": {"net_profit": 1234.5, "total_trades": 10}}),
+        "title": "API Import",
+    })
+    assert r_imp.status_code == 200
+    uid = r_imp.json()["job"]["job_uid"]
+
+    r_dl = client.get(f"/api/vps/jobs/{uid}/download/summary.json")
+    assert r_dl.status_code == 200
+    assert json.loads(r_dl.text)["net_profit"] == 1234.5
+
+    r_trav = client.get(f"/api/vps/jobs/{uid}/download/..%2Fconfig.json")
+    assert r_trav.status_code in (400, 404)
+
+    # Tunnels CRUD + refus démarrage hors ligne
+    r_tun = client.post("/api/vps/tunnels", json={"name": "MT5 API", "local_port": 18840, "remote_port": 8840})
+    assert r_tun.status_code == 200
+    tid = r_tun.json()["tunnel"]["id"]
+
+    r_start = client.post(f"/api/vps/tunnels/{tid}/start")
+    assert r_start.status_code == 400
+
+    r_bad_tun = client.post("/api/vps/tunnels", json={"name": "Bad", "local_port": 80, "remote_port": 80})
+    assert r_bad_tun.status_code == 400
+
+    r_del = client.delete(f"/api/vps/tunnels/{tid}")
+    assert r_del.status_code == 200 and r_del.json()["ok"] is True
