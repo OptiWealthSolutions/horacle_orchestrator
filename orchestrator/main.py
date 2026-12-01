@@ -16,7 +16,7 @@ from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Res
 from fastapi.staticfiles import StaticFiles
 
 from . import analyses, backups, changes, control, digest, drift, freshness, health, refresh, registry, store
-from .bridges import applytracker, desk, facts, horacle_os, hub, proplab, research, thanos, track
+from .bridges import applytracker, capitalis, desk, facts, horacle_os, hub, proplab, research, thanos, track
 
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -258,6 +258,11 @@ def proplab_view(refresh: bool = False):
 @app.get("/api/proplab/baskets")
 def proplab_baskets(refresh: bool = False):
     return proplab.baskets(refresh=refresh)
+
+
+@app.get("/api/proplab/fonds-propres")
+def proplab_fonds_propres(refresh: bool = False):
+    return proplab.fonds_propres(refresh=refresh)
 
 
 @app.get("/api/hub")
@@ -540,6 +545,85 @@ def track_view(refresh: bool = False):
 @app.get("/api/track/accounts/{login}")
 def track_account(login: int):
     return track.account(login)
+
+
+@app.get("/api/capitalis")
+def capitalis_view(refresh: bool = False):
+    return capitalis.overview(refresh=refresh)
+
+
+INVESTMENT_DOMAINS = [
+    "Photonique",
+    "Quantique",
+    "IA & Semiconducteurs",
+    "Serveurs & Datacenters",
+    "Énergie & Nucléaire",
+    "Matières premières critiques",
+    "Défense & Spatial",
+    "Robotique & Industrie",
+]
+PICKS_DIR = registry.DATA_DIR / "investment_picks"
+
+
+def _read_pick_md_files() -> list[dict]:
+    if not PICKS_DIR.exists():
+        return []
+    files = [p for p in PICKS_DIR.glob("*.md") if p.is_file()]
+    files.sort(key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    for p in files[:30]:
+        text = p.read_text(encoding="utf-8", errors="replace")[:40000]
+        first_h1 = next((ln[2:].strip() for ln in text.splitlines() if ln.startswith("# ")), p.stem)
+        out.append({
+            "filename": p.name,
+            "title": first_h1,
+            "mtime": datetime.fromtimestamp(p.stat().st_mtime, tz=store.UTC).isoformat(),
+            "size": p.stat().st_size,
+            "is_test": "TEST" in p.name.upper() or "[TEST]" in first_h1.upper(),
+            "content": text,
+        })
+    return out
+
+
+@app.get("/api/capitalis/picks")
+def capitalis_picks(week: str | None = None, domain: str | None = None,
+                    status: str | None = None, limit: int = 100):
+    return {
+        "ok": True,
+        "domains": INVESTMENT_DOMAINS,
+        "picks": store.investment_picks(week=week, domain=domain, status=status, limit=limit),
+        "md_files": _read_pick_md_files(),
+    }
+
+
+@app.post("/api/capitalis/picks")
+async def capitalis_picks_save(request: Request):
+    b = await _json(request)
+    items = b.get("picks") if isinstance(b, dict) and isinstance(b.get("picks"), list) else [b]
+    if not items:
+        raise HTTPException(422, "aucune proposition fournie")
+    for idx, item in enumerate(items):
+        if not isinstance(item, dict):
+            raise HTTPException(422, f"élément {idx} invalide")
+        for req in ("ticker", "company", "domain", "thesis"):
+            if not str(item.get(req) or "").strip():
+                raise HTTPException(422, f"champ requis manquant : {req}")
+    created = [store.add_investment_pick(item) for item in items]
+    store.log_event("capitalis", "pick", True, ", ".join(p["ticker"] for p in created))
+    return {"ok": True, "picks": created}
+
+
+@app.post("/api/capitalis/picks/{pid}/status")
+async def capitalis_pick_status(pid: int, request: Request):
+    b = await _json(request)
+    status = str(b.get("status") or "").strip().lower()
+    if status not in store.PICK_STATUSES:
+        raise HTTPException(422, f"statut invalide ({', '.join(sorted(store.PICK_STATUSES))})")
+    updated = store.update_investment_pick_status(pid, status)
+    if not updated:
+        raise HTTPException(404, "proposition introuvable")
+    store.log_event("capitalis", "pick_status", True, f"{updated['ticker']} -> {status}")
+    return {"ok": True, "pick": updated}
 
 
 @app.get("/api/facts")

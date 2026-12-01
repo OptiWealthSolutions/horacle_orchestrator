@@ -21,6 +21,7 @@ from . import cached, git_dirty, git_log, recent_files, safe
 ROOT = Path("/Users/leolombardini/Projets/propfirm research hub")
 BANC = "http://127.0.0.1:8830"
 FILES = ROOT / "research/banc"
+FONDS_PROPRES_FILE = ROOT / "research/programme/fonds_propres/orchestrator_export.json"
 CACHE = DATA_DIR / "cache" / "proplab_banc.json"
 PLAN = "ftmo:100K_2step"
 
@@ -129,6 +130,19 @@ def baskets() -> dict:
     return {"ok": True, "source": source, "at": (b or {}).get("at"), "plan": PLAN,
             "baskets": _baskets(p), "error": p.get("error") if isinstance(p, dict) else None,
             "purchase": _purchase(), "recommendation": _recommendation()}
+
+
+@safe
+@cached(120)
+def fonds_propres() -> dict:
+    """Paniers compte propre exportés depuis propfirm research hub (lecture seule)."""
+    try:
+        raw = json.loads(FONDS_PROPRES_FILE.read_text(encoding="utf-8"))
+    except OSError as e:
+        return {"ok": False, "error": f"Export fonds propres introuvable ({e})"}
+    except ValueError as e:
+        return {"ok": False, "error": f"JSON fonds propres invalide ({e})"}
+    return {"ok": True, "mtime": FONDS_PROPRES_FILE.stat().st_mtime, **raw}
 
 
 @safe

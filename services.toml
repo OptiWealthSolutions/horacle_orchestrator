@@ -89,6 +89,15 @@ repo = "https://github.com/OptiWealthSolutions/horacle_track_record"
 branch = "main"
 flow = "main servie par :8840 ; feature/* et fix/* fusionnés dans main une fois les tests verts"
 
+[[project]]
+id = "capitalis"
+name = "Capitalis"
+tagline = "Investissement actions : portefeuilles, mandats, scoring quantitatif et recherche qualitative"
+path = "/Users/leolombardini/Projets/capitalis_terminal"
+repo = "https://github.com/OptiWealthSolutions/capitalis_terminal"
+branch = "feat/sector-composite-scorer"
+flow = "feat/sector-composite-scorer servie par :8003 / :3002 ; chantier dans un git worktree, fusion dans main quand stable"
+
 # ───────────────────────────── Services ─────────────────────────────
 
 [[service]]
@@ -241,6 +250,34 @@ cwd = "/Users/leolombardini/Projets/Horacle Track Record"
 cmd = [".venv/bin/htr", "serve", "--port", "8840"]
 match = "htr serve"
 
+[[service]]
+id = "capitalis-api"
+role = "api"
+project = "capitalis"
+name = "API Capitalis"
+kind = "server"
+port = 8003
+health = "/api/health"
+open = "http://127.0.0.1:8003/docs"
+control = "process"
+cwd = "/Users/leolombardini/Projets/capitalis_terminal"
+cmd = [".venv/bin/python", "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", "8003"]
+match = "uvicorn backend.main:app"
+
+[[service]]
+id = "capitalis-web"
+role = "ui"
+project = "capitalis"
+name = "Terminal web"
+kind = "server"
+port = 3002
+health = "/"
+open = "http://127.0.0.1:3002"
+control = "process"
+cwd = "/Users/leolombardini/Projets/capitalis_terminal/frontend"
+cmd = ["npm", "run", "dev"]
+match = "next dev --port 3002"
+
 # ───────────────────── Bases sauvegardées chaque jour ─────────────────────
 # Lecture seule (sqlite3 backup API sur une connexion mode=ro) → data/backups/AAAA-MM-JJ/<id>.db.gz.
 # L'orchestrateur ne restaure JAMAIS une base lui-même : la restauration est manuelle (README).
@@ -292,3 +329,21 @@ id = "track"
 project = "track"
 name = "Track Record"
 path = "/Users/leolombardini/Projets/Horacle Track Record/data/track_record.db"
+
+[[database]]
+id = "capitalis-decision"
+project = "capitalis"
+name = "Capitalis · décisions & quali"
+path = "/Users/leolombardini/Projets/capitalis_terminal/data/decision_v2.db"
+
+[[database]]
+id = "capitalis-tracker"
+project = "capitalis"
+name = "Capitalis · portefeuilles tracker"
+path = "/Users/leolombardini/Projets/capitalis_terminal/data/tracker_v2.db"
+
+[[database]]
+id = "capitalis-portfolios"
+project = "capitalis"
+name = "Capitalis · portefeuilles optimisés"
+path = "/Users/leolombardini/Projets/capitalis_terminal/data/portfolios_v2.db"

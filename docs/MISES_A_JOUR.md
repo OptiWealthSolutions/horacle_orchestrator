@@ -6,6 +6,12 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-01
 
+- **F / G** — **Fonds propres & onglet Investissement (Capitalis)** : vue `Live › Fonds propres` (pont `proplab.py`,
+  Monte Carlo et pondérations) ; intégration de `capitalis_terminal` dans `services.toml` (`:8003` / `:3002`), `.mcp.json`
+  et le pont lecture seule `orchestrator/bridges/capitalis.py` (`/api/capitalis`, `/api/capitalis/picks`, table
+  `investment_picks`). Onglet `#investissement` avec sélecteur de compte (`IBKR_30k` / `IBKR_risk`), diagrammes en rond
+  (secteurs, pays, devises), cône Monte Carlo GBM 20 000 trajectoires, positions actuelles et veille hebdomadaire
+  (`docs/VEILLE_ENTREPRISES.md`). Orchestrator · `main` · Antigravity.
 - **G** — **`drift.scan` allégé** : un seul `git status` par dépôt, amont lu par `for-each-ref`, partie lente gardée en
   mémoire tant que le dépôt ne change pas, heure de lancement des serveurs gardée par PID. ~780 → ~165 ms de CPU
   par passage (−79 %), résultat identique ; tests `tests/test_drift.py`. Orchestrator · `perf/drift-scan` · Claude.

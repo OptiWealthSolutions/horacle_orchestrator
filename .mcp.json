@@ -17,6 +17,15 @@
       "args": ["-m", "src.research_mcp.server"],
       "cwd": "/Users/leolombardini/Projets/Horacle Hub",
       "env": { "RESEARCH_PLATFORM_URL": "http://127.0.0.1:8001" }
+    },
+    "capitalis": {
+      "command": "/Users/leolombardini/Projets/capitalis_terminal/.venv/bin/python",
+      "args": ["-m", "integrations.capitalis_mcp.server"],
+      "cwd": "/Users/leolombardini/Projets/capitalis_terminal",
+      "env": {
+        "CAPITALIS_API_URL": "http://127.0.0.1:8003",
+        "CAPITALIS_KEY_FILE": "/Users/leolombardini/.capitalis/agent_key"
+      }
     }
   }
 }

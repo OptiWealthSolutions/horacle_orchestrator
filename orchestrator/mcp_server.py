@@ -90,13 +90,41 @@ def daily_digest(day: str | None = None, refresh: bool = False) -> dict:
 
 @mcp.tool()
 def project_snapshot(project: str) -> dict:
-    """Vue détaillée d'un projet. project ∈ {thanos, proplab, hub, research, os, apply, track}.
+    """Vue détaillée d'un projet. project ∈ {thanos, proplab, hub, research, os, apply, track, capitalis}.
 
     track = Track Record : comptes live (solde, équité, P&L du jour, TWR, creux, distance aux règles prop firm),
-    agrégat par stratégie. Chiffres lus tels quels depuis le Track Record (:8840)."""
-    if project not in {"thanos", "proplab", "hub", "research", "os", "apply", "track"}:
+    agrégat par stratégie. Chiffres lus tels quels depuis le Track Record (:8840).
+    capitalis = Capitalis : portefeuilles, mandats, plans d'exécution, recherche qualitative et entreprises scorées."""
+    if project not in {"thanos", "proplab", "hub", "research", "os", "apply", "track", "capitalis"}:
         return {"ok": False, "error": "projet inconnu"}
     return _get(f"/api/{project}")
+
+
+@mcp.tool()
+def capitalis_overview(refresh: bool = False) -> dict:
+    """Vue investissement Capitalis : portefeuilles (tracker et optimisés), mandats, plans d'exécution,
+    rapports qualitatifs, top entreprises scorées et rapports PDF récents."""
+    return _get("/api/capitalis", **({"refresh": "1"} if refresh else {}))
+
+
+@mcp.tool()
+def investment_picks(week: str = "", domain: str = "", status: str = "") -> dict:
+    """Liste les propositions hebdomadaires d'entreprises (Photonique, Quantique, IA, Serveurs, Énergie...)
+    et la liste officielle des domaines suivis."""
+    params = {k: v for k, v in (("week", week), ("domain", domain), ("status", status)) if v}
+    return _get("/api/capitalis/picks", **params)
+
+
+@mcp.tool()
+def investment_pick_save(pick: dict) -> dict:
+    """Enregistre 1 ou plusieurs propositions hebdomadaires d'entreprises (onglet Investissement).
+    Champs par proposition : ticker, company, domain, thesis (requis), country, conviction, horizon,
+    macro_context, financials ({price, market_cap, revenue_growth, gross_margin, fcf, pe, ev_ebitda, net_debt, as_of}),
+    catalysts, risks, sources ([{title, url, date}]), week (AAAA-Www), agent. Accepte aussi {"picks": [...]}."""
+    r = httpx.post(f"{BASE}/api/capitalis/picks", json=pick, timeout=30)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
 
 
 @mcp.tool()
@@ -132,7 +160,7 @@ def code_status(project: str = "") -> dict:
 @mcp.tool()
 def log_change(project: str, text: str, agent: str = "claude", branch: str = "") -> dict:
     """Note une modification dans le journal de l'écosystème (ECOSYSTEM.md, vue Code de l'orchestrateur).
-    project ∈ {thanos, proplab, hub, research, os, apply, orchestrator}. À appeler après chaque modification qui
+    project ∈ {thanos, proplab, hub, research, os, apply, track, capitalis, orchestrator}. À appeler après chaque modification qui
     compte pour les autres agents : nouvelle route, port, migration, changement de branche, décision."""
     r = httpx.post(f"{BASE}/api/changes/note", json={"project": project, "text": text, "agent": agent,
                                                      "branch": branch}, timeout=30)

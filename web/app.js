@@ -6,19 +6,24 @@
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
   { id: "overview", label: "Dashboard" },
-  { id: "live", label: "Live", parts: ["track"], scene: "track", sub: "comptes MT5 du VPS, relevés par le Track Record" },
+  { id: "investissement", label: "Investissement", parts: ["capitalis"], scene: "capitalis", sub: "Capitalis : portefeuilles, mandats, plans d'exécution, sélections d'entreprises et recherche qualitative" },
+  { id: "live", label: "Live", tabs: ["track", "fonds_propres"], scene: "track", sub: "comptes MT5 du VPS (Track Record) et paniers Fonds propres" },
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
   { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
-const PART_TITLE = { thanos: "Thanos", proplab: "PropFirm Research Lab", os: "Horacle OS", apply: "Apply Tracker",
+const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab", os: "Horacle OS", apply: "Apply Tracker",
   code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
 const ALIAS = {};
-for (const sec of SECTIONS) for (const part of sec.parts || []) ALIAS[part] = sec.id;
-const sectionOf = (pid) => { const sec = SECTIONS.find((x) => (x.parts || []).includes(pid)); return sec ? (sec.parts.length > 1 ? `${sec.id}/${pid}` : sec.id) : "overview"; };
+for (const sec of SECTIONS) for (const part of (sec.tabs || sec.parts || [])) ALIAS[part] = sec.id;
+const sectionOf = (pid) => {
+  const sec = SECTIONS.find((x) => (x.tabs || x.parts || []).includes(pid));
+  const list = sec ? (sec.tabs || sec.parts || []) : [];
+  return sec ? (list.length > 1 ? `${sec.id}/${pid}` : sec.id) : "overview";
+};
 // Destination d'une tuile = celle de la barre : l'application elle-même (Stratégies, PropFirm, Recherche)
 // ou la vue de l'orchestrateur. Application éteinte : sa fiche dans l'orchestrateur, pour la démarrer.
 // Projets dont la barre mène à l'application elle-même ; l'adresse vient du registre (service « ui » avec `open`).
@@ -29,7 +34,11 @@ const apiDocs = (pid) => { const s = svcOf(pid, (x) => x.role === "api" && x.por
 const STATE_LABEL = { up: "en ligne", idle: "planifié", down: "arrêté", degraded: "dégradé",
   starting: "démarrage…", stopping: "arrêt…" };
 
-const S = { eco: null, tab: null, timers: [], logSvc: null };
+const S = {
+  eco: null, tab: null, timers: [], logSvc: null, secTab: {},
+  fpData: null, fpCapital: 1000, fpVol: "reco", fpWorld: "central", fpCurveMode: "mc", fpSelected: "FP_OPT_6J",
+  capAccount: "IBKR_30k",
+};
 
 // ── utilitaires ─────────────────────────────────────────────────────────────
 const $ = (sel, el = document) => el.querySelector(sel);
@@ -203,6 +212,7 @@ const SCENES = {
   track:    { kind: "night", sky: ["#070b1f", "#14244a", "#28566b"], sun: "#e8f1ff", sunAt: [0.78, 0.22], layers: ["#1e3550", "#152841", "#0c1a2c"], aurora: "#5ef0b0", stars: true },
   os:       { kind: "sea", sky: ["#ff9a8b", "#ffd3a5"], sun: "#fff1d6", sunAt: [0.5, 0.58], layers: ["#d9807a"], water: ["#4b6cb7", "#f6a38a"] },
   macro:    { kind: "lake", sky: ["#0f2b4c", "#2f6690", "#9ec5e8"], sun: "#ffe9b0", sunAt: [0.82, 0.42], layers: ["#4a7aa6", "#2f5c86", "#1d3f63"], water: ["#16324f", "#6a9cc8"] },
+  capitalis:{ kind: "peaks", sky: ["#0d1b2a", "#1b3a4b", "#415a77"], sun: "#e0e1dd", sunAt: [0.8, 0.3], layers: ["#344e41", "#243b30", "#16261f"] },
   apply:    { kind: "hills", sky: ["#fbc2eb", "#a6c1ee"], sun: "#fff6fb", sunAt: [0.68, 0.36], layers: ["#9fc79a", "#79ad7a", "#55915d", "#3b7448"] },
 };
 
@@ -659,6 +669,358 @@ VIEWS.proplab = async (el, { refresh = false } = {}) => {
     <div class="baskets-title"><span>Catalogue</span><span class="faint mono">/api/catalogue · lignes visibles</span></div>
     ${card("Stratégies visibles", table(["Ligne", "Nom", "Actif", "Statut", ">Sharpe IS", ">OOS", ">R/an", ">Creux R", ">Trades/mois", ">Gain", ">PF"], d.catalogue.map(catRow), d.catalogue_error || "Banc jamais lu."), { tag: "classer par Sharpe ne prédit rien" })}
     ${card("Commits", `<ul class="list">${d.git.map((c) => `<li><span class="mono">${esc(c.hash)}</span> ${esc(c.subject)}<div class="meta">${ago(c.at)}</div></li>`).join("")}</ul>`)}`;
+};
+
+// ── Fonds propres (Live) ─────────────────────────────────────────────────────────────────────
+const FP_WORLDS = [
+  ["central", "Central (×0,42)"],
+  ["moitie", "Avantage ÷ 2"],
+  ["prudent", "Prudent (×0,25)"],
+  ["sans_avantage", "Sans avantage"],
+  ["backtest", "Intact (backtest — irréaliste)"],
+];
+const fpEur = (v) => (v == null || !Number.isFinite(v) ? "—" : `${Math.round(v).toLocaleString("fr-FR")} €`);
+const fpEurDec = (v) => (v == null || !Number.isFinite(v) ? "—" : `${Number(v).toLocaleString("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} €`);
+const fpVolKey = (p) => (S.fpVol === "reco" ? String(p.vol_reco_pct) : String(S.fpVol));
+
+function fpMcConeSvg(p, volKey, cap, world, h = 160) {
+  const v = (p.vols || {})[volKey] || {};
+  const mObj = (v.mondes || {})[world] || {};
+  const cone = mObj.cone;
+  if (!cone || !cone.p50 || cone.p50.length < 2) return `<div class="empty">Cône Monte-Carlo indisponible.</div>`;
+  const toEur = (arr) => arr.map((x) => x * cap);
+  const p5 = toEur(cone.p5), p25 = toEur(cone.p25), p50 = toEur(cone.p50), p75 = toEur(cone.p75), p95 = toEur(cone.p95);
+  const paths = (cone.paths || []).map(toEur);
+  const w = 620, padT = 8, padB = 18;
+  const lo = Math.min(cap * 0.85, ...p5);
+  const hi = Math.max(cap * 1.15, ...p95);
+  const span = hi - lo || 1;
+  const n = p50.length - 1;
+  const X = (i) => (i / n) * w;
+  const Y = (val) => padT + (h - padT - padB) * (1 - (val - lo) / span);
+  const bandPts = (up, dn) => [
+    ...up.map((val, i) => `${X(i).toFixed(1)},${Y(val).toFixed(1)}`),
+    ...dn.slice().reverse().map((val, ri) => `${X(n - ri).toFixed(1)},${Y(val).toFixed(1)}`),
+  ].join(" ");
+  const medPts = p50.map((val, i) => `${X(i).toFixed(1)},${Y(val).toFixed(1)}`).join(" ");
+  const pathLines = paths.map((arr) =>
+    `<polyline fill="none" stroke="rgba(17,17,17,0.14)" stroke-width="1" vector-effect="non-scaling-stroke" points="${arr.map((val, i) => `${X(i).toFixed(1)},${Y(val).toFixed(1)}`).join(" ")}"/>`
+  ).join("");
+  const col = p50[n] >= cap ? "var(--pos)" : "var(--neg)";
+  const baseY = Y(cap);
+  const markers = [6, 12, 24].map((mi) =>
+    `<line x1="${X(mi).toFixed(1)}" x2="${X(mi).toFixed(1)}" y1="0" y2="${h - padB}" stroke="var(--line2)" stroke-dasharray="2 3"/>`
+  ).join("");
+  const payload = esc(JSON.stringify({ kind: "mc", p5, p25, p50, p75, p95, cap }));
+  return `<div class="fp-eq" data-eq="${payload}">
+    <div class="fp-eq-head">
+      <span class="muted">Projection Monte-Carlo 36 mois (${int(S.fpData.n_chemins)} chemins · vol ${volKey} % · ${esc(FP_WORLDS.find(([k]) => k === world)?.[1] || world)})</span>
+      <span class="fp-eq-read mono">3 ans : méd. <b class="${p50[n] >= cap ? "pos" : "neg"}">${fpEur(p50[n])}</b> · P25–P75 ${fpEur(p25[n])}–${fpEur(p75[n])} · P5–P95 ${fpEur(p5[n])}–${fpEur(p95[n])}</span>
+    </div>
+    <svg class="fp-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}">
+      ${markers}
+      <polygon points="${bandPts(p95, p5)}" fill="#f2f2f2"/>
+      <polygon points="${bandPts(p75, p25)}" fill="#e4e4e4"/>
+      ${pathLines}
+      <line x1="0" x2="${w}" y1="${baseY.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="var(--muted)" stroke-dasharray="2 3"/>
+      <polyline fill="none" stroke="${col}" stroke-width="2" vector-effect="non-scaling-stroke" points="${medPts}"/>
+      <line class="fp-xhair" x1="0" x2="0" y1="0" y2="${h - padB}" stroke="var(--ink)" stroke-width="1" visibility="hidden"/>
+      <circle class="fp-xdot" cx="0" cy="0" r="3" fill="${col}" visibility="hidden"/>
+    </svg>
+    <div class="fp-eq-axis"><span>M0 (départ)</span><span>6 mois</span><span>1 an</span><span>2 ans</span><span>3 ans (M36)</span></div>
+  </div>`;
+}
+
+function fpEquitySvg(p, volKey, cap, mode, h = 148) {
+  const eq = p.equity_hist || {};
+  const dates = eq.dates || [];
+  const raw = mode === "fix" ? ((eq.fixe_by_vol || {})[volKey] || []).map((m) => m * cap) : (eq.cum_r || []);
+  if (raw.length < 2) return `<div class="empty">Courbe indisponible.</div>`;
+  const w = 620, padT = 8, padB = 18;
+  const base = mode === "fix" ? cap : 0;
+  const lo = Math.min(base, ...raw), hi = Math.max(base, ...raw), span = hi - lo || 1;
+  const n = raw.length - 1;
+  const X = (i) => (i / n) * w;
+  const Y = (v) => padT + (h - padT - padB) * (1 - (v - lo) / span);
+  const oosIdx = Math.max(0, Math.min(n, eq.oos_idx ?? n));
+  const oosX = X(oosIdx);
+  const pts = raw.map((v, i) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ");
+  const col = raw[n] >= raw[0] ? "var(--pos)" : "var(--neg)";
+  const baseY = Y(base);
+  let peaks = [], pk = -Infinity;
+  for (const v of raw) { pk = Math.max(pk, v); peaks.push(pk); }
+  const dds = raw.map((v, i) => (mode === "fix" ? (peaks[i] > 0 ? (1 - v / peaks[i]) * 100 : 0) : peaks[i] - v));
+  const lastStr = mode === "fix" ? fpEur(raw[n]) : `${signed(raw[n], 1)} R`;
+  const maxStr = mode === "fix" ? fpEur(hi) : `${num(hi, 1)} R`;
+  const minStr = mode === "fix" ? fpEur(lo) : `${num(lo, 1)} R`;
+  const payload = esc(JSON.stringify({ kind: "hist", dates, vals: raw, dds, mode, oosIdx, base }));
+  return `<div class="fp-eq" data-eq="${payload}">
+    <div class="fp-eq-head">
+      <span class="muted">${mode === "fix" ? `Backtest à risque fixe non composé (${int(cap)} € · vol ${volKey} %)` : "R cumulés bruts de levier (2022–2026)"}</span>
+      <span class="fp-eq-read mono">Fin <b class="${raw[n] >= raw[0] ? "pos" : "neg"}">${lastStr}</b> · min ${minStr} · max ${maxStr}</span>
+    </div>
+    <svg class="fp-svg" viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" width="100%" height="${h}">
+      <rect x="${oosX.toFixed(1)}" y="0" width="${(w - oosX).toFixed(1)}" height="${h}" fill="var(--soft)"/>
+      <line x1="0" x2="${w}" y1="${baseY.toFixed(1)}" y2="${baseY.toFixed(1)}" stroke="var(--line)" stroke-dasharray="2 3"/>
+      <line x1="${oosX.toFixed(1)}" x2="${oosX.toFixed(1)}" y1="0" y2="${h - padB}" stroke="var(--muted)" stroke-dasharray="3 3" stroke-width="1"/>
+      <polyline fill="none" stroke="${col}" stroke-width="1.6" vector-effect="non-scaling-stroke" points="${pts}"/>
+      <line class="fp-xhair" x1="0" x2="0" y1="0" y2="${h - padB}" stroke="var(--ink)" stroke-width="1" visibility="hidden"/>
+      <circle class="fp-xdot" cx="0" cy="0" r="3" fill="${col}" visibility="hidden"/>
+    </svg>
+    <div class="fp-eq-axis"><span>${esc((dates[0] || "").slice(0, 7))} (IS biaisé)</span><span>OOS ${esc((dates[oosIdx] || "").slice(0, 7))}</span><span>${esc((dates[n] || "").slice(0, 7))}</span></div>
+  </div>`;
+}
+
+function fpBasketCard(p, { focused = false } = {}) {
+  const vk = fpVolKey(p);
+  const v = (p.vols || {})[vk] || Object.values(p.vols || {})[0];
+  const world = S.fpWorld;
+  const cap = S.fpCapital;
+  const m = ((v.mondes || {})[world] || {}).horizons || {};
+  const h6 = m["6 mois"] || {}, h1 = m["1 an"] || {}, h3 = m["3 ans"] || {};
+  const use10k = cap > 3000;
+  const bt = use10k ? v.backtest_10000 : v.backtest_1000;
+  const exLabel = use10k ? "10 000 €" : "1 000 €";
+  const risques = v.risques_pct || {};
+  const legRows = (p.jambes || []).map((j) => {
+    const rPct = risques[j.ligne] ?? 0;
+    const rEur = cap * rPct / 100;
+    return `<tr>
+      <td class="nowrap"><b>${esc(j.ligne)}</b><div class="meta">${esc(j.nom)}</div></td>
+      <td class="nowrap">${esc(j.actif)} · ${esc(j.ut)}</td>
+      <td class="r nowrap">${pct(j.poids, 1)}<div class="bar"><i style="width:${Math.min(100, j.poids * 100 * 2).toFixed(0)}%"></i></div></td>
+      <td class="r">${num(rPct, 2)} %</td>
+      <td class="r">${fpEurDec(rEur)}</td>
+      <td class="r nowrap"><span class="${sign(j.sharpe_is)}">${num(j.sharpe_is)}</span> → <span class="${sign(j.sharpe_oos)}">${num(j.sharpe_oos)}</span></td>
+      <td class="r ${j.pire_trade_R < -1.5 ? "neg" : ""}">${num(j.pire_trade_R, 2)} R</td>
+    </tr>`;
+  }).join("");
+
+  const hRows = (S.fpData.horizons || ["1 mois", "3 mois", "6 mois", "1 an", "2 ans", "3 ans"]).map((hl) => {
+    const r = m[hl];
+    if (!r) return "";
+    const vpsVal = cap <= 3000 ? r.vps15_1000_med_eur : r.vps15_10000_med_eur;
+    const vpsTxt = world === "central" && vpsVal != null
+      ? `<div class="meta">VPS 15€/${use10k ? "10k" : "1k"} : ${fpEur(vpsVal)}</div>` : "";
+    return `<tr>
+      <td class="nowrap"><b>${esc(hl)}</b></td>
+      <td class="r nowrap"><b class="${r.mult_med >= 1 ? "pos" : "neg"}">${fpEur(r.mult_med * cap)}</b>${vpsTxt}</td>
+      <td class="r ${sign(r.rend_med_pct)}">${signed(r.rend_med_pct, 1)} %</td>
+      <td class="r">${fpEur(r.mult_pfu * cap)}</td>
+      <td class="r nowrap">${fpEur(r.mult_p5 * cap)} / ${fpEur(r.mult_p95 * cap)}</td>
+      <td class="r">${pct(r.p_perte, 1)}</td>
+      <td class="r">${pct(r.p_x2, 1)}</td>
+      <td class="r nowrap">${pct(r.creux_med, 1)} / <span class="${r.creux_p95 > 0.5 ? "neg" : ""}">${pct(r.creux_p95, 1)}</span></td>
+    </tr>`;
+  }).join("");
+
+  const annRows = (bt.annuel || []).map((a) => `<tr>
+    <td class="nowrap"><b>${a.an}</b>${a.oos ? ' <span class="badge ink">OOS</span>' : ' <span class="faint">IS</span>'}</td>
+    <td class="r">${int(a.pris)}/${int(a.trades)}</td>
+    <td class="r nowrap"><b class="${a.rend_pct >= 0 ? "pos" : "neg"}">${fpEur(a.solde_fin_eur)}</b></td>
+    <td class="r ${sign(a.rend_pct)}">${signed(a.rend_pct, 1)} %</td>
+    <td class="r">${num(a.creux_max_pct, 1)} %</td>
+    <td class="r nowrap">${num(a.saut_pct_t15, 0)} % / ${num(a.saut_pct_t10, 0)} %</td>
+    <td class="r">${num(a.marge_max_pct, 1)} %</td>
+  </tr>`).join("");
+
+  const vr = v.var || {};
+  const badgeHtml = `<span class="badge ${esc(p.badge_tone || "")}">${esc(p.badge)}</span>`;
+  const tiersBadge = p.respecte_tiers ? `<span class="badge pos">≤ 1/3 actif</span>` : `<span class="badge warn">Max actif ${pct(p.max_part_actif, 0)}</span>`;
+  const ctrlBadge = vr.risque_controle_ok ? `<span class="badge pos">Risque contrôlé</span>` : `<span class="badge warn">Vol agressive</span>`;
+  const selectBtn = focused ? `<span class="badge ink">Sélectionné</span>`
+    : btn("Analyser en tête", { act: "fp-select", id: p.id }, "btn-ghost btn-sm");
+  const chartHtml = S.fpCurveMode === "mc"
+    ? fpMcConeSvg(p, vk, cap, world, focused ? 174 : 138)
+    : fpEquitySvg(p, vk, cap, S.fpCurveMode, focused ? 168 : 130);
+
+  return card(p.nom, `
+    <div class="fp-card-top">
+      <div class="fp-sub">${esc(p.sous_titre)}</div>
+      <div class="fp-badges">${badgeHtml} ${tiersBadge} ${ctrlBadge} ${selectBtn}</div>
+    </div>
+    <div class="pick-kpis six fp-kpis">
+      <div><b class="${sign(p.sharpe_is)}">${num(p.sharpe_is)} → ${num(p.sharpe_oos)}</b><span>Sharpe IS → OOS</span></div>
+      <div><b>${int(v.vol_pct)} %${v.vol_pct === p.vol_reco_pct ? " · contrôlé" : ""}</b><span>Volatilité (${esc(p.mode_pond)})</span></div>
+      <div><b class="${(h6.mult_med || 1) >= 1 ? "pos" : "neg"}">${fpEur((h6.mult_med || 1) * cap)}</b><span>Médiane 6m (${signed(h6.rend_med_pct, 1)} %)</span></div>
+      <div><b class="${(h1.mult_med || 1) >= 1 ? "pos" : "neg"}">${fpEur((h1.mult_med || 1) * cap)}</b><span>Médiane 1a (${signed(h1.rend_med_pct, 1)} %)</span></div>
+      <div><b class="${(h3.mult_med || 1) >= 1 ? "pos" : "neg"}">${fpEur((h3.mult_med || 1) * cap)}</b><span>Médiane 3a (${signed(h3.rend_med_pct, 1)} %)</span></div>
+      <div><b class="${bt.exec_ok ? "pos" : "neg"}">${num(bt.oos_saut_t15, 1)} %</b><span>Saut OOS 26 (${exLabel}, tol 1,5×)</span></div>
+    </div>
+    ${chartHtml}
+    <div class="fp-split">
+      <div>
+        <div class="section fp-sec">Pondérations & risque par trade (${fpEur(cap)})</div>
+        <div class="tbl-wrap"><table class="tbl fp-tbl">
+          <thead><tr><th>Algo</th><th>Marché</th><th class="r">Poids</th><th class="r">Risque %</th><th class="r">Risque €</th><th class="r">Sh IS→OOS</th><th class="r">Pire R</th></tr></thead>
+          <tbody>${legRows}</tbody>
+        </table></div>
+      </div>
+      <div>
+        <div class="section fp-sec">Projections Monte-Carlo · ${esc(FP_WORLDS.find(([k]) => k === world)?.[1] || world)} · VPS 0 €</div>
+        <div class="tbl-wrap"><table class="tbl fp-tbl">
+          <thead><tr><th>Horizon</th><th class="r">Médiane</th><th class="r">Rend.</th><th class="r">Après PFU</th><th class="r">P5 / P95</th><th class="r">P(perte)</th><th class="r">P(×2)</th><th class="r">Creux P50/P95</th></tr></thead>
+          <tbody>${hRows}</tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="fp-bt-block">
+      <div class="section fp-sec">Vrai backtest annuel · départ frais chaque année de <b>${exLabel}</b> (ESMA 1:20 · sans boule de neige)</div>
+      <div class="tbl-wrap"><table class="tbl fp-tbl">
+        <thead><tr><th>Année</th><th class="r">Pris</th><th class="r">Solde fin</th><th class="r">Rendement</th><th class="r">Creux max</th><th class="r">Saut (1,5× / 1,0×)</th><th class="r">Marge max</th></tr></thead>
+        <tbody>${annRows}</tbody>
+      </table></div>
+      <div class="muted fp-bt-note">Continu 2022–2026 à <b>risque fixe non composé</b> (${exLabel}) : <b>${fpEur(bt.fixe_22_26.solde_fin_eur)}</b> (${signed(bt.fixe_22_26.rend_pct, 1)} %, creux ${num(bt.fixe_22_26.creux_max_pct, 1)} %). Les rendements 2022–2024 reflètent le biais de sélection IS ; 2025–2026 reflètent le régime réel.</div>
+    </div>
+    <div class="fp-foot muted">
+      <span><b>Risque jour :</b> VaR 95 % ${num(vr.var95_j_pct, 2)} % (${fpEurDec((vr.var95_j_pct || 0) * cap / 100)}) · VaR 99 % ${num(vr.var99_j_pct, 2)} % (${fpEurDec((vr.var99_j_pct || 0) * cap / 100)}) · CVaR 99 % ${num(vr.cvar99_j_pct, 2)} % · P(creux ≥ 30 % en 1a) = ${pct(vr.p_creux30_1an, 1)} · Kupiec OOS p=${num(vr.kupiec_95_p, 3)} / ${num(vr.kupiec_99_p, 3)}</span>
+    </div>
+    ${p.note ? `<div class="muted fp-note">${esc(p.note)}</div>` : ""}`,
+  { tag: `${int(p.nb_jambes)} jambes · ${int(p.nb_actifs)} actifs · ρ max ${num(p.corr_max, 2)}`, cls: `basket ${focused ? "fp-focused" : ""}` });
+}
+
+function fpPaint(body) {
+  const d = S.fpData;
+  if (!d || !d.ok) { body.innerHTML = failed(d || { error: "Données absentes" }, "Fonds propres"); return; }
+  const paniers = d.paniers || [];
+  const sel = paniers.find((x) => x.id === S.fpSelected) || paniers[0];
+  const cap = Math.max(100, Number(S.fpCapital) || 1000);
+  S.fpCapital = cap;
+  const world = S.fpWorld;
+  const selVk = fpVolKey(sel);
+  const selV = (sel.vols || {})[selVk] || {};
+  const selH = ((selV.mondes || {})[world] || {}).horizons || {};
+  const selH6 = selH["6 mois"] || {}, selH1 = selH["1 an"] || {}, selH3 = selH["3 ans"] || {};
+  const selBt = cap > 3000 ? selV.backtest_10000 : selV.backtest_1000;
+  const exLabel = cap > 3000 ? "10 000 €" : "1 000 €";
+  const vpsAlert = cap <= 1500
+    ? `<div class="note note-warn">Capital ≤ 1 500 € : un VPS dédié à 15 €/mois (180 €/an = ${num(18000 / cap, 0)} %/an) absorbe le rendement à risque contrôlé — mutualiser sur un VPS existant (0 € marginal). Aux prix 2026, un micro-lot 0,01 sur GOLD risque ~27,5 € : en dessous de 40 % de vol sur 1 000 €, préférer le panier sans GOLD.</div>`
+    : "";
+
+  const cmpRows = paniers.map((p) => {
+    const vk = fpVolKey(p);
+    const v = (p.vols || {})[vk] || {};
+    const hm = ((v.mondes || {})[world] || {}).horizons || {};
+    const h6 = hm["6 mois"] || {}, h1 = hm["1 an"] || {}, h3 = hm["3 ans"] || {};
+    const b1k = v.backtest_1000 || {}, b10k = v.backtest_10000 || {};
+    const on = p.id === sel.id;
+    return `<tr class="fp-cmp-row ${on ? "on" : ""}" data-fp-id="${esc(p.id)}">
+      <td class="nowrap"><b>${esc(p.nom)}</b><div class="meta">${esc(p.mode_pond)} · ${int(p.nb_jambes)} jambes / ${int(p.nb_actifs)} actifs</div></td>
+      <td><span class="badge ${esc(p.badge_tone || "")}">${esc(p.badge)}</span></td>
+      <td class="r nowrap"><span class="${sign(p.sharpe_is)}">${num(p.sharpe_is)}</span> → <span class="${sign(p.sharpe_oos)}">${num(p.sharpe_oos)}</span></td>
+      <td class="r">${int(v.vol_pct)} %</td>
+      <td class="r nowrap"><b class="${(h6.mult_med || 1) >= 1 ? "pos" : "neg"}">${fpEur((h6.mult_med || 1) * cap)}</b> <span class="muted">(${signed(h6.rend_med_pct, 1)} %)</span></td>
+      <td class="r nowrap"><b class="${(h1.mult_med || 1) >= 1 ? "pos" : "neg"}">${fpEur((h1.mult_med || 1) * cap)}</b> <span class="muted">(${signed(h1.rend_med_pct, 1)} %)</span></td>
+      <td class="r nowrap"><b class="${(h3.mult_med || 1) >= 1 ? "pos" : "neg"}">${fpEur((h3.mult_med || 1) * cap)}</b> <span class="muted">(${signed(h3.rend_med_pct, 1)} %)</span></td>
+      <td class="r">${pct(h1.p_perte, 1)}</td>
+      <td class="r">${pct(h1.creux_p95, 1)}</td>
+      <td class="r nowrap">${num(b1k.oos_saut_t15, 0)} % / ${num(b10k.oos_saut_t15, 0)} %</td>
+    </tr>`;
+  }).join("");
+
+  const others = paniers.filter((x) => x.id !== sel.id);
+  const seg = (name, opts, cur) => `<div class="seg" data-fp-seg="${esc(name)}">${opts.map(([val, lbl]) =>
+    `<button type="button" class="${String(cur) === String(val) ? "on" : ""}" data-val="${esc(val)}">${esc(lbl)}</button>`).join("")}</div>`;
+
+  body.innerHTML = `
+    <div class="note note-info">Paniers <b>Compte Propre</b> calibrés sur ticks MT5 réels (${esc(d.fenetres.is)} · OOS ${esc(d.fenetres.oos)}, ${int(d.n_chemins)} chemins blocs ${num(d.bloc_jours, 0)} j, ρ central mesuré = ${num(d.rho_central, 3)}, contrôle Kelly ≤ ${num(d.max_ecart_kelly_pct, 2)} %). Aucune stratégie du dépôt ne passe le DSR : statut <b>candidates</b>.</div>
+    ${vpsAlert}
+    <div class="card fp-ctrl-card">
+      <div class="fp-controls">
+        <div class="fp-ctrl"><span>Capital (€)</span><div class="fp-cap-row">
+          ${seg("cap", [["1000", "1 000 €"], ["2500", "2 500 €"], ["5600", "5 600 €"], ["10000", "10 000 €"]], cap)}
+          <input type="number" class="input fp-cap-input" min="200" max="1000000" step="100" value="${cap}" aria-label="Capital en euros">
+        </div></div>
+        <div class="fp-ctrl"><span>Volatilité cible</span>
+          ${seg("vol", [["reco", "Contrôlée (25 %)"], ...(d.vols_disponibles || []).map((x) => [String(x), `${x} %`])], S.fpVol)}
+        </div>
+        <div class="fp-ctrl"><span>Monde d'espérance</span>
+          ${seg("world", FP_WORLDS, world)}
+        </div>
+        <div class="fp-ctrl"><span>Graphique</span>
+          ${seg("curve", [["mc", "Monte-Carlo (3 ans)"], ["fix", "Backtest risque fixe (€)"], ["r", "Backtest R cumulés"]], S.fpCurveMode)}
+        </div>
+      </div>
+    </div>
+    ${kpis([
+      ["Panier focalisé", esc(sel.id), `${int(sel.nb_jambes)} jambes · vol ${selVk} %`],
+      ["Médiane 6m / 1a", `${fpEur((selH6.mult_med || 1) * cap)} / ${fpEur((selH1.mult_med || 1) * cap)}`, `1a : ${signed(selH1.rend_med_pct, 1)} % · P(perte) ${pct(selH1.p_perte, 1)}`, (selH1.mult_med || 1) >= 1 ? "pos" : "neg"],
+      ["Médiane 3 ans (MC)", fpEur((selH3.mult_med || 1) * cap), `${signed(selH3.rend_med_pct, 1)} % · P5 ${fpEur((selH3.mult_p5 || 1) * cap)} / P95 ${fpEur((selH3.mult_p95 || 1) * cap)}`, (selH3.mult_med || 1) >= 1 ? "pos" : "neg"],
+      ["Backtest 2026 OOS", `${signed(selBt?.oos_rend_pct, 1)} %`, `Base ${exLabel} → ${fpEur(selBt?.oos_solde_eur)} · saut ${num(selBt?.oos_saut_t15, 0)} %`, (selBt?.oos_rend_pct || 0) >= 0 ? "pos" : "neg"],
+    ])}
+    ${card("Comparatif des paniers compte propre", table(
+      ["Panier", "Statut", ">Sharpe IS→OOS", ">Vol", ">Médiane 6m", ">Médiane 1a", ">Médiane 3a", ">P(perte) 1a", ">Creux P95 1a", ">Saut OOS (1k / 10k)"],
+      [cmpRows]
+    ), { tag: `cliquer une ligne pour focaliser · ${esc(FP_WORLDS.find(([k]) => k === world)?.[1] || world)}` })}
+    <div class="baskets-title"><span>Panier sélectionné</span><span class="faint mono">${esc(sel.id)} · vol ${selVk} %</span></div>
+    ${fpBasketCard(sel, { focused: true })}
+    <div class="baskets-title"><span>Autres paniers compte propre</span><span class="faint mono">${others.length} variantes</span></div>
+    <div class="grid-2">${others.map((p) => fpBasketCard(p)).join("")}</div>`;
+
+  body.querySelectorAll("[data-fp-seg]").forEach((g) => {
+    g.addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-val]");
+      if (!b) return;
+      const k = g.dataset.fpSeg;
+      if (k === "cap") S.fpCapital = Number(b.dataset.val) || 1000;
+      else if (k === "vol") S.fpVol = b.dataset.val;
+      else if (k === "world") S.fpWorld = b.dataset.val;
+      else if (k === "curve") S.fpCurveMode = b.dataset.val;
+      fpPaint(body);
+    });
+  });
+  const inp = $(".fp-cap-input", body);
+  if (inp) {
+    inp.addEventListener("change", () => { S.fpCapital = Math.max(200, Number(inp.value) || 1000); fpPaint(body); });
+  }
+  body.querySelectorAll(".fp-cmp-row[data-fp-id]").forEach((tr) => {
+    tr.addEventListener("click", () => { S.fpSelected = tr.dataset.fpId; fpPaint(body); });
+  });
+  body.querySelectorAll(".fp-eq").forEach((box) => {
+    const svg = $(".fp-svg", box), xh = $(".fp-xhair", box), xd = $(".fp-xdot", box), read = $(".fp-eq-read", box);
+    if (!svg || !xh || !xd || !read) return;
+    const info = JSON.parse(box.dataset.eq || "{}");
+    const baseHtml = read.innerHTML;
+    const w = 620, h = Number(svg.getAttribute("height") || 148), padT = 8, padB = 18;
+    if (info.kind === "mc") {
+      const p5 = info.p5 || [], p25 = info.p25 || [], p50 = info.p50 || [], p75 = info.p75 || [], p95 = info.p95 || [];
+      const n = p50.length - 1, lo = Math.min(info.cap * 0.85, ...p5), hi = Math.max(info.cap * 1.15, ...p95), span = hi - lo || 1;
+      svg.addEventListener("mousemove", (ev) => {
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || n < 1) return;
+        const idx = Math.round(Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)) * n);
+        const x = (idx / n) * w, y = padT + (h - padT - padB) * (1 - (p50[idx] - lo) / span);
+        xh.setAttribute("x1", x.toFixed(1)); xh.setAttribute("x2", x.toFixed(1)); xh.setAttribute("visibility", "visible");
+        xd.setAttribute("cx", x.toFixed(1)); xd.setAttribute("cy", y.toFixed(1)); xd.setAttribute("visibility", "visible");
+        read.innerHTML = `M${idx} · Méd. <b>${fpEur(p50[idx])}</b> · P25–P75 ${fpEur(p25[idx])}–${fpEur(p75[idx])} · P5–P95 ${fpEur(p5[idx])}–${fpEur(p95[idx])}`;
+      });
+    } else {
+      const vals = info.vals || [], dates = info.dates || [], dds = info.dds || [];
+      const n = vals.length - 1, lo = Math.min(info.base ?? 0, ...vals), hi = Math.max(info.base ?? 0, ...vals), span = hi - lo || 1;
+      svg.addEventListener("mousemove", (ev) => {
+        const rect = svg.getBoundingClientRect();
+        if (!rect.width || n < 1) return;
+        const idx = Math.round(Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width)) * n);
+        const x = (idx / n) * w, y = padT + (h - padT - padB) * (1 - (vals[idx] - lo) / span);
+        xh.setAttribute("x1", x.toFixed(1)); xh.setAttribute("x2", x.toFixed(1)); xh.setAttribute("visibility", "visible");
+        xd.setAttribute("cx", x.toFixed(1)); xd.setAttribute("cy", y.toFixed(1)); xd.setAttribute("visibility", "visible");
+        const vTxt = info.mode === "fix" ? fpEur(vals[idx]) : `${signed(vals[idx], 1)} R`;
+        const ddTxt = info.mode === "fix" ? `−${num(dds[idx], 1)} %` : `−${num(dds[idx], 1)} R`;
+        read.innerHTML = `${esc(dates[idx] || "")} (${idx >= info.oosIdx ? "OOS" : "IS"}) · <b>${vTxt}</b> · creux ${ddTxt}`;
+      });
+    }
+    svg.addEventListener("mouseleave", () => {
+      xh.setAttribute("visibility", "hidden"); xd.setAttribute("visibility", "hidden"); read.innerHTML = baseHtml;
+    });
+  });
+}
+
+VIEWS.fonds_propres = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="fp-body" class="skeleton">Chargement des paniers Fonds propres…</div>`;
+  const q = refresh ? "?refresh=1" : "";
+  const d = await api(`/api/proplab/fonds-propres${q}`);
+  S.fpData = d;
+  fpPaint($("#fp-body", el));
 };
 
 const BIAS_CLS = (b) => /bull|buy|long|hauss|achat/i.test(b || "") ? "pos" : /bear|sell|short|baiss|vente/i.test(b || "") ? "neg" : "";
@@ -1928,6 +2290,321 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
     ${errs.length ? card("Fichiers illisibles", table(["Fichier", "Erreur", "Quand"], errs)) : ""}`;
 };
 
+// ── Investissement : Allocations, Monte Carlo, Positions & Veille hebdo ─────
+const PICK_STATUS_LABEL = { new: "À étudier", watch: "Suivi", bought: "Acheté", passed: "Écarté" };
+const PICK_FIN_LABEL = {
+  price: "Cours", market_cap: "Cap.", revenue_growth: "Croiss. CA", gross_margin: "Marge brute",
+  operating_margin: "Marge op.", fcf: "FCF", pe: "P/E", ev_ebitda: "EV/EBITDA", ev_sales: "EV/CA",
+  net_debt: "Dette nette", as_of: "Date",
+};
+const DONUT_PALETTE = ["#111111", "#2563eb", "#0f766e", "#b45309", "#6d28d9", "#be123c", "#475569", "#94a3b8"];
+
+function capDonut(title, rawObj) {
+  const entries = Object.entries(rawObj || {})
+    .filter(([, v]) => v != null && +v > 0)
+    .map(([k, v]) => [k, +v])
+    .sort((a, b) => b[1] - a[1]);
+  if (!entries.length) {
+    return `<div style="border:1px solid var(--line2);padding:12px"><div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;font-weight:600;margin-bottom:8px">${esc(title)}</div><div class="empty">Donnée absente.</div></div>`;
+  }
+  const total = entries.reduce((s, [, v]) => s + v, 0) || 1;
+  const norm = entries.map(([k, v]) => [k, v / total]);
+  const slices = [];
+  let rest = 0;
+  for (const [k, v] of norm) {
+    if (slices.length < 7 && v >= 0.02) slices.push([k, v]);
+    else rest += v;
+  }
+  if (rest > 0.001) slices.push(["Autres", rest]);
+
+  const r = 38;
+  const circ = 2 * Math.PI * r;
+  let cum = 0;
+  const rings = slices.map(([k, v], i) => {
+    const color = DONUT_PALETTE[i % DONUT_PALETTE.length];
+    const dash = v * circ;
+    const off = -cum * circ;
+    cum += v;
+    return `<circle cx="60" cy="60" r="${r}" fill="none" stroke="${color}" stroke-width="18"
+      stroke-dasharray="${dash.toFixed(2)} ${circ.toFixed(2)}" stroke-dashoffset="${off.toFixed(2)}"
+      transform="rotate(-90 60 60)"><title>${esc(k)} : ${num(v * 100, 1)} %</title></circle>`;
+  }).join("");
+
+  const legend = slices.map(([k, v], i) => {
+    const color = DONUT_PALETTE[i % DONUT_PALETTE.length];
+    return `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0">
+      <span style="display:flex;align-items:center;gap:6px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">
+        <i style="display:inline-block;width:9px;height:9px;background:${color};flex-shrink:0"></i>${esc(k)}
+      </span>
+      <span class="mono muted" style="flex-shrink:0">${num(v * 100, 1)} %</span>
+    </div>`;
+  }).join("");
+
+  return `<div style="border:1px solid var(--line2);padding:12px">
+    <div style="font-size:11px;text-transform:uppercase;letter-spacing:.06em;font-weight:600;margin-bottom:10px">${esc(title)}</div>
+    <div style="display:grid;grid-template-columns:112px 1fr;gap:12px;align-items:center">
+      <svg viewBox="0 0 120 120" width="112" height="112" role="img" aria-label="${esc(title)}">
+        <circle cx="60" cy="60" r="${r}" fill="none" stroke="#f1f5f9" stroke-width="18"/>
+        ${rings}
+      </svg>
+      <div style="min-width:0">${legend}</div>
+    </div>
+  </div>`;
+}
+
+function capMonteCarloSvg(mcRebal, capital) {
+  const cap = capital || 10000;
+  const hKeys = ["1", "3", "5"].filter((k) => mcRebal && mcRebal[k]);
+  if (!hKeys.length) return '<div class="empty">Simulation Monte Carlo indisponible.</div>';
+
+  const pts = [{ yr: 0, p01: cap, p05: cap, p50: cap, p95: cap }];
+  for (const k of hKeys) {
+    const h = mcRebal[k];
+    pts.push({
+      yr: Number(k),
+      p01: cap * (1 + (h.p01 ?? 0)),
+      p05: cap * (1 + (h.p05 ?? 0)),
+      p50: cap * (1 + (h.mediane ?? 0)),
+      p95: cap * (1 + (h.p95 ?? 0)),
+    });
+  }
+  const allVals = pts.flatMap((p) => [p.p01, p.p05, p.p50, p.p95, cap]);
+  const lo = Math.min(...allVals) * 0.94;
+  const hi = Math.max(...allVals) * 1.04;
+  const span = hi - lo || 1;
+  const maxYr = pts[pts.length - 1].yr || 5;
+  const w = 540, h = 185, padL = 56, padR = 56, padT = 16, padB = 26;
+  const gx = (yr) => padL + (yr / maxYr) * (w - padL - padR);
+  const gy = (val) => padT + (1 - (val - lo) / span) * (h - padT - padB);
+  const line = (key) => pts.map((p, i) => `${i ? "L" : "M"}${gx(p.yr).toFixed(1)} ${gy(p[key]).toFixed(1)}`).join(" ");
+  const cone = [
+    ...pts.map((p, i) => `${i ? "L" : "M"}${gx(p.yr).toFixed(1)} ${gy(p.p95).toFixed(1)}`),
+    ...pts.slice().reverse().map((p) => `L${gx(p.yr).toFixed(1)} ${gy(p.p05).toFixed(1)}`),
+    "Z",
+  ].join(" ");
+  const last = pts[pts.length - 1];
+  const y0 = gy(cap).toFixed(1);
+
+  return `<div>
+    <svg viewBox="0 0 ${w} ${h}" width="100%" height="185" role="img" aria-label="Simulation Monte Carlo">
+      <line x1="${padL}" y1="${y0}" x2="${w - padR}" y2="${y0}" stroke="#cbd5e1" stroke-dasharray="3 3"/>
+      <text x="${padL - 6}" y="${Number(y0) + 4}" text-anchor="end" font-size="10" fill="#64748b">${int(Math.round(cap))} €</text>
+      <path d="${cone}" fill="rgba(37, 99, 235, 0.12)"/>
+      <path d="${line("p01")}" fill="none" stroke="#dc2626" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <path d="${line("p05")}" fill="none" stroke="#64748b" stroke-width="1.2"/>
+      <path d="${line("p95")}" fill="none" stroke="#2563eb" stroke-width="1.3"/>
+      <path d="${line("p50")}" fill="none" stroke="#111111" stroke-width="2.2"/>
+      ${pts.map((p) => `<g>
+        <line x1="${gx(p.yr).toFixed(1)}" y1="${padT}" x2="${gx(p.yr).toFixed(1)}" y2="${h - padB}" stroke="#f1f5f9"/>
+        <circle cx="${gx(p.yr).toFixed(1)}" cy="${gy(p.p50).toFixed(1)}" r="3" fill="#111111"/>
+        <text x="${gx(p.yr).toFixed(1)}" y="${h - 8}" text-anchor="middle" font-size="10.5" fill="#475569">${p.yr === 0 ? "Départ" : `${p.yr} an${p.yr > 1 ? "s" : ""}`}</text>
+      </g>`).join("")}
+      <text x="${gx(last.yr) + 6}" y="${gy(last.p95).toFixed(1)}" font-size="10" fill="#2563eb">P95 ${int(Math.round(last.p95))} €</text>
+      <text x="${gx(last.yr) + 6}" y="${gy(last.p50).toFixed(1)}" font-size="10.5" font-weight="700" fill="#111111">Méd. ${int(Math.round(last.p50))} €</text>
+      <text x="${gx(last.yr) + 6}" y="${gy(last.p05).toFixed(1)}" font-size="10" fill="#64748b">P5 ${int(Math.round(last.p05))} €</text>
+      <text x="${gx(last.yr) + 6}" y="${(gy(last.p01) + 4).toFixed(1)}" font-size="10" fill="#dc2626">P1 ${int(Math.round(last.p01))} €</text>
+    </svg>
+    <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:11.5px;color:#475569;margin-top:4px">
+      <span><b style="color:#111111">━━</b> Médiane (P50)</span>
+      <span><b style="color:#2563eb">━━</b> Bande P5–P95</span>
+      <span><b style="color:#dc2626">- -</b> Pire 1 % (P1)</span>
+    </div>
+  </div>`;
+}
+
+function capMdInline(raw) {
+  let s = esc(raw);
+  s = s.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, (_, label, url) => {
+    const clean = safeUrl(url.replace(/&amp;/g, "&"));
+    return clean ? `<a href="${esc(clean)}" target="_blank" rel="noopener">${label}</a>` : label;
+  });
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>");
+  s = s.replace(/`([^`]+)`/g, '<span class="mono">$1</span>');
+  return s;
+}
+
+function capRenderMd(md) {
+  const lines = String(md || "").replace(/\r\n/g, "\n").split("\n");
+  const out = [];
+  let inList = false;
+  let tblRows = [];
+  const flushList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+  const flushTable = () => {
+    if (!tblRows.length) return;
+    const head = tblRows[0];
+    const body = tblRows.slice(1).map((r) => `<tr>${r.map((c) => `<td>${capMdInline(c)}</td>`).join("")}</tr>`);
+    out.push(table(head, body));
+    tblRows = [];
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trimEnd();
+    if (line.startsWith("|")) {
+      flushList();
+      const cells = line.replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+      if (cells.every((c) => /^:?-{2,}:?$/.test(c))) continue;
+      tblRows.push(cells);
+      continue;
+    }
+    flushTable();
+    if (!line.trim()) { flushList(); continue; }
+    if (line.startsWith("### ")) { flushList(); out.push(`<div style="font-weight:600;font-size:13px;margin:10px 0 4px">${capMdInline(line.slice(4))}</div>`); continue; }
+    if (line.startsWith("## ")) { flushList(); out.push(`<div style="font-weight:700;font-size:13.5px;margin:12px 0 4px;border-bottom:1px solid var(--line2);padding-bottom:3px">${capMdInline(line.slice(3))}</div>`); continue; }
+    if (line.startsWith("# ")) { flushList(); continue; }
+    if (line.startsWith("> ")) { flushList(); out.push(`<div class="note note-info" style="margin:6px 0">${capMdInline(line.slice(2))}</div>`); continue; }
+    if (line.startsWith("- ") || line.startsWith("* ")) {
+      if (!inList) { out.push('<ul style="margin:6px 0 6px 18px;padding:0;font-size:13px">'); inList = true; }
+      out.push(`<li style="margin:3px 0">${capMdInline(line.slice(2))}</li>`);
+      continue;
+    }
+    flushList();
+    out.push(`<p style="margin:6px 0;font-size:13px">${capMdInline(line)}</p>`);
+  }
+  flushList();
+  flushTable();
+  return out.join("");
+}
+
+VIEWS.capitalis = async (el, { refresh = false } = {}) => {
+  el.innerHTML = servicesCard("capitalis") + `<div id="v-body" class="skeleton">Lecture des positions, simulations et veille…</div>`;
+  paintServices();
+  const q = refresh ? "?refresh=1" : "";
+  const [d, pk] = await Promise.all([
+    api(`/api/capitalis${q}`),
+    api("/api/capitalis/picks").catch(() => ({ ok: false, domains: [], picks: [], md_files: [] })),
+  ]);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Capitalis"); return; }
+
+  const trackers = d.tracker_portfolios || [];
+  let activePortfolios = trackers.filter((p) => p.has_mandate);
+  if (!activePortfolios.length) activePortfolios = trackers.filter((p) => p.entered_positions > 0);
+  if (!activePortfolios.some((p) => p.name === S.capAccount) && activePortfolios.length) {
+    S.capAccount = activePortfolios[0].name;
+  }
+  const selPf = activePortfolios.find((p) => p.name === S.capAccount) || activePortfolios[0];
+  const analytics = d.analytics || {};
+  const accStats = (selPf && (analytics.accounts || {})[selPf.name]) || {};
+  const m = selPf && selPf.mandate;
+  const cap = (m && m.cash_balance) || accStats.capital || 0;
+  const gbm = accStats.gbm || {};
+  const bl = accStats.bl || {};
+  const mcRebal = (accStats.monte_carlo || {}).rebalance || {};
+  const mc5 = mcRebal["5"] || {};
+
+  const accTabs = activePortfolios.map((p) => {
+    const pm = p.mandate;
+    const pc = (pm && pm.cash_balance) || ((analytics.accounts || {})[p.name] || {}).capital;
+    const label = pc ? `${p.name} · ${int(pc)} €` : p.name;
+    return btn(label, { act: "cap-acc", name: p.name }, p.name === S.capAccount ? "btn btn-sm" : "btn-ghost btn-sm");
+  }).join("");
+
+  const posRows = (selPf ? selPf.positions || [] : []).map((x) => `<tr>
+    <td class="mono"><b>${esc(x.ticker)}</b></td>
+    <td class="r">${x.weight != null ? pct(x.weight, 2) : "—"}</td>
+    <td class="r">${x.shares ? num(x.shares, 2) : "—"}</td>
+    <td class="r">${x.entry_price ? num(x.entry_price, 2) : "—"}</td>
+    <td class="nowrap"><span class="badge ${x.is_entered ? "pos" : ""}">${x.is_entered ? "entré" : "cible"}</span></td>
+    <td class="muted">${esc(x.notes || "")}</td>
+  </tr>`);
+
+  const mcRows = ["1", "3", "5"].filter((k) => mcRebal[k]).map((k) => {
+    const r = mcRebal[k];
+    return `<tr>
+      <td><b>${k} an${k === "1" ? "" : "s"}</b></td>
+      <td class="r pos"><b>${pct(r.mediane, 1)}</b></td>
+      <td class="r ${sign(r.p05)}">${pct(r.p05, 1)}</td>
+      <td class="r neg">${pct(r.p01, 1)}</td>
+      <td class="r pos">${pct(r.p95, 1)}</td>
+      <td class="r">${pct(r.prob_perte, 1)}</td>
+      <td class="r neg">${pct(r.perte_max_mediane, 1)}</td>
+    </tr>`;
+  });
+
+  const domains = pk.domains || [];
+  const picks = pk.picks || [];
+  const mdFiles = pk.md_files || [];
+  const domainPills = domains.map((dom) => `<span class="badge">${esc(dom)}</span>`).join(" ");
+
+  const mdCards = mdFiles.map((f) => `<article style="border:1px solid var(--line);padding:12px 14px;margin-top:10px">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
+      <div>
+        <b style="font-size:14px">${esc(f.title)}</b>
+        ${f.is_test ? '<span class="badge warn" style="margin-left:6px">TEST</span>' : ""}
+      </div>
+      <span class="mono muted" style="font-size:11.5px">${esc(f.filename)} · ${esc(ago(f.mtime))}</span>
+    </div>
+    ${capRenderMd(f.content)}
+  </article>`).join("");
+
+  const pickCard = (p) => {
+    const finEntries = Object.entries(p.financials || {}).filter(([, v]) => v != null && v !== "");
+    const finHtml = finEntries.length
+      ? `<div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0;padding:8px 10px;border:1px solid var(--line2);background:#fafafa;font-size:12px">
+          ${finEntries.map(([k, v]) => `<div><span class="muted">${esc(PICK_FIN_LABEL[k] || k)} :</span> <b class="mono">${esc(v)}</b></div>`).join("")}
+        </div>` : "";
+    const srcHtml = (p.sources || []).length
+      ? `<div class="muted" style="margin-top:8px;font-size:12px">Sources : ${p.sources.map((s) =>
+          `${link(s.url, esc(s.title || s.url))}${s.date ? ` (${esc(s.date)})` : ""}`
+        ).join(" · ")}</div>` : "";
+    const statusBtns = Object.entries(PICK_STATUS_LABEL).map(([st, lab]) =>
+      btn(lab, { act: "pick-status", id: p.id, status: st }, p.status === st ? "btn btn-sm" : "btn-ghost btn-sm")
+    ).join("");
+    return `<article style="border:1px solid var(--line);padding:12px 14px;margin-top:10px">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
+        <div>
+          <span class="mono" style="font-weight:700;font-size:14px">${esc(p.ticker)}</span>
+          <b style="margin-left:6px">${esc(p.company)}</b>
+          <span class="badge ink" style="margin-left:6px">${esc(p.domain)}</span>
+          ${p.conviction ? `<span class="badge ${p.conviction === "forte" ? "pos" : ""}" style="margin-left:6px">conviction ${esc(p.conviction)}</span>` : ""}
+        </div>
+        <div class="svc-actions">${statusBtns}</div>
+      </div>
+      ${finHtml}
+      ${p.macro_context ? `<div style="margin-top:6px;font-size:13px"><b>Macro :</b> ${esc(p.macro_context)}</div>` : ""}
+      <div style="margin-top:6px;font-size:13px"><b>Justification :</b> ${esc(p.thesis)}</div>
+      ${p.catalysts ? `<div style="margin-top:6px;font-size:12.5px"><b>Catalyseurs :</b> <span class="muted">${esc(p.catalysts)}</span></div>` : ""}
+      ${p.risks ? `<div style="margin-top:4px;font-size:12.5px"><b>Risques :</b> <span class="muted">${esc(p.risks)}</span></div>` : ""}
+      ${srcHtml}
+    </article>`;
+  };
+
+  const picksBody = (mdCards || picks.length)
+    ? `${mdCards}${picks.map(pickCard).join("")}`
+    : '<div class="empty">Aucune proposition pour le moment. Le cron hebdomadaire (dimanche 10h00) publiera ici 2 à 3 entreprises avec appui macro, chiffres financiers et liens.</div>';
+
+  $("#v-body", el).outerHTML = `
+    <div class="card-head" style="margin:-4px 0 14px">
+      <div class="svc-actions">${accTabs || '<span class="muted">Aucun portefeuille sous mandat</span>'}</div>
+      <div class="card-actions">${(apiDocs("capitalis") ? btn("API ↗", { act: "open", url: apiDocs("capitalis") }) : "")}</div>
+    </div>
+    ${kpis([
+      ["Capital & Enveloppe", cap ? `${int(cap)} €` : "—", `${esc((m && m.envelope) || "CTO")} · ${int((selPf && selPf.n_positions) || 0)} lignes`],
+      ["Rendement attendu (GBM / BL)", gbm.rendement != null ? pct(gbm.rendement, 1) : "—", `BL : ${bl.rendement != null ? pct(bl.rendement, 1) : "—"} · ${esc(analytics.vol_genere_le || "—")}`],
+      ["Volatilité & Bêta", gbm.vol != null ? pct(gbm.vol, 1) : "—", `cible ${(m && m.target_vol != null) ? pct(m.target_vol, 0) : "—"} · β ${gbm.beta != null ? num(gbm.beta, 2) : "—"}`],
+      ["Sharpe (GBM / BL)", gbm.sharpe != null ? num(gbm.sharpe, 2) : "—", `BL : ${bl.sharpe != null ? num(bl.sharpe, 2) : "—"}`],
+      ["Monte Carlo 5 ans", mc5.mediane != null ? pct(mc5.mediane, 0) : "—", `prob. perte ${mc5.prob_perte != null ? pct(mc5.prob_perte, 1) : "—"} · P5 ${mc5.p05 != null ? pct(mc5.p05, 0) : "—"}`],
+    ], "kpi-grid-5")}
+    ${card(`Allocation — ${selPf ? selPf.name : "Portefeuille"}`,
+      `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
+        ${capDonut("Secteurs GICS", accStats.secteur_gics)}
+        ${capDonut("Pays", accStats.pays_classement)}
+        ${capDonut("Devises (marché)", accStats.devise_marche)}
+      </div>`,
+      { tag: `exposures.json · au ${esc(analytics.exposures_as_of || "—")}` })}
+    ${card(`Simulations de Monte Carlo — ${selPf ? selPf.name : "Portefeuille"}`,
+      `<div class="grid-2" style="align-items:center">
+        <div>${capMonteCarloSvg(mcRebal, cap)}</div>
+        <div>${table(["Horizon", ">Médiane", ">Pire 5 %", ">Pire 1 %", ">Meilleur 5 %", ">Prob. perte", ">Creux méd."], mcRows, "Aucune simulation.")}</div>
+      </div>`,
+      { tag: `20 000 trajectoires GBM · maj ${esc(analytics.vol_genere_le || "—")}` })}
+    ${card(`Positions actuelles — ${selPf ? selPf.name : "Portefeuille"}`,
+      table(["Ticker", ">Poids cible", ">Actions", ">Prix d'entrée", "Statut", "Notes"], posRows, "Aucune position."),
+      { tag: `${int((selPf && selPf.entered_positions) || 0)}/${int((selPf && selPf.n_positions) || 0)} entrées` })}
+    ${card("Propositions hebdomadaires (fiches .md & veille)",
+      `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${domainPills}</div>${picksBody}`,
+      { tag: `${int(mdFiles.length)} fiche(s) .md · ${int(picks.length)} en base · Cron dimanche 10h00` })}`;
+};
+
 function backupsCard(b) {
   if (!b) return "";
   const rows = b.databases.map((d) => {
@@ -2070,8 +2747,20 @@ async function render(opts = {}) {
   el.className = "";
   void el.offsetWidth; // relance l'animation de fondu
   el.className = "view";
-  if (!sec.parts) {
+  if (!sec.parts && !sec.tabs) {
     try { await VIEWS.overview(el, opts); } catch (e) { el.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
+    return;
+  }
+  if (sec.tabs) {
+    const active = sec.tabs.includes(part) ? part : (S.secTab[sec.id] && sec.tabs.includes(S.secTab[sec.id]) ? S.secTab[sec.id] : sec.tabs[0]);
+    S.secTab[sec.id] = active;
+    el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
+      <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p></div>
+      <div class="subtabs"><nav>${sec.tabs.map((x) => `<a href="#${sec.id}/${x}" class="${x === active ? "on" : ""}">${esc(PART_TITLE[x] || x)}</a>`).join("")}</nav></div>
+      <div class="subtab-body" id="sec-tab-body"></div>`;
+    window.scrollTo(0, 0);
+    const body = $("#sec-tab-body", el);
+    try { await VIEWS[active](body, opts); } catch (e) { body.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
     return;
   }
   const many = sec.parts.length > 1;
@@ -2095,6 +2784,8 @@ async function onAction(t) {
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
   if (a === "log") { S.logSvc = t.dataset.id; location.hash = "systeme/journal"; return; }
   if (a === "track-acc") { trackDetail(t.dataset.login).catch((e) => toast(e.message, true)); return; }
+  if (a === "cap-acc") { S.capAccount = t.dataset.name; render(); return; }
+  if (a === "fp-select") { S.fpSelected = t.dataset.id; const b = $("#fp-body"); if (b) { fpPaint(b); window.scrollTo({ top: 280, behavior: "smooth" }); } return; }
   if (t.classList.contains("busy")) return;
   t.classList.add("busy");
   try {
@@ -2165,6 +2856,10 @@ async function onAction(t) {
       S.digestDay = null;
       location.hash === "" || location.hash === "#overview" ? await render({ refresh: true }) : (location.hash = "overview");
       toast("Digest régénéré");
+    } else if (a === "pick-status") {
+      await post(`/api/capitalis/picks/${encodeURIComponent(t.dataset.id)}/status`, { status: t.dataset.status });
+      toast("Statut mis à jour");
+      render();
     }
   } catch (e) {
     toast(e.message, true);

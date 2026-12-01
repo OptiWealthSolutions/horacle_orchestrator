@@ -126,6 +126,26 @@ CREATE TABLE IF NOT EXISTS digests (
     created_at TEXT NOT NULL,
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS investment_picks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at REAL NOT NULL,
+    week TEXT NOT NULL,
+    ticker TEXT NOT NULL,
+    company TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    country TEXT,
+    conviction TEXT,
+    horizon TEXT,
+    macro_context TEXT,
+    financials TEXT,
+    thesis TEXT NOT NULL,
+    catalysts TEXT,
+    risks TEXT,
+    sources TEXT,
+    status TEXT NOT NULL DEFAULT 'new',
+    agent TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_picks_week ON investment_picks(week, created_at);
 """
 
 
@@ -425,3 +445,83 @@ def resolve_watch(wid: int, status: str, resolution: str | None) -> dict | None:
         con.execute("UPDATE analysis_watch SET status=?, resolution=?, resolved_at=? WHERE id=?",
                     (status, resolution, datetime.now(UTC).timestamp() if status != "pending" else None, wid))
     return watch_item(wid)
+
+
+PICK_STATUSES = {"new", "watch", "bought", "passed"}
+
+
+def _pick_row(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    for k, default in (("financials", {}), ("sources", [])):
+        try:
+            d[k] = json.loads(d[k]) if d.get(k) else default
+        except (TypeError, ValueError):
+            d[k] = default
+    return d
+
+
+def add_investment_pick(p: dict) -> dict:
+    now = datetime.now(UTC)
+    week = str(p.get("week") or now.strftime("%G-W%V")).strip()
+    status = str(p.get("status") or "new").strip().lower()
+    if status not in PICK_STATUSES:
+        status = "new"
+    fin = p.get("financials")
+    src = p.get("sources")
+    with _LOCK, _connect() as con:
+        cur = con.execute(
+            """INSERT INTO investment_picks(created_at, week, ticker, company, domain, country,
+               conviction, horizon, macro_context, financials, thesis, catalysts, risks, sources, status, agent)
+               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                now.timestamp(),
+                week,
+                str(p["ticker"]).strip().upper(),
+                str(p["company"]).strip(),
+                str(p["domain"]).strip(),
+                (str(p.get("country") or "").strip() or None),
+                (str(p.get("conviction") or "").strip() or None),
+                (str(p.get("horizon") or "").strip() or None),
+                (str(p.get("macro_context") or "").strip() or None),
+                json.dumps(fin if isinstance(fin, dict) else {}, ensure_ascii=False),
+                str(p["thesis"]).strip(),
+                (str(p.get("catalysts") or "").strip() or None),
+                (str(p.get("risks") or "").strip() or None),
+                json.dumps(src if isinstance(src, list) else [], ensure_ascii=False),
+                status,
+                (str(p.get("agent") or "").strip() or None),
+            ),
+        )
+        row = con.execute("SELECT * FROM investment_picks WHERE id=?", (cur.lastrowid,)).fetchone()
+    return _pick_row(row)
+
+
+def investment_picks(week: str | None = None, domain: str | None = None,
+                     status: str | None = None, limit: int = 100) -> list[dict]:
+    q, args = ["1=1"], []
+    if week:
+        q.append("week = ?")
+        args.append(week)
+    if domain:
+        q.append("domain = ?")
+        args.append(domain)
+    if status:
+        q.append("status = ?")
+        args.append(status)
+    with _connect() as con:
+        rows = con.execute(
+            f"SELECT * FROM investment_picks WHERE {' AND '.join(q)} ORDER BY week DESC, created_at DESC, id DESC LIMIT ?",
+            (*args, limit),
+        ).fetchall()
+    return [_pick_row(r) for r in rows]
+
+
+def update_investment_pick_status(pid: int, status: str) -> dict | None:
+    if status not in PICK_STATUSES:
+        return None
+    with _LOCK, _connect() as con:
+        cur = con.execute("UPDATE investment_picks SET status=? WHERE id=?", (status, pid))
+        if cur.rowcount == 0:
+            return None
+        row = con.execute("SELECT * FROM investment_picks WHERE id=?", (pid,)).fetchone()
+    return _pick_row(row) if row else None
