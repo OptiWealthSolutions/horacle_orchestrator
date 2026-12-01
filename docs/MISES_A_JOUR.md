@@ -6,6 +6,9 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-01
 
+- **G** — **`drift.scan` allégé** : un seul `git status` par dépôt, amont lu par `for-each-ref`, partie lente gardée en
+  mémoire tant que le dépôt ne change pas, heure de lancement des serveurs gardée par PID. ~780 → ~165 ms de CPU
+  par passage (−79 %), résultat identique ; tests `tests/test_drift.py`. Orchestrator · `perf/drift-scan` · Claude.
 - **D** — **Research Platform** : sources réparées ou retirées, 33 flux primaires ajoutés (Norges Bank, SNB, Fed,
   instituts de statistique, ministères des Finances), LLM local lfm3 coupé par défaut (`LOCAL_LLM_ENABLE=1` pour le
   rallumer). Restent hors corpus : IMF et OECD (anti-bot), ABS, Stats NZ, OFS/SECO, US Treasury, e-Stat (pas de

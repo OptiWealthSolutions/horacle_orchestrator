@@ -116,3 +116,18 @@ Mesures sur l'écosystème actuel (`7` projets git, `12` services dans `services
 | **6** | `changes.py` (`_log`) | Exécute `git log --branches --since=14.days --name-only` toutes les 5 min sur les 7 dépôts même si aucun `refs/` n'a bougé. | Comparer l'état des refs (`for-each-ref` déjà lu par `drift`, ou `mtime` de `.git/refs` / `packed-refs`) et ne relancer `git log --name-only` que si une branche a avancé. | **−0,7 à −0,9 s/h** (coût quasi nul hors commit). |
 
 **Gain cumulé potentiel** : réduction d'environ **`9 à 13 s/h`** sur les **`18,6 s/h`** mesurés en tâche de fond (soit **−50 % à −70 %** de la consommation CPU périodique totale, et baisse nette des pics `5 min` de ~`1,06 s` à `< 0,2 s`).
+
+---
+
+## 5. Appliqué le 2026-12-01 (propositions 1 et 2, `drift.py`)
+
+- Un seul `git status --porcelain=v2 --branch -z` par dépôt (branche, HEAD et fichiers modifiés), réutilisé par
+  `code_changed_at` ; suivi de l'amont lu dans `for-each-ref` (`%(upstream:track)`), plus de `rev-parse` ni de
+  `rev-list --left-right`.
+- Dernier commit, `ls-files`, worktrees, branches non fusionnées et dernier commit de code serveur gardés en mémoire
+  tant que l'empreinte du dépôt (HEAD, branches et dates, fichiers modifiés, worktrees) ne change pas.
+- Heure de lancement des serveurs (`ps -o lstart=`) gardée par PID tant que le PID vit.
+- Mesure (benchmark, même registre, mêmes états) : **~780 ms → ~165 ms de CPU par passage** en régime établi
+  (−79 %, soit ~9,4 → ~2 s/h) ; premier passage après démarrage ou après un commit ~550 ms. Résultat de `scan`
+  identique à l'ancien, champ par champ.
+- Restent à faire : propositions 3 (`store.history`), 4 (`lsof` / `pgrep`), 5 (`httpx.Client` partagé), 6 (`changes.py`).
