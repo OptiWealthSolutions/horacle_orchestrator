@@ -4,6 +4,22 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-01
+
+- **D** — **Research Platform** : sources réparées ou retirées, 33 flux primaires ajoutés (Norges Bank, SNB, Fed,
+  instituts de statistique, ministères des Finances), LLM local lfm3 coupé par défaut (`LOCAL_LLM_ENABLE=1` pour le
+  rallumer). Restent hors corpus : IMF et OECD (anti-bot), ABS, Stats NZ, OFS/SECO, US Treasury, e-Stat (pas de
+  flux). Research Platform · `main` `43bd8f3`, poussé · Claude.
+- **D** — **Horacle Hub** : JP225 retiré (instrument non tradé) des modèles, du desk, du sizing, des thèses, du
+  digest et de l'UI ; historique conservé ; agenda jusqu'au 08/12. Horacle Hub · `new_window` `fbc32e7`, poussé · Claude.
+- **G** — **Incident du 30/11 à 17:03 expliqué** (`docs/INCIDENTS.md`) : six `launchctl bootout` lancés par un agent
+  Antigravity (orchestrateur, Hub, Research ×3, Ollama), d'où 4 h 36 d'arrêt ; `KeepAlive` ne relance pas un service
+  retiré, l'agent `io.horacle.refresh` le recharge désormais en 15 min. **Profil CPU** (`docs/PROFIL_CPU.md`) :
+  l'orchestrateur coûte ~19 s de CPU par heure (moins de 1 % d'un cœur), dont 60 % dans `drift.scan` ; six pistes
+  chiffrées. **Calendrier 2027** des réunions des banques centrales G10 (`docs/CALENDRIER_BC_2027.md`, RBNZ à
+  vérifier à la main, Riksbank S2 non publié). **Tests des ponts** Hub et Research (`tests/test_bridges.py`).
+  Feuille de route mise à jour (D1 et D2 faits). Orchestrator · `main` · Gemini, relu et fusionné par Claude.
+
 ## 2026-11-30
 
 - **D0** — **Daily et weekly macro de la doctrine** (v0.5, §14) : notes générales sans instrument (kind `daily`,
