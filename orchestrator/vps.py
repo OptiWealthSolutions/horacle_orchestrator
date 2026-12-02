@@ -870,6 +870,8 @@ def _run_job_bg(job_uid: str) -> None:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
             )
             with _PROC_LOCK:
                 _RUNNING_PROCS[job_uid] = proc
@@ -1245,7 +1247,14 @@ def test_connection(cfg: dict | None = None) -> dict:
     argv = build_ssh_argv(c, "echo HORACLE_VPS_OK")
     t0 = time.monotonic()
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=int(c.get("connect_timeout") or 10) + 5)
+        r = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=int(c.get("connect_timeout") or 10) + 5,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "latency_ms": None, "detail": str(exc), "checked_at": _now_iso()}
     latency = round((time.monotonic() - t0) * 1000.0, 1)
@@ -1259,7 +1268,14 @@ def probe_health(cfg: dict | None = None) -> dict:
     _require_ready(c)
     argv = build_ssh_argv(c, _health_remote_cmd(c))
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=int(c.get("connect_timeout") or 10) + 10)
+        r = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=int(c.get("connect_timeout") or 10) + 10,
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "error": str(exc), "checked_at": _now_iso()}
     if r.returncode != 0:
@@ -1314,7 +1330,14 @@ def start_tunnel(tid: int) -> dict:
     _require_ready(cfg)
     forward = f"127.0.0.1:{t['local_port']}:{t['remote_host']}:{t['remote_port']}"
     argv = build_ssh_argv(cfg, extra_opts=["-N", "-o", "ExitOnForwardFailure=yes", "-L", forward])
-    proc = subprocess.Popen(argv, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    proc = subprocess.Popen(
+        argv,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.PIPE,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+    )
     time.sleep(0.3)
     if proc.poll() is not None:
         err = (proc.stderr.read() if proc.stderr else "").strip()[:400] or f"exit {proc.returncode}"
@@ -1370,7 +1393,8 @@ _PROTECTED_REMOTE_PATHS = {
 
 
 def _ps_encoded(script: str) -> str:
-    b64 = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    wrapped = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;" + script
+    b64 = base64.b64encode(wrapped.encode("utf-16le")).decode("ascii")
     return f"powershell -NoProfile -EncodedCommand {b64}"
 
 
@@ -1382,7 +1406,7 @@ def _run_ssh_json(cfg: dict, remote_cmd: str, timeout: int | None = None) -> dic
     argv = build_ssh_argv(cfg, remote_cmd)
     to = timeout or (int(cfg.get("connect_timeout") or 10) + 20)
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=to)
+        r = subprocess.run(argv, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=to)
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VpsError(f"appel SSH impossible : {exc}") from exc
     if r.returncode != 0:
@@ -1603,7 +1627,14 @@ def upload_file_to_vps(
         t0 = time.monotonic()
         argv = build_scp_argv(cfg, str(src_file), f"{target}:{remote_dest}")
         try:
-            r = subprocess.run(argv, capture_output=True, text=True, timeout=int(cfg.get("command_timeout") or 900))
+            r = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=int(cfg.get("command_timeout") or 900),
+            )
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise VpsError(f"échec transfert SCP : {exc}") from exc
         if r.returncode != 0:
@@ -1639,7 +1670,14 @@ def download_remote_file(remote_path: str) -> Path:
     target = _target_spec(cfg)
     argv = build_scp_argv(cfg, f"{target}:{p}", str(local_file))
     try:
-        r = subprocess.run(argv, capture_output=True, text=True, timeout=int(cfg.get("command_timeout") or 900))
+        r = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=int(cfg.get("command_timeout") or 900),
+        )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise VpsError(f"échec rapatriement SCP : {exc}") from exc
     if r.returncode != 0 or not local_file.is_file():

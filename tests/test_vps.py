@@ -259,7 +259,7 @@ def test_remote_explorer_upload_and_bootstrap_mocked(vps_env, monkeypatch):
 
     calls = []
 
-    def fake_run(argv, capture_output=True, text=True, timeout=30):
+    def fake_run(argv, **kwargs):
         calls.append(argv)
         if argv[0] == "scp":
             return SimpleNamespace(returncode=0, stdout="", stderr="")
