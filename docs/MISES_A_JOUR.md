@@ -6,6 +6,11 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-02
 
+- **F / G** — **Correctif lancement & arrêt de Capitalis (`capitalis-web`)** : `_spawn` (`orchestrator/control.py`)
+  résout désormais `cmd[0]` sans `/` via `shutil.which` comme `drift.py` ; `_owned_pids` vérifie les parents (`ppid`)
+  d'un PID en écoute quand le serveur réécrit `process.title` (cas de Next.js 14 `next-server`) ; `capitalis-web`
+  dans `services.toml` lance directement `node_modules/.bin/next dev --port 3002`. Orchestrator ·
+  `fix/capitalis-web-launch` · Gemini.
 - **D** — **Vue unique des thèses** (doctrine 0.7, §16) : les onglets Analyses et Thèses macro fusionnent en
   **Macro › Thèses**. Une ligne par ticker, classée : étape (prendre, attendre, à analyser, à revoir, écartée), puis
   accords moins désaccords entre trois lectures prises telles quelles (thèse macro, score Edge Finder, foule retail

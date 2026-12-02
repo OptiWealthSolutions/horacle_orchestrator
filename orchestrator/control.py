@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import signal
 import subprocess
 import time
@@ -90,12 +91,36 @@ async def _launchd(svc: Service, action: str) -> str:
 
 # ── process ────────────────────────────────────────────────────────────────
 
+async def _matches_service(pid: int, svc: Service, *, check_ancestors: bool) -> bool:
+    code, cmd = await _run("ps", "-o", "command=", "-p", str(pid))
+    if code != 0:
+        return False
+    if svc.match in cmd:
+        return True
+    if not check_ancestors:
+        return False
+    # Certains serveurs (ex. Next.js `next-server`) réécrivent `process.title` ; on vérifie le parent.
+    cur = pid
+    for _ in range(2):
+        pcode, pout = await _run("ps", "-o", "ppid=", "-p", str(cur))
+        if pcode != 0 or not pout.strip().isdigit():
+            break
+        ppid = int(pout.strip())
+        if ppid <= 1:
+            break
+        acode, acmd = await _run("ps", "-o", "command=", "-p", str(ppid))
+        if acode == 0 and svc.match in acmd:
+            return True
+        cur = ppid
+    return False
+
+
 async def _owned_pids(svc: Service) -> list[int]:
     """PID qui écoutent sur le port ET appartiennent bien au service (ligne de commande contient `match`)."""
+    listening = set(await listening_pids(svc.port))
     out = []
-    for pid in set(await listening_pids(svc.port)) | _pidfile_pids(svc):
-        code, cmd = await _run("ps", "-o", "command=", "-p", str(pid))
-        if code == 0 and svc.match in cmd:
+    for pid in listening | _pidfile_pids(svc):
+        if await _matches_service(pid, svc, check_ancestors=pid in listening):
             out.append(pid)
     return out
 
@@ -126,9 +151,21 @@ async def _process(svc: Service, action: str) -> str:
     return " · ".join(notes)
 
 
+def _resolve_exe(cwd: Path, cmd0: str) -> Path:
+    """Résout `cmd[0]` comme `drift.service` : absolu, relatif à `cwd`, ou binaire sur `PATH`."""
+    if os.path.isabs(cmd0):
+        return Path(cmd0)
+    if "/" in cmd0:
+        return cwd / cmd0
+    found = shutil.which(cmd0)
+    if not found:
+        raise ControlError(f"exécutable introuvable dans PATH : {cmd0}")
+    return Path(found)
+
+
 def _spawn(svc: Service) -> str:
-    cwd = Path(svc.cwd)
-    exe = cwd / svc.cmd[0] if not os.path.isabs(svc.cmd[0]) else Path(svc.cmd[0])
+    cwd = Path(svc.cwd).expanduser()
+    exe = _resolve_exe(cwd, svc.cmd[0])
     if not exe.exists():
         raise ControlError(f"exécutable introuvable : {exe}")
     LOG_DIR.mkdir(parents=True, exist_ok=True)

@@ -96,6 +96,43 @@ def test_owned_pids_require_match(monkeypatch):
     assert asyncio.run(control._owned_pids(svc)) == [111]
 
 
+def test_owned_pids_matches_parent_when_title_rewritten(monkeypatch):
+    """Un worker qui réécrit `process.title` (ex. Next.js `next-server`) est reconnu via son parent."""
+    svc = registry.load().services["capitalis-web"]
+
+    async def fake_listening(port):
+        return [333, 444]
+
+    async def fake_run(*args, timeout=4.0):
+        fmt, pid = args[2], args[-1]
+        if fmt == "command=":
+            return 0, {
+                "333": "next-server (v14.2.35)",
+                "330": "node /app/node_modules/.bin/next dev --port 3002",
+                "444": "/usr/bin/python -m http.server 3002",
+                "1": "/sbin/launchd",
+            }[pid]
+        if fmt == "ppid=":
+            return 0, {"333": "330", "444": "1"}[pid]
+        raise AssertionError(args)
+
+    monkeypatch.setattr(control, "listening_pids", fake_listening)
+    monkeypatch.setattr(control, "_run", fake_run)
+    monkeypatch.setattr(control, "_pidfile_pids", lambda s: set())
+    assert asyncio.run(control._owned_pids(svc)) == [333]
+
+
+def test_resolve_exe_handles_relative_absolute_and_path(tmp_path, monkeypatch):
+    from pathlib import Path
+
+    assert control._resolve_exe(tmp_path, "/usr/bin/env") == Path("/usr/bin/env")
+    assert control._resolve_exe(tmp_path, "node_modules/.bin/next") == tmp_path / "node_modules/.bin/next"
+    monkeypatch.setattr(control.shutil, "which", lambda name: "/opt/homebrew/bin/npm" if name == "npm" else None)
+    assert control._resolve_exe(tmp_path, "npm") == Path("/opt/homebrew/bin/npm")
+    with pytest.raises(control.ControlError, match="PATH"):
+        control._resolve_exe(tmp_path, "missing-bin")
+
+
 def test_cross_origin_post_is_refused():
     from fastapi.testclient import TestClient
 
