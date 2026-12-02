@@ -224,3 +224,46 @@ def test_macro_thesis_routes(db):
     assert c.get("/api/theses_macro/NOPE-XYZ").status_code == 404
     assert c.get("/api/theses_macro?status=bizarre").status_code == 400
     assert c.get("/api/analyses/memory?subject=BCE-MARS-2027").json()["subject"] == "BCE-MARS-2027"
+
+
+def test_expression_classes():
+    ex = analyses._expressions([{"class": "eur/xxx", "direction": "short"}, {"instrument": "XXX/JPY", "direction": "long"},
+                                {"instrument": "EURGBP"}])
+    assert ex[0] == {"class": "EUR/XXX", "instrument": None, "direction": "short", "note": None}
+    assert ex[1]["class"] == "XXX/JPY" and ex[2]["instrument"] == "EURGBP"
+    with pytest.raises(analyses.Invalid, match="direction"):
+        analyses._expressions([{"class": "EUR/XXX"}])
+    with pytest.raises(analyses.Invalid, match="hors"):
+        analyses._expressions([{"class": "SEK/XXX", "direction": "long"}])
+    uni = {"EURGBP", "EURUSD", "GBPUSD", "XAUUSD", "NAS100", "USDJPY", "EURJPY"}
+    assert analyses.expand(ex[0], uni) == [("EURGBP", "short"), ("EURJPY", "short"), ("EURUSD", "short")]
+    assert analyses.expand(ex[1], uni) == [("EURJPY", "long"), ("USDJPY", "long")]
+    # l'euro coté en second : vendre l'euro, c'est acheter la paire
+    assert analyses.expand({"class": "EUR/XXX", "direction": "short"}, {"GBPEUR"}) == [("GBPEUR", "long")]
+
+
+def test_theses_board(db, monkeypatch):
+    sb = [{"symbol": "EURGBP", "score": -3}, {"symbol": "EURUSD", "score": 0}, {"symbol": "EURCAD", "score": 5},
+          {"symbol": "USDCAD", "score": 6}]
+    monkeypatch.setattr(analyses.desk, "_edge_finder", lambda: ({"scoreboard": sb}, {"computed_at": "2026-12-02T06:08"}))
+    monkeypatch.setattr(analyses.desk, "retail", lambda: {"ok": True, "asof": "2026-12-02T06:00", "source": "FXSSI",
+                                                          "long_pct": {"EURGBP": 71.4, "EURUSD": 75.7, "EURCAD": 20.0}})
+    monkeypatch.setattr(analyses.hub, "theses", lambda: {"ok": True, "theses": [], "kpis": {}})
+    analyses.save({**BCE, "macro": {**BCE["macro"], "expressions": [{"class": "EUR/XXX", "direction": "short"}]}})
+    analyses.save({"kind": "these", "instrument": "USDCAD", "decision": "NE_PAS_PRENDRE", "direction": "long"})
+    b = analyses.board()
+    rows = {r["instrument"]: r for r in b["rows"]}
+    assert set(rows) == {"EURGBP", "EURUSD", "EURCAD", "USDCAD"}
+    g = rows["EURGBP"]
+    assert g["direction"] == "short" and g["stage"] == "A_ANALYSER" and g["classes"] == ["EUR/XXX"]
+    assert g["reads"] == {"macro": True, "edge_finder": True, "retail": True} and g["crowd_in_dir"] == 28.6
+    # EURCAD : la macro dit vendre, l'Edge Finder dit acheter, la foule (20 % longue = 80 % dans notre sens) bloque
+    c = rows["EURCAD"]
+    assert c["reads"] == {"macro": True, "edge_finder": False, "retail": False} and c["crowd_block"]
+    assert [r["instrument"] for r in b["rows"]] == ["EURGBP", "EURUSD", "EURCAD", "USDCAD"]
+    assert rows["USDCAD"]["stage"] == "ECARTEE" and b["counts"]["A_ANALYSER"] == 3
+    # une analyse PRENDRE passe devant tout ce qui n'est pas analysé
+    analyses.save({"kind": "these", "instrument": "EURCAD", "decision": "PRENDRE", "direction": "short",
+                   "subject": "BCE-MARS-2027"})
+    assert analyses.board()["rows"][0]["instrument"] == "EURCAD"
+    assert TestClient(main.app).get("/api/theses/board").json()["rows"][0]["stage"] == "PRENDRE"

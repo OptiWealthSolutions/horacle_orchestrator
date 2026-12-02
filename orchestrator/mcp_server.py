@@ -208,6 +208,14 @@ def macro_theses(subject: str = "", status: str = "ouverte") -> dict:
 
 
 @mcp.tool()
+def theses_board(days: int = 30) -> dict:
+    """Vue unique des thèses (doctrine §16) : une ligne par ticker, classée. Étape (prendre, attendre, à analyser,
+    à revoir, écartée), trois lectures (thèse macro, score Edge Finder, foule retail), accords, analyse et thèse du
+    Hub liées. Les lignes « à analyser » les mieux classées sont les prochaines thèses par ticker à écrire."""
+    return _get("/api/theses/board", days=days)
+
+
+@mcp.tool()
 def analysis_list(instrument: str = "", kind: str = "", days: int = 60) -> dict:
     """Analyses enregistrées (plus récentes d'abord), avec le mouvement signé du cours depuis chacune."""
     params = {k: v for k, v in (("instrument", instrument), ("kind", kind)) if v}

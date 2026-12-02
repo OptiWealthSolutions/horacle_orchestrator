@@ -6,6 +6,14 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-02
 
+- **D** — **Vue unique des thèses** (doctrine 0.7, §16) : les onglets Analyses et Thèses macro fusionnent en
+  **Macro › Thèses**. Une ligne par ticker, classée : étape (prendre, attendre, à analyser, à revoir, écartée), puis
+  accords moins désaccords entre trois lectures prises telles quelles (thèse macro, score Edge Finder, foule retail
+  du Hub), puis note du contradicteur ; thèses macro avec les tickers qu'elles désignent ; expressions par classe
+  (`EUR/XXX`, `XXX/JPY`) dépliées sur l'univers du Hub ; thèses par ticker ; thèses du Hub ; points échus. Route
+  `/api/theses/board`, outil MCP `theses_board`. Plus de contraste sur les tables et les fiches de thèse macro.
+  Guide de lecture `docs/GUIDE_LECTURE_MACRO.md` (Macro › Thèses › comment lire). Daily et weekly écrivent les thèses
+  par ticker « à analyser » les mieux classées. Orchestrator · `feature/theses-unifiees` · Claude.
 - **A / B / G** — **Explorateur de fichiers VPS & transfert Mac ↔ VPS via SSH/SCP** : navigation distante (`GET /api/vps/fs`),
   aperçu et téléchargement, upload direct Mac → VPS par SCP (drag-and-drop navigateur ou chemin local, `POST /api/vps/fs/upload`),
   import direct de rapports distants (`POST /api/vps/fs/import`), initialisation workspace & MT5 (`POST /api/vps/bootstrap`),
