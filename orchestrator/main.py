@@ -342,6 +342,15 @@ def desk_plan():
         raise HTTPException(404, "plan introuvable")
 
 
+@app.get("/api/desk/guide", response_class=PlainTextResponse)
+def desk_guide():
+    """Guide de lecture du travail macro (docs/GUIDE_LECTURE_MACRO.md), affiché dans Macro › Thèses › comment lire."""
+    try:
+        return desk.DOCTRINE_PATH.with_name("GUIDE_LECTURE_MACRO.md").read_text(encoding="utf-8")
+    except OSError:
+        raise HTTPException(404, "guide introuvable")
+
+
 @app.get("/api/desk/doctrine", response_class=PlainTextResponse)
 def desk_doctrine():
     try:
@@ -514,6 +523,12 @@ def theses_macro(status: str | None = None):
     rows = analyses.macro_theses(st[status])
     return {"ok": True, "theses": rows, "counts": {k: sum((r.get("macro") or {}).get("status") == k for r in rows)
                                                    for k in ("ouverte", "close", "écartée")}}
+
+
+@app.get("/api/theses/board")
+def theses_board(days: int = analyses.BOARD_DAYS):
+    """Vue unique des thèses : macro → classes → tickers, analyses par ticker et thèses du Hub, classées."""
+    return analyses.board(max(1, min(days, 365)))
 
 
 @app.get("/api/theses_macro/{subj}")

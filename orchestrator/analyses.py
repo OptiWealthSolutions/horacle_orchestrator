@@ -15,7 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime
 
 from . import store
-from .bridges import desk
+from .bridges import desk, hub
 
 log = logging.getLogger(__name__)
 
@@ -45,6 +45,9 @@ RISKS = ("faible", "moyen", "élevé")
 OUTCOMES = ("gagnée", "perdue", "non concluante")
 SUBJECT = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,39}$")
 ZONE = re.compile(r"^[A-Z]{2,10}$")
+# classe de tickers : EUR/XXX = l'euro contre toutes les devises suivies, XXX/JPY = toutes contre le yen
+TICKER_CLASS = re.compile(r"^(?:([A-Z]{3})/XXX|XXX/([A-Z]{3}))$")
+MAJORS = ("USD", "EUR", "JPY", "GBP", "CHF", "CAD", "AUD", "NZD")
 
 
 class Invalid(ValueError):
@@ -261,14 +264,51 @@ def _expressions(v) -> list[dict]:
     for i, e in enumerate(v, 1):
         e = {"instrument": e} if isinstance(e, str) else e
         if not isinstance(e, dict):
-            raise Invalid(f"expression {i} : objet {{instrument, direction, note}} attendu")
+            raise Invalid(f"expression {i} : objet {{instrument ou class, direction, note}} attendu")
         d = str(e.get("direction") or "").strip().lower() or None
         if d and d not in ("long", "short"):
             raise Invalid(f"expression {i} : direction long ou short")
-        out.append({"instrument": symbol(e.get("instrument")), "direction": d,
-                    "note": _text(e.get("note"), f"expression {i} note", 300)})
+        note = _text(e.get("note"), f"expression {i} note", 300)
+        cls = str(e.get("class") or e.get("instrument") or "").upper().replace(" ", "")
+        if TICKER_CLASS.match(cls):
+            if not d:
+                raise Invalid(f"expression {i} : une classe ({cls}) a besoin d'une direction")
+            if (TICKER_CLASS.match(cls).group(1) or TICKER_CLASS.match(cls).group(2)) not in MAJORS:
+                raise Invalid(f"expression {i} : devise de la classe hors de {', '.join(MAJORS)}")
+            out.append({"class": cls, "instrument": None, "direction": d, "note": note})
+            continue
+        if e.get("class"):
+            raise Invalid(f"expression {i} : classe EUR/XXX ou XXX/JPY attendue")
+        out.append({"instrument": symbol(e.get("instrument")), "direction": d, "note": note})
         if not out[-1]["instrument"]:
             raise Invalid(f"expression {i} : instrument manquant")
+    return out
+
+
+def _flip(d: str | None) -> str | None:
+    return {"long": "short", "short": "long"}.get(d or "")
+
+
+def expand(e: dict, universe) -> list[tuple[str, str | None]]:
+    """Une expression → ses tickers. Une classe EUR/XXX short donne chaque paire de l'euro suivie par le Hub, dans le
+    sens qui vend l'euro (EURGBP short, GBPEUR long) ; un ticker se donne lui-même."""
+    if e.get("instrument"):
+        return [(e["instrument"], e.get("direction"))]
+    m = TICKER_CLASS.match(e.get("class") or "")
+    if not m:
+        return []
+    base, quote = m.group(1), m.group(2)
+    out = []
+    for s in sorted(set(universe)):
+        if len(s) != 6 or s[:3] not in MAJORS or s[3:] not in MAJORS:
+            continue
+        c = base or quote
+        same = s[:3] == c if base else s[3:] == c
+        other = s[3:] == c if base else s[:3] == c
+        if same:
+            out.append((s, e.get("direction")))
+        elif other:
+            out.append((s, _flip(e.get("direction"))))
     return out
 
 
@@ -646,3 +686,112 @@ def macro(kind: str, aid: int | None = None) -> dict:
             "late_days": (date.fromisoformat(today) - date.fromisoformat(notes[0]["day"])).days if notes else None,
             "history": [{k: n.get(k) for k in ("id", "day", "decision", "verdict", "grade")} for n in notes],
             "position": position()}
+
+
+# ── tableau des thèses (vue unique) : de la thèse macro au ticker, classées ──────────────────────────────────
+BOARD_DAYS = 30  # dernière analyse par ticker retenue sur un mois
+STAGES = {  # étape d'une opportunité → (ordre, libellé)
+    "PRENDRE": (0, "prendre"), "ATTENDRE": (1, "attendre"), "A_ANALYSER": (2, "à analyser"),
+    "A_REVOIR": (3, "à revoir"), "ECARTEE": (4, "écartée"),
+}
+
+
+def _dir(v: str | None) -> str | None:
+    if not v:
+        return None
+    v = str(v).lower()
+    return v if v in ("long", "short") else "long" if desk.is_long(v) else "short" if re.search(r"bear|short|vente|baiss", v) else None
+
+
+def _slim(a: dict) -> dict:
+    keep = ("id", "day", "kind", "decision", "direction", "grade", "review", "conviction", "balance", "veto", "verdict",
+            "horizon_date", "subject", "ef_score", "move_pct", "price", "price_now")
+    return {k: a.get(k) for k in keep} | {"has_levels": bool(a.get("levels"))}
+
+
+def board(days: int = BOARD_DAYS) -> dict:
+    """Toutes les thèses sur une seule page (doctrine §15 et §16) : thèses macro ouvertes, leurs expressions (ticker
+    ou classe EUR/XXX dépliée), dernière analyse de chaque ticker, thèses du Hub ; une ligne par ticker, classée.
+
+    Le classement ne fabrique aucun chiffre : il ordonne par étape (prendre, attendre, à analyser, à revoir, écartée),
+    puis par nombre d'accords moins désaccords entre trois lectures prises telles quelles (thèse macro, score Edge
+    Finder du Hub, foule retail du Hub), puis par note du contradicteur, puis par |score Edge Finder|."""
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    errors = {}
+    try:
+        ef, ef_meta = desk._edge_finder()
+        scores = desk._scores(ef)
+    except Exception as e:  # le Hub absent : le tableau reste lisible, sans le score
+        scores, ef_meta, errors["edge_finder"] = {}, {}, str(e)
+    rt = desk.retail()
+    crowd = rt.get("long_pct") or {} if rt.get("ok") else {}
+    if not rt.get("ok"):
+        errors["retail"] = rt.get("error") or "indisponible"
+    ht = hub.theses()
+    if not ht.get("ok"):
+        errors["hub_theses"] = ht.get("error") or "indisponibles"
+    rmax = float(desk.load_plan().get("retail_foule_max_pct", 70))
+    universe = set(scores) | set(crowd)
+
+    macros = macro_theses("ouverte")
+    rows: dict[str, dict] = {}
+
+    def row(sym: str) -> dict:
+        return rows.setdefault(sym, {"instrument": sym, "macro": [], "analysis": None, "hub": None})
+
+    for t in macros:
+        for e in (t.get("macro") or {}).get("expressions") or []:
+            for sym, d in expand(e, universe):
+                row(sym)["macro"].append({"subject": t["subject"], "direction": d, "via": e.get("class") or sym,
+                                          "note": e.get("note"), "question": (t.get("macro") or {}).get("question")})
+    latest: dict[str, dict] = {}
+    for a in store.analyses(days=days, limit=500):
+        if a.get("instrument") and a["kind"] in ("these", "revue") and a["instrument"] not in latest:
+            latest[a["instrument"]] = a
+    for a in with_moves(list(latest.values())):
+        row(a["instrument"])["analysis"] = _slim(a)
+    for t in (ht.get("theses") or []) if ht.get("ok") else []:
+        if t.get("status") in desk.LIVE_THESES and t.get("ticker"):
+            row(str(t["ticker"]).upper().replace("/", ""))["hub"] = {
+                k: t.get(k) for k in ("id", "title", "status", "direction", "entry_price", "target_price",
+                                      "invalidation_price", "confidence_pct", "created_at")}
+
+    opened = {t["subject"]: (t.get("macro") or {}).get("opened") or t.get("day") or "" for t in macros}
+    out = []
+    for sym, r in rows.items():
+        a, h = r["analysis"], r["hub"]
+        votes = [m["direction"] for m in r["macro"] if m["direction"]]
+        direction = (a or {}).get("direction") or _dir((h or {}).get("direction")) \
+            or (max(set(votes), key=votes.count) if votes else None)
+        if a and a["decision"] in ("PRENDRE", "ATTENDRE"):
+            stage = "A_REVOIR" if (a.get("horizon_date") or "9999") < today else a["decision"]
+        elif a and r["macro"] and a["day"] < max(opened.get(x["subject"], "") for x in r["macro"]):
+            stage = "A_ANALYSER"  # la thèse macro est plus récente que l'analyse : le ticker est à reprendre
+        elif a:
+            stage = "ECARTEE"
+        else:
+            stage = "A_ANALYSER" if r["macro"] or h else "ECARTEE"
+        sc = (scores.get(sym) or {}).get("score")
+        lp = crowd.get(sym)
+        in_dir = None if lp is None or not direction else round(lp if direction == "long" else 100 - lp, 1)
+        reads = {
+            "macro": (True if any(m["direction"] == direction for m in r["macro"]) else
+                      False if any(m["direction"] == _flip(direction) for m in r["macro"]) else None) if direction else None,
+            "edge_finder": None if sc in (None, 0) or not direction else (sc > 0) == (direction == "long"),
+            "retail": None if in_dir is None else in_dir < 50,
+        }
+        agree, against = sum(v is True for v in reads.values()), sum(v is False for v in reads.values())
+        out.append(r | {"direction": direction, "stage": stage, "stage_label": STAGES[stage][1], "ef_score": sc,
+                        "crowd_long_pct": lp, "crowd_in_dir": in_dir, "crowd_block": bool(in_dir is not None and in_dir >= rmax),
+                        "reads": reads, "agree": agree, "against": against,
+                        "classes": sorted({m["via"] for m in r["macro"] if "/" in m["via"]})})
+    out.sort(key=lambda x: (STAGES[x["stage"]][0], -(x["agree"] - x["against"]), x["crowd_block"],
+                            -((x["analysis"] or {}).get("grade") or 0), -abs(x["ef_score"] or 0), x["instrument"]))
+    for i, x in enumerate(out, 1):
+        x["rank"] = i
+    count = {k: sum(x["stage"] == k for x in out) for k in STAGES}
+    return {"ok": True, "today": today, "days": days, "rows": out, "counts": count, "macro": macros,
+            "hub": {"ok": ht.get("ok", False), "theses": ht.get("theses") or [], "kpis": ht.get("kpis") or {}},
+            "signals": {"edge_finder_asof": (ef_meta or {}).get("computed_at") or (ef_meta or {}).get("asof"),
+                        "retail_asof": rt.get("asof"), "retail_source": rt.get("source"), "retail_max_pct": rmax},
+            "errors": errors, "watch_due": [w for w in store.watch_items() if w.get("due") and w["due"] <= today]}

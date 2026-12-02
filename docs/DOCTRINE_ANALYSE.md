@@ -579,7 +579,10 @@ et écartée, gardée en mémoire) :
 - `macro.invalidation`, `macro.risk` (faible, moyen, élevé), `conviction`, et facultativement `macro.confidence`
   avec `macro.confidence_basis` ;
 - `macro.expressions` : les instruments par lesquels la thèse pourrait s'exprimer, avec un sens ; des pistes, pas
-  des trades ;
+  des trades. Une expression est un ticker (`{"instrument": "EURGBP", "direction": "short"}`) ou une **classe**
+  (`{"class": "EUR/XXX", "direction": "short"}` : l'euro contre toutes les devises suivies par le Hub ;
+  `XXX/JPY` long : toutes contre le yen). Une classe se déplie en tickers dans la vue des thèses (§16) : c'est là
+  qu'on voit lesquels la portent le mieux ;
 - `verdict` : le mémo en une phrase ; `body_md` : le mémo complet (pourquoi le prix se trompe, ce qui porte la
   thèse, où elle peut casser) ;
 - `pros_cons` : le **registre des preuves** (`side` POUR ou CONTRE, `category` : données, banque centrale, pricing,
@@ -619,15 +622,53 @@ alors ses expressions analysées, et la thèse par ticker n'a plus à refaire la
 comme moteur et se concentre sur l'instrument (carry, positionnement, niveaux, expositions parasites, §5 règle 11).
 Une thèse macro sans expression reste utile : elle dit au daily quoi surveiller.
 
+**Des thèses macro aux thèses par ticker.** Une thèse macro ouverte n'est pas une fin : chaque ticker qu'elle
+désigne (directement ou par sa classe) est un candidat « à analyser » dans la vue des thèses (§16). Le daily en
+analyse au plus un par jour, le weekly au plus deux : les mieux classés d'abord, en thèse par ticker complète
+(kind `these`, `subject` de la thèse macro, gabarit §6, contradicteur). Un ticker que la thèse désigne mais que
+l'Edge Finder ou la foule contredisent reste analysable : le désaccord est une preuve CONTRE à peser, pas un veto.
+
 ### H. Le daily, le weekly et le registre
 
 Le daily (§14, section 6) passe chaque thèse macro ouverte et lui laisse une entrée de journal quand le jour lui a
 fait quelque chose ; il ouvre au plus deux thèses macro par jour, celles qui ont leur minimum (§15 A) et la relecture
-du contradicteur. Le weekly les revoit toutes. Le registre est l'onglet **Thèses macro** de l'orchestrateur
+du contradicteur. Le weekly les revoit toutes. Le registre est l'onglet **Thèses** de l'orchestrateur (§16)
 (`GET /api/theses_macro`, fiche `GET /api/theses_macro/{subject}`, outils MCP `macro_theses` et
 `analysis_memory` avec `subject`).
 
+## 16. La vue des thèses : une seule page, classée
+
+Toutes les thèses se lisent au même endroit, onglet **Macro › Thèses** (`GET /api/theses/board`) : thèses macro,
+tickers qu'elles désignent, analyses par ticker, thèses du Hub. Une ligne par ticker. Le fil complet des analyses
+(daily, weekly, revues) reste accessible depuis cette page.
+
+**Étapes**, dans l'ordre du classement :
+
+1. **prendre** : la dernière analyse du ticker décide PRENDRE (et n'a pas dépassé son horizon) ;
+2. **attendre** : ATTENDRE, même condition ;
+3. **à analyser** : une thèse macro ouverte désigne le ticker (ou une thèse du Hub le porte) et il n'a pas
+   d'analyse, ou son analyse est plus ancienne que la thèse macro ;
+4. **à revoir** : PRENDRE ou ATTENDRE dont l'horizon est passé ;
+5. **écartée** : la dernière analyse dit NE PAS PRENDRE ou PAS DE THÈSE.
+
+**Trois lectures**, prises telles quelles, chacune d'accord, en désaccord ou muette pour le sens retenu (celui de
+l'analyse, sinon de la thèse du Hub, sinon de la thèse macro) :
+
+- **macro** : une thèse macro ouverte désigne ce ticker dans ce sens (désaccord : dans l'autre sens) ;
+- **Edge Finder** : le signe du score du Hub va dans le sens (muet à 0) ;
+- **foule** : la part de la foule retail dans notre sens est sous 50 % (désaccord au-dessus) ; à partir du seuil
+  du plan (`retail_foule_max_pct`, 70 %), la ligne est marquée « bloque ».
+
+**Classement** : étape, puis accords moins désaccords, puis « bloque » en dernier, puis la note du contradicteur,
+puis la force du score Edge Finder. Aucun chiffre n'est fabriqué : le classement ordonne, il ne note pas. Il dit
+**quoi analyser d'abord**, jamais quoi trader : seule une thèse par ticker PRENDRE, notée 75 ou plus, avec ses
+niveaux, entre au desk (plan, étape 4).
+
 ## Historique
+
+- **0.7 — 2026-12-02** : vue unique des thèses (§16) : thèses macro, tickers désignés, analyses par ticker et
+  thèses du Hub sur une page, classées par étape puis par accords entre trois lectures ; expressions par classe
+  (EUR/XXX) ; le daily et le weekly analysent les tickers « à analyser » les mieux classés (§15 G).
 
 - **0.6 — 2026-12-02** : thèses macro sans ticker (§15) : trois formes (résolution, convergence, maintien),
   minimum d'ouverture plus léger qu'un PRENDRE, règles de formulation, registre des preuves cumulatif, journal,

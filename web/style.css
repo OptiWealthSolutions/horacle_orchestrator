@@ -822,7 +822,70 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .mt-ex-h > b { color: var(--ink); font-variant-numeric: tabular-nums; }
 .mt-ex-h > span { margin-left: auto; text-transform: none; letter-spacing: 0; }
 .mt-ex .meta { font-size: 11px; color: var(--faint); margin-top: 2px; }
-@media (max-width: 720px) { .mt-grid, .mt-led { grid-template-columns: 1fr; } .mt-meas-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 720px) { .mt-grid, .thx .mt-grid, .mt-led { grid-template-columns: 1fr; } .mt-meas-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* vue unique des thèses (doctrine §16) et fiches de thèse macro : plus de contraste, beaucoup à lire d'un coup.
+   Filets plus foncés, entêtes de tableau sur fond gris, lignes alternées, chiffres en encre pleine. */
+.thx .tbl th { background: #efefef; color: var(--ink); border-bottom: 1px solid var(--ink); }
+.thx .tbl td { border-bottom: 1px solid #e2e2e2; color: var(--ink); }
+.thx .tbl tbody tr:nth-child(even) td { background: #f8f8f8; }
+.thx .tbl tbody tr.an-row:hover td { background: #eeeeee; }
+.thx .tbl .meta { color: #5a5a5f; }
+.thx .card { border-color: #c9c9c9; }
+.thx .th-why { color: var(--ink); }
+.thx .th-why span, .thx .th-levels span, .thx .mt-kicker, .thx .mt-meas-row i { color: #4a4a4f; }
+.tb-pair { font-size: 13.5px; letter-spacing: 0.01em; }
+.tb-rank { font-weight: 700; font-size: 14px; width: 44px; }
+.thx .tbl tr.tb-prendre td:first-child { box-shadow: inset 3px 0 0 var(--pos); }
+.thx .tbl tr.tb-attendre td:first-child, .thx .tbl tr.tb-a_revoir td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+.thx .tbl tr.tb-a_analyser td:first-child { box-shadow: inset 3px 0 0 var(--ink); }
+.thx .tbl tr.tb-ecartee td { color: #6e6e73; }
+.rds { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.rd { display: inline-block; font-size: 11px; line-height: 18px; padding: 0 7px; border: 1px solid #c9c9c9; color: #6e6e73; white-space: nowrap; }
+.rd.yes { background: var(--pos); border-color: var(--pos); color: #fff; }
+.rd.no { border-color: var(--neg); color: var(--neg); font-weight: 600; }
+.tb-howto { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid #c9c9c9; border-top: 2px solid var(--ink); margin-bottom: 18px; }
+.tb-howto > div { padding: 10px 14px; border-right: 1px solid #e2e2e2; min-width: 0; }
+.tb-howto > div:last-child { border-right: 0; }
+.tb-howto b { display: inline-block; width: 18px; height: 18px; line-height: 18px; text-align: center; background: var(--ink); color: #fff; font-size: 11px; margin-right: 8px; }
+.tb-howto span { font-size: 11px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.tb-howto p { margin: 6px 0 0; font-size: 12.5px; line-height: 1.45; color: var(--ink2); }
+/* carte de thèse macro : bandeau, question en encre pleine, mesure sur fond gris, tickers désignés */
+.thx .mt-card { border: 1px solid #bdbdbd; border-top: 3px solid var(--ink); padding: 0; gap: 0; }
+.thx .mt-card:hover { border-color: var(--ink); }
+.thx .mt-card > * { padding-left: 16px; padding-right: 16px; }
+.thx .mt-card > .mt-top { background: #efefef; border-bottom: 1px solid #d0d0d0; padding-top: 8px; padding-bottom: 8px; }
+.thx .mt-card > .mt-q { padding-top: 12px; padding-bottom: 10px; font-size: 16.5px; }
+.thx .mt-card > .th-why { padding-bottom: 10px; }
+.thx .mt-card > .mt-foot { padding-top: 8px; padding-bottom: 10px; border-top: 1px solid #e2e2e2; color: #4a4a4f; }
+.thx .mt-meas { background: #f6f6f6; border-top: 1px solid #d6d6d6; border-bottom: 1px solid #d6d6d6; padding-top: 10px; padding-bottom: 10px; margin-bottom: 10px; }
+.thx .mt-meas-row b { color: var(--ink); font-weight: 700; }
+.mt-exprs { border-top: 1px solid #d0d0d0; padding-top: 10px; padding-bottom: 12px; background: #fbfbfb; }
+.mt-exprs-h { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 8px; display: flex; gap: 10px; }
+.mt-exprs-h span { text-transform: none; letter-spacing: 0; font-weight: 400; color: #5a5a5f; }
+.thx .mt-grid { grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); }
+.tb-ex { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 6px; }
+.tb-ex-i { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; padding: 5px 8px; border: 1px solid #c9c9c9; background: var(--bg); font-size: 12.5px; }
+.tb-ex-i:hover { border-color: var(--ink); text-decoration: none; }
+.tb-ex-i.mixed { border-style: dashed; }
+.tb-ex-r { font-weight: 700; min-width: 18px; }
+.tb-ex-i i { margin-left: auto; font-style: normal; font-size: 11px; color: #5a5a5f; }
+/* fiche : registre des preuves à colonnes nettes, chaque preuve marquée de sa couleur */
+.thx .mt-led { border-color: #bdbdbd; }
+.thx .mt-led-col { border-color: #bdbdbd; }
+.thx .mt-led-h { box-shadow: none; color: #fff; border-bottom: 0; }
+.thx .mt-led-h.pos { background: var(--pos); }
+.thx .mt-led-h.neg { background: var(--neg); }
+.thx .mt-ex { color: var(--ink); border-bottom: 1px solid #e2e2e2; }
+.thx .mt-ex:nth-child(odd) { background: #f8f8f8; }
+.thx .mt-led-col:first-child .mt-ex { box-shadow: inset 3px 0 0 var(--pos); }
+.thx .mt-led-col:last-child .mt-ex { box-shadow: inset 3px 0 0 var(--neg); }
+.thx .mt-ex-h { color: #4a4a4f; }
+.thx .mt-ex-h > b { background: var(--ink); color: #fff; padding: 0 4px; }
+.thx .th-levels { border-color: #c9c9c9; }
+.thx .th-levels > div { border-color: #c9c9c9; }
+.guide-doc { max-width: 920px; }
+@media (max-width: 1100px) { .tb-howto { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tb-howto > div { border-bottom: 1px solid #e2e2e2; } }
+@media (max-width: 720px) { .tb-howto { grid-template-columns: 1fr; } }
 /* daily et weekly macro : la note à gauche, la position du jour à droite */
 .mn-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1100px) { .mn-grid { grid-template-columns: 1fr; } .mn-grid > div:last-child { order: -1; } }

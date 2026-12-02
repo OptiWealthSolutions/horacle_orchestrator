@@ -3,7 +3,7 @@
 Procédure suivie par un agent (tâche planifiée de Claude ou session à la main) pour produire le daily ou le weekly
 de la doctrine (`docs/DOCTRINE_ANALYSE.md` §14). Tout est local : orchestrateur `http://127.0.0.1:8700`, Hub
 `http://127.0.0.1:8000`, Research Platform `http://127.0.0.1:8001`. Outils MCP équivalents : `horacle-orchestrator`
-(`freshness_status`, `macro_note`, `analysis_memory`, `macro_theses`, `articles_catalog`, `analysis_save`), `research-platform`
+(`freshness_status`, `macro_note`, `analysis_memory`, `macro_theses`, `theses_board`, `articles_catalog`, `analysis_save`), `research-platform`
 (`paper_fulltext`). Aucune écriture hors de `POST /api/analyses` et des fichiers de travail du scratchpad.
 
 ## 1. État avant d'écrire
@@ -66,8 +66,13 @@ elle n'est pas un trade tant qu'elle n'a pas sa thèse (gabarit §6, tableau §8
     "pros_cons": [ … ], "watch": [ … ], "sources": [ … ], "grade": 78, "review": "acceptee", "agent": "tâche planifiée"}
    ```
 
-   Une idée sans ce minimum reste candidate dans la section 6 du daily.
-3. Les valeurs de l'exemple sont des gabarits : chaque chiffre enregistré vient d'une source datée.
+   Une idée sans ce minimum reste candidate dans la section 6 du daily. Une expression peut être une classe :
+   `{"class": "EUR/XXX", "direction": "short"}` (l'euro contre toutes les devises suivies).
+3. **Des thèses macro aux tickers** (doctrine §15 G, §16) : lire `GET :8700/api/theses/board` (outil MCP
+   `theses_board`). Prendre la ligne « à analyser » la mieux classée (le daily une, le weekly deux) et en écrire la
+   thèse par ticker complète : kind `these`, `subject` de la thèse macro, gabarit §6, tableau POUR / CONTRE, niveaux
+   si PRENDRE ou ATTENDRE, contradicteur. Une lecture en désaccord (Edge Finder, foule) devient une preuve CONTRE.
+4. Les valeurs de l'exemple sont des gabarits : chaque chiffre enregistré vient d'une source datée.
 
 ## 4. Contradicteur
 
