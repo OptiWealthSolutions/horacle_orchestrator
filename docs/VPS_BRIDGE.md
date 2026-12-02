@@ -53,3 +53,11 @@ Chaque job terminé ou importé localement produit dans `data/vps/results/<job_u
 Sans même brancher le VPS, vous pouvez tester toute la chaîne dans **VPS › Résultats & Logs** :
 - Préparer un backtest en mode **dry-run** pour inspecter le `tester.ini` et les commandes `ssh`/`scp`.
 - Importer un fichier `.json`, `.csv` ou `.xml`/`.html` MT5 via le formulaire d'import local (ou l'outil MCP `vps_import_result`).
+
+## 5. Explorateur de fichiers & transfert Mac ↔ VPS
+
+L'onglet **VPS › Explorateur & Transfert SSH** permet de :
+- Parcourir les dossiers du VPS (`Workspace`, `Common\Files`, `HoracleTR`, `staging`, `jobs`), créer un sous-dossier et prévisualiser les fichiers texte/MQL5/CSV/JSON.
+- **Envoyer un fichier depuis le Mac vers le VPS via SCP/SSH** (glisser-déposer navigateur jusqu'à 50 Mo, ou chemin direct sur le disque Mac).
+- Rapatrier n'importe quel fichier du VPS sur le Mac, lancer un backtest depuis un `.ex5` distant, ou importer un rapport `.xml`/`.json`/`.csv` distant directement dans **Résultats & Logs**.
+- Initialiser l'arborescence distante et auto-détecter les chemins MT5 via **Initialiser workspace & MT5** (`POST /api/vps/bootstrap`), et lister les processus `terminal64`, `metaeditor64`, `python`, `syncthing` (`GET /api/vps/processes`).

@@ -24,7 +24,7 @@
   var ALIAS = { "": "overview", overview: "overview", investissement: "investissement", capitalis: "investissement",
     macro: "macro", hub: "macro", live: "live", track: "live", fonds_propres: "live",
     strategies: "strategies", thanos: "strategies", proplab: "propfirm", recherche: "recherche", research: "recherche",
-    vps: "vps", vps_bridge: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
+    vps: "vps", vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     digest: "overview", perso: "perso", os: "perso", apply: "perso", systeme: "systeme", code: "systeme", journal: "systeme" };
   var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000", capitalis: "3002" };
   var me = document.currentScript && document.currentScript.dataset.app;

@@ -249,3 +249,97 @@ def test_api_routes_download_tunnels_and_csrf(vps_env):
 
     r_del = client.delete(f"/api/vps/tunnels/{tid}")
     assert r_del.status_code == 200 and r_del.json()["ok"] is True
+
+
+def test_remote_explorer_upload_and_bootstrap_mocked(vps_env, monkeypatch):
+    import base64
+    from types import SimpleNamespace
+
+    vps.save_config({"enabled": True, "host": "100.72.135.100", "user": "llomb", "os_type": "windows"})
+
+    calls = []
+
+    def fake_run(argv, capture_output=True, text=True, timeout=30):
+        calls.append(argv)
+        if argv[0] == "scp":
+            return SimpleNamespace(returncode=0, stdout="", stderr="")
+        cmd = argv[-1]
+        if "-EncodedCommand " in cmd:
+            b64_cmd = cmd.split("-EncodedCommand ", 1)[1].strip()
+            cmd = base64.b64decode(b64_cmd).decode("utf-16le")
+        if "Test-Path -LiteralPath" in cmd and "PSIsContainer" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps({
+                "ok": True,
+                "path": r"C:\HoracleVPS",
+                "entries": [
+                    {"name": "jobs", "full_path": r"C:\HoracleVPS\jobs", "is_dir": True, "size": None, "mtime": "2026-12-01T20:00:00Z"},
+                    {"name": "TestEA.ex5", "full_path": r"C:\HoracleVPS\TestEA.ex5", "is_dir": False, "size": 4096, "mtime": "2026-12-01T20:05:00Z"},
+                ],
+            }), stderr="")
+        if "OpenRead" in cmd:
+            b64 = base64.b64encode(b"hello vps\n").decode()
+            return SimpleNamespace(returncode=0, stdout=json.dumps({
+                "ok": True, "path": r"C:\HoracleVPS\note.txt", "name": "note.txt", "size": 10, "truncated": False, "b64": b64,
+            }), stderr="")
+        if "New-Item -ItemType Directory" in cmd and "staging" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps({
+                "ok": True, "work_dir": r"C:\HoracleVPS", "terminal": r"C:\Program Files\MetaTrader 5\terminal64.exe",
+                "metaeditor": "", "common_files": r"C:\Users\llomb\AppData\Roaming\MetaQuotes\Terminal\Common\Files",
+            }), stderr="")
+        if "New-Item -ItemType Directory" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "path": r"C:\HoracleVPS\uploads"}), stderr="")
+        if "Get-Process" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps({
+                "ok": True, "processes": [{"pid": 4321, "name": "terminal64", "mem_mb": 210.5, "cpu_s": 12.3, "title": "MetaTrader 5"}],
+            }), stderr="")
+        if "Remove-Item" in cmd:
+            return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True, "deleted": r"C:\HoracleVPS\old.txt"}), stderr="")
+        return SimpleNamespace(returncode=0, stdout=json.dumps({"ok": True}), stderr="")
+
+    monkeypatch.setattr(vps.subprocess, "run", fake_run)
+    monkeypatch.setattr(vps.shutil, "which", lambda name: f"/usr/bin/{name}")
+
+    client = TestClient(app)
+
+    r_fs = client.get("/api/vps/fs")
+    assert r_fs.status_code == 200
+    assert r_fs.json()["path"] == r"C:\HoracleVPS"
+    assert len(r_fs.json()["entries"]) == 2
+
+    r_prev = client.get("/api/vps/fs/preview", params={"path": r"C:\HoracleVPS\note.txt"})
+    assert r_prev.status_code == 200 and r_prev.json()["content"] == "hello vps\n"
+
+    b64_payload = base64.b64encode(b"input Risk = 1.0;\n").decode()
+    r_up = client.post("/api/vps/fs/upload", json={
+        "remote_dir": r"C:\HoracleVPS\uploads",
+        "filename": "MyEA.mq5",
+        "content_b64": b64_payload,
+    })
+    assert r_up.status_code == 200
+    assert r_up.json()["remote_path"] == r"C:\HoracleVPS\uploads\MyEA.mq5"
+    assert any(c[0] == "scp" for c in calls)
+
+    # Upload depuis un fichier local du Mac
+    local_src = vps_env / "local_strat.set"
+    local_src.write_text("Lot=0.1\n", encoding="utf-8")
+    r_up_local = client.post("/api/vps/fs/upload", json={
+        "remote_dir": r"C:\HoracleVPS\uploads",
+        "local_path": str(local_src),
+    })
+    assert r_up_local.status_code == 200
+    assert r_up_local.json()["filename"] == "local_strat.set"
+
+    r_boot = client.post("/api/vps/bootstrap")
+    assert r_boot.status_code == 200 and r_boot.json()["ok"] is True
+
+    r_proc = client.get("/api/vps/processes")
+    assert r_proc.status_code == 200 and r_proc.json()["processes"][0]["name"] == "terminal64"
+
+    # Protection contre la suppression de chemins système ou traversal
+    r_prot = client.delete("/api/vps/fs", params={"path": r"C:\Windows"})
+    assert r_prot.status_code == 400
+    r_del = client.delete("/api/vps/fs", params={"path": r"C:\HoracleVPS\old.txt"})
+    assert r_del.status_code == 200 and r_del.json()["ok"] is True
+    r_csrf = client.post("/api/vps/fs/upload", json={"remote_dir": r"C:\HoracleVPS", "local_path": str(local_src)},
+                         headers={"Origin": "http://127.0.0.1:3001"})
+    assert r_csrf.status_code == 403

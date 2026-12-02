@@ -4,6 +4,14 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-02
+
+- **A / B / G** — **Explorateur de fichiers VPS & transfert Mac ↔ VPS via SSH/SCP** : navigation distante (`GET /api/vps/fs`),
+  aperçu et téléchargement, upload direct Mac → VPS par SCP (drag-and-drop navigateur ou chemin local, `POST /api/vps/fs/upload`),
+  import direct de rapports distants (`POST /api/vps/fs/import`), initialisation workspace & MT5 (`POST /api/vps/bootstrap`),
+  processus distants (`GET /api/vps/processes`), outils MCP `vps_browse`/`vps_upload_file`/`vps_bootstrap` et sous-onglet
+  **VPS › Explorateur & Transfert SSH**. Orchestrator · `feature/vps-bridge` · Antigravity.
+
 ## 2026-12-01
 
 - **A / B / G** — **Pont SSH VPS Nord ↔ Mac & onglet VPS** : backend `orchestrator/vps.py` (mode hors ligne par défaut,

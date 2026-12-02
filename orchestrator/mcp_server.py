@@ -331,6 +331,27 @@ def vps_import_result(
     return r.json()
 
 
+@mcp.tool()
+def vps_browse(path: str = "") -> dict:
+    """Explore un dossier du VPS via SSH (défaut : remote_work_dir)."""
+    return _get("/api/vps/fs", **({"path": path} if path else {}))
+
+
+@mcp.tool()
+def vps_upload_file(local_path: str, remote_dir: str = "") -> dict:
+    """Envoie un fichier local du Mac vers un dossier du VPS via SCP/SSH."""
+    r = httpx.post(f"{BASE}/api/vps/fs/upload", json={"local_path": local_path, "remote_dir": remote_dir}, timeout=120)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+@mcp.tool()
+def vps_bootstrap() -> dict:
+    """Initialise l'arborescence Horacle sur le VPS (jobs, staging, scripts) et détecte les chemins MT5."""
+    return _post("/api/vps/bootstrap")
+
+
 def main() -> None:
     mcp.run()
 

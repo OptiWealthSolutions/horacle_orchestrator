@@ -11,7 +11,7 @@ import time
 from datetime import date, datetime
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
@@ -838,6 +838,101 @@ def vps_tunnel_delete(tid: int):
         raise HTTPException(400, str(e))
     vps_bridge.invalidate()
     return {"ok": ok}
+
+
+@app.post("/api/vps/bootstrap")
+async def vps_bootstrap():
+    try:
+        res = await asyncio.to_thread(vps.bootstrap_remote)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return res
+
+
+@app.get("/api/vps/processes")
+async def vps_processes():
+    try:
+        return await asyncio.to_thread(vps.list_remote_processes)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/vps/fs")
+async def vps_fs_browse(path: str = ""):
+    try:
+        return await asyncio.to_thread(vps.browse_remote, path)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/vps/fs/preview")
+async def vps_fs_preview(path: str):
+    try:
+        return await asyncio.to_thread(vps.read_remote_file, path)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/vps/fs/download")
+async def vps_fs_download(path: str, background_tasks: BackgroundTasks):
+    try:
+        local = await asyncio.to_thread(vps.download_remote_file, path)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    orig = Path(path.replace("\\", "/")).name or local.name
+    background_tasks.add_task(local.unlink, missing_ok=True)
+    return FileResponse(local, filename=orig)
+
+
+@app.post("/api/vps/fs/mkdir")
+async def vps_fs_mkdir(request: Request):
+    b = await _json(request)
+    try:
+        return await asyncio.to_thread(vps.mkdir_remote, str(b.get("path") or ""))
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/vps/fs/upload")
+async def vps_fs_upload(request: Request):
+    b = await _json(request)
+    try:
+        return await asyncio.to_thread(
+            vps.upload_file_to_vps,
+            str(b.get("remote_dir") or ""),
+            str(b.get("filename") or ""),
+            content_b64=str(b.get("content_b64") or ""),
+            local_path=str(b.get("local_path") or ""),
+        )
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/vps/fs/import")
+async def vps_fs_import(request: Request):
+    b = await _json(request)
+    try:
+        job = await asyncio.to_thread(
+            vps.import_remote_file,
+            str(b.get("remote_path") or ""),
+            title=str(b.get("title") or ""),
+            strategy_id=str(b.get("strategy_id") or ""),
+            symbol=str(b.get("symbol") or ""),
+            timeframe=str(b.get("timeframe") or ""),
+        )
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    vps_bridge.invalidate()
+    return {"ok": True, "job": job}
+
+
+@app.delete("/api/vps/fs")
+async def vps_fs_delete(path: str):
+    try:
+        return await asyncio.to_thread(vps.delete_remote_file, path)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
 
 
 # ── paysages des tuiles (photos facultatives : web/landscapes/<projet>.jpg) ──────

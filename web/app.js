@@ -11,12 +11,12 @@ const SECTIONS = [
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
-  { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
+  { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, explorateur de fichiers, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
   { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
 const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
-  vps_bridge: "Connexion & Tunnels SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
+  vps_bridge: "Connexion & Tunnels SSH", vps_files: "Explorateur & Transfert SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
   os: "Horacle OS", apply: "Apply Tracker", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
 const ALIAS = {};
@@ -41,6 +41,7 @@ const S = {
   fpData: null, fpCapital: 1000, fpVol: "reco", fpWorld: "central", fpCurveMode: "mc", fpSelected: "FP_OPT_6J",
   capAccount: "IBKR_30k",
   vpsJob: null, vpsProfile: "mt5_compile", vpsFilterKind: "", vpsFilterStatus: "", vpsHealth: null,
+  vpsProcs: null, vpsFsPath: "", vpsFsFilter: "", vpsFsPreview: null, vpsBtExpert: "",
 };
 
 // ── utilitaires ─────────────────────────────────────────────────────────────
@@ -2688,6 +2689,8 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
       <button class="btn" type="submit">Enregistrer la configuration</button>
       ${btn("Tester SSH", { act: "vps-test" }, "btn-ghost")}
       ${btn("Sonde santé VPS", { act: "vps-health" }, "btn-ghost")}
+      ${btn("Initialiser workspace & MT5", { act: "vps-bootstrap" }, "btn-ghost")}
+      ${btn("Processus MT5 / Python", { act: "vps-processes" }, "btn-ghost")}
     </div>
   </form>`;
 
@@ -2695,6 +2698,14 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
     ? card("Dernière sonde VPS", S.vpsHealth.ok
         ? `<pre class="vps-pre">${esc(JSON.stringify(S.vpsHealth.metrics, null, 2))}</pre><div class="muted" style="margin-top:6px;font-size:11.5px">Sondé ${esc(ago(S.vpsHealth.checked_at))}</div>`
         : `<div class="note note-bad">${esc(S.vpsHealth.error || "échec sonde")}</div>`, { tag: "diagnostic" })
+    : "";
+
+  const procBox = S.vpsProcs
+    ? card("Processus distants (MT5 / Python / Syncthing)", S.vpsProcs.ok
+        ? table(["PID", "Processus", ">RAM", ">CPU (s)", "Fenêtre"],
+            (S.vpsProcs.processes || []).map((p) => `<tr><td class="mono">${int(p.pid)}</td><td class="mono"><b>${esc(p.name)}</b></td><td class="r">${num(p.mem_mb, 1)} Mo</td><td class="r">${num(p.cpu_s, 1)}</td><td class="muted">${esc(p.title || "—")}</td></tr>`),
+            "Aucun processus MT5, Python ou Syncthing détecté.")
+        : `<div class="note note-bad">${esc(S.vpsProcs.error || "échec lecture processus")}</div>`, { tag: "ssh" })
     : "";
 
   const tunRows = tunnels.map((t) => `<tr>
@@ -2734,6 +2745,7 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
           <div class="muted" style="font-size:11.5px;margin-top:8px">BatchMode=yes · PasswordAuthentication=no · IdentitiesOnly=yes · aucune commande shell libre exposée.</div>
         `, { tag: "OpenSSH" })}
         ${healthBox}
+        ${procBox}
         ${card("Tunnels Port-Forwarding (ssh -N -L)",
           table(["Tunnel", "Redirection", "État", "PID", ">Actions"], tunRows, "Aucun tunnel configuré.") + tunForm,
           { tag: "127.0.0.1 uniquement" })}
@@ -2774,6 +2786,170 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
   };
 };
 
+VIEWS.vps_files = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Lecture de l'explorateur VPS via SSH…</div>`;
+  const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "VPS"); return; }
+  const cfg = d.config || {};
+  const ready = d.status?.connection_state === "ready";
+  const targetPath = S.vpsFsPath || cfg.remote_work_dir || "";
+
+  let fs = null;
+  let fsErr = "";
+  if (ready) {
+    try {
+      fs = await api(`/api/vps/fs${targetPath ? `?path=${encodeURIComponent(targetPath)}` : ""}`);
+      S.vpsFsPath = fs.path;
+    } catch (err) {
+      fsErr = err.message;
+    }
+  } else {
+    fsErr = "Pont SSH désactivé ou non configuré : activez-le dans Connexion & Tunnels SSH pour explorer le VPS.";
+  }
+
+  const shortcuts = (fs && fs.shortcuts) || [
+    { label: "Workspace VPS", path: cfg.remote_work_dir || "" },
+    { label: "MT5 Common\\Files", path: cfg.mt5_data_dir || "" },
+  ];
+  const shortcutPills = shortcuts.filter((s) => s.path).map((s) =>
+    `<button type="button" class="vps-pill" data-act="vps-fs-go" data-path="${esc(s.path)}">${esc(s.label)}</button>`).join("");
+
+  const q = (S.vpsFsFilter || "").trim().toLowerCase();
+  const entries = ((fs && fs.entries) || []).filter((e) => !q || String(e.name || "").toLowerCase().includes(q));
+  const entryRows = entries.map((e) => {
+    const ext = (e.name || "").split(".").pop().toLowerCase();
+    const canAnalyze = !e.is_dir && ["json", "csv", "xml", "html", "htm"].includes(ext);
+    const isEx5 = !e.is_dir && ext === "ex5";
+    const acts = e.is_dir
+      ? btn("Ouvrir", { act: "vps-fs-go", path: e.full_path }, "btn-ghost btn-sm")
+      : [
+          btn("Aperçu", { act: "vps-fs-preview", path: e.full_path }, "btn-ghost btn-sm"),
+          `<a class="btn btn-ghost btn-sm" href="/api/vps/fs/download?path=${encodeURIComponent(e.full_path)}" download>Télécharger</a>`,
+          canAnalyze ? btn("Analyser", { act: "vps-fs-import", path: e.full_path }, "btn-ghost btn-sm") : "",
+          isEx5 ? btn("Backtester", { act: "vps-fs-backtest", path: e.full_path, name: e.name }, "btn-ghost btn-sm") : "",
+          btn("Supprimer", { act: "vps-fs-del", path: e.full_path, name: e.name }, "btn-ghost btn-sm"),
+        ].filter(Boolean).join(" ");
+    return `<tr>
+      <td class="mono">${e.is_dir ? "[DIR]" : "FILE"}</td>
+      <td class="mono">${e.is_dir ? `<a href="javascript:void(0)" data-act="vps-fs-go" data-path="${esc(e.full_path)}"><b>${esc(e.name)}</b></a>` : esc(e.name)}</td>
+      <td class="r">${e.is_dir ? "—" : bytes(e.size)}</td>
+      <td class="nowrap">${ago(e.mtime)}</td>
+      <td class="r nowrap">${acts}</td>
+    </tr>`;
+  });
+
+  const navBar = `
+    <div class="vps-pills" style="margin-bottom:10px">${shortcutPills}</div>
+    <form id="vps-fs-nav" class="vps-pathbar">
+      <input class="input mono" id="vps-fs-input" value="${esc(S.vpsFsPath || targetPath)}" placeholder="Chemin sur le VPS">
+      <button class="btn btn-sm" type="submit">Ouvrir</button>
+      ${fs && fs.parent ? btn("Remonter", { act: "vps-fs-go", path: fs.parent }, "btn-ghost btn-sm") : ""}
+      ${btn("Nouveau dossier", { act: "vps-fs-mkdir" }, "btn-ghost btn-sm")}
+      <input class="input" id="vps-fs-filter" style="max-width:200px" placeholder="Filtrer…" value="${esc(S.vpsFsFilter)}">
+    </form>`;
+
+  const uploadForm = `<form id="vps-up-form">
+    <div class="vps-form-grid">
+      <label class="vps-field full"><span>Dossier destination sur le VPS</span>
+        <input class="input mono" id="vps-up-dir" name="remote_dir" value="${esc(S.vpsFsPath || cfg.remote_work_dir || "")}" required>
+      </label>
+      <div class="vps-field full"><span>Sélectionner ou déposer un fichier depuis votre Mac (via SCP/SSH, max 50 Mo)</span>
+        <div class="vps-drop" id="vps-drop-zone">Cliquez ou déposez un fichier ici (.mq5, .ex5, .set, .py, .csv, .json, .ini…)
+          <div id="vps-up-chosen" class="mono" style="margin-top:6px;color:var(--ink)"></div>
+        </div>
+        <input type="file" id="vps-up-file" style="display:none">
+      </div>
+      <label class="vps-field full"><span>Ou chemin direct sur ce Mac (sans passer par le navigateur)</span>
+        <input class="input mono" name="local_path" placeholder="ex: ~/Projets/Thanos/strategies/ma_strat.py">
+      </label>
+    </div>
+    <div class="vps-actions">
+      <button class="btn" type="submit" id="vps-up-btn" ${ready ? "" : "disabled"}>Envoyer vers le VPS via SSH</button>
+      <span class="muted" id="vps-up-status" style="font-size:12px"></span>
+    </div>
+  </form>`;
+
+  const prevCard = S.vpsFsPreview
+    ? card(`Aperçu : ${S.vpsFsPreview.name}`, `
+        <div class="muted" style="font-size:11.5px;margin-bottom:8px">${esc(S.vpsFsPreview.path)} · ${bytes(S.vpsFsPreview.size)}${S.vpsFsPreview.truncated ? " (tronqué à 128 Ko)" : ""}</div>
+        <pre class="vps-pre">${esc(S.vpsFsPreview.content || "(vide)")}</pre>
+      `, { tag: "lecture SSH", actions: `<a class="btn btn-ghost btn-sm" href="/api/vps/fs/download?path=${encodeURIComponent(S.vpsFsPreview.path)}" download>Télécharger</a>` })
+    : "";
+
+  $("#v-body", el).outerHTML = `
+    ${vpsHeaderKpis(d)}
+    ${fsErr ? `<div class="note note-bad">${esc(fsErr)}</div>` : ""}
+    <div class="vps-grid">
+      <div>
+        ${card("Explorateur de fichiers du VPS", navBar + table(["Type", "Nom", ">Taille", "Modifié", ">Actions"], entryRows, fsErr ? "Explorateur indisponible." : "Dossier vide."), { tag: fs ? fs.os_type : "ssh" })}
+        ${prevCard}
+      </div>
+      ${card("Envoyer un fichier du Mac vers le VPS (SCP)", uploadForm, { tag: "SSH / SCP" })}
+    </div>`;
+
+  $("#vps-fs-nav").onsubmit = (e) => {
+    e.preventDefault();
+    S.vpsFsPath = $("#vps-fs-input").value.trim();
+    S.vpsFsPreview = null;
+    render();
+  };
+  $("#vps-fs-filter").oninput = (e) => { S.vpsFsFilter = e.target.value; render(); };
+
+  const drop = $("#vps-drop-zone");
+  const fileIn = $("#vps-up-file");
+  let pickedFile = null;
+  const setPicked = (f) => {
+    pickedFile = f || null;
+    $("#vps-up-chosen").textContent = pickedFile ? `${pickedFile.name} (${bytes(pickedFile.size)})` : "";
+  };
+  drop.onclick = () => fileIn.click();
+  fileIn.onchange = (e) => setPicked(e.target.files?.[0]);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
+  drop.ondragleave = () => drop.classList.remove("over");
+  drop.ondrop = (e) => {
+    e.preventDefault();
+    drop.classList.remove("over");
+    if (e.dataTransfer?.files?.[0]) setPicked(e.dataTransfer.files[0]);
+  };
+
+  $("#vps-up-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const remoteDir = String(fd.get("remote_dir") || "").trim();
+    const localPath = String(fd.get("local_path") || "").trim();
+    const stEl = $("#vps-up-status");
+    const submitBtn = $("#vps-up-btn");
+    if (!pickedFile && !localPath) { toast("Choisissez un fichier ou indiquez un chemin Mac", true); return; }
+    submitBtn.disabled = true;
+    stEl.textContent = "Transfert SCP en cours…";
+    try {
+      let res;
+      if (localPath) {
+        res = await post("/api/vps/fs/upload", { remote_dir: remoteDir, local_path: localPath });
+      } else {
+        const b64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onerror = () => reject(new Error("lecture du fichier impossible"));
+          reader.onload = () => {
+            const s = String(reader.result || "");
+            resolve(s.includes(",") ? s.split(",", 2)[1] : s);
+          };
+          reader.readAsDataURL(pickedFile);
+        });
+        res = await post("/api/vps/fs/upload", { remote_dir: remoteDir, filename: pickedFile.name, content_b64: b64 });
+      }
+      toast(`Envoyé vers ${res.remote_path} (${res.elapsed_ms} ms)`);
+      S.vpsFsPath = remoteDir;
+      render({ refresh: true });
+    } catch (err) {
+      stEl.textContent = err.message;
+      toast(err.message, true);
+    } finally {
+      submitBtn.disabled = false;
+    }
+  };
+};
+
 VIEWS.vps_backtest = async (el, { refresh = false } = {}) => {
   el.innerHTML = `<div id="v-body" class="skeleton">Chargement du lanceur MT5…</div>`;
   const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
@@ -2786,7 +2962,7 @@ VIEWS.vps_backtest = async (el, { refresh = false } = {}) => {
   const formHtml = `<form id="vps-bt-form">
     <div class="vps-form-grid">
       <label class="vps-field full"><span>Expert MT5 (.ex5 relatif à MQL5\\Experts)</span>
-        <input class="input mono" name="expert" value="Horacle\\TrendBreakout.ex5" required></label>
+        <input class="input mono" name="expert" value="${esc(S.vpsBtExpert || "Horacle\\TrendBreakout.ex5")}" required></label>
       <label class="vps-field"><span>ID stratégie (Thanos / PropLab)</span>
         <input class="input mono" name="strategy_id" placeholder="ex: STRAT_EURUSD_H1_V2"></label>
       <label class="vps-field"><span>Titre du run (optionnel)</span>
@@ -3400,6 +3576,46 @@ async function onAction(t) {
     } else if (a === "vps-health") {
       S.vpsHealth = await post("/api/vps/health");
       toast(S.vpsHealth.ok ? "Sonde VPS reçue" : `Sonde échouée : ${S.vpsHealth.error}`, !S.vpsHealth.ok);
+      render();
+    } else if (a === "vps-bootstrap") {
+      const r = await post("/api/vps/bootstrap");
+      toast(`Workspace VPS initialisé (${(r.updated_fields || []).length} chemin(s) détecté(s))`);
+      render({ refresh: true });
+    } else if (a === "vps-processes") {
+      S.vpsProcs = await api("/api/vps/processes");
+      toast(`${(S.vpsProcs.processes || []).length} processus détecté(s)`);
+      render();
+    } else if (a === "vps-fs-go") {
+      S.vpsFsPath = t.dataset.path || "";
+      S.vpsFsPreview = null;
+      render();
+    } else if (a === "vps-fs-mkdir") {
+      const name = prompt("Nom du nouveau dossier (ou chemin complet) :");
+      if (!name || !name.trim()) return;
+      const base = S.vpsFsPath || "";
+      const sep = base.includes("\\") ? "\\" : "/";
+      const target = /^[A-Za-z]:|^[/~]/.test(name.trim()) ? name.trim() : `${base.replace(/[\\/]+$/, "")}${sep}${name.trim()}`;
+      await post("/api/vps/fs/mkdir", { path: target });
+      toast(`Dossier créé : ${target}`);
+      render();
+    } else if (a === "vps-fs-preview") {
+      S.vpsFsPreview = await api(`/api/vps/fs/preview?path=${encodeURIComponent(t.dataset.path)}`);
+      render();
+    } else if (a === "vps-fs-import") {
+      const r = await post("/api/vps/fs/import", { remote_path: t.dataset.path });
+      S.vpsJob = r.job.job_uid;
+      toast(`Résultat VPS importé (${r.job.job_uid})`);
+      location.hash = "vps/vps_results";
+    } else if (a === "vps-fs-backtest") {
+      const p = String(t.dataset.path || "");
+      const idx = p.toLowerCase().indexOf("mql5\\experts\\");
+      S.vpsBtExpert = idx >= 0 ? p.slice(idx + "mql5\\experts\\".length) : (t.dataset.name || p);
+      location.hash = "vps/vps_backtest";
+    } else if (a === "vps-fs-del") {
+      if (!confirm(`Supprimer le fichier « ${t.dataset.name || t.dataset.path} » sur le VPS ?`)) return;
+      await api(`/api/vps/fs?path=${encodeURIComponent(t.dataset.path)}`, { method: "DELETE" });
+      if (S.vpsFsPreview?.path === t.dataset.path) S.vpsFsPreview = null;
+      toast("Fichier supprimé sur le VPS");
       render();
     } else if (a === "vps-tunnel-start") {
       await post(`/api/vps/tunnels/${encodeURIComponent(t.dataset.id)}/start`);

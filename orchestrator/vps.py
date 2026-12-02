@@ -9,6 +9,7 @@ Règles de sécurité :
 
 from __future__ import annotations
 
+import base64
 import csv
 import html
 import io
@@ -19,6 +20,7 @@ import shlex
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -31,6 +33,7 @@ from . import registry, store
 VPS_DIR = registry.DATA_DIR / "vps"
 CONFIG_PATH = VPS_DIR / "config.json"
 RESULTS_DIR = VPS_DIR / "results"
+DOWNLOADS_DIR = VPS_DIR / "downloads"
 
 DEFAULT_CONFIG: dict = {
     "enabled": False,
@@ -1356,3 +1359,431 @@ def stop_all_tunnels() -> None:
         if proc.poll() is None:
             proc.terminate()
         store.update_vps_tunnel(tid, {"status": "stopped", "pid": None})
+
+
+# ── Explorateur de fichiers VPS, transfert SSH/SCP, bootstrap & processus ────
+
+_PROTECTED_REMOTE_PATHS = {
+    "/", "/etc", "/bin", "/usr", "/var", "/home",
+    "c:", "c:\\", "c:\\windows", "c:\\program files", "c:\\program files (x86)", "c:\\programdata", "c:\\users",
+}
+
+
+def _ps_encoded(script: str) -> str:
+    b64 = base64.b64encode(script.encode("utf-16le")).decode("ascii")
+    return f"powershell -NoProfile -EncodedCommand {b64}"
+
+
+def _ps_quote(s: str) -> str:
+    return "'" + s.replace("'", "''") + "'"
+
+
+def _run_ssh_json(cfg: dict, remote_cmd: str, timeout: int | None = None) -> dict | list:
+    argv = build_ssh_argv(cfg, remote_cmd)
+    to = timeout or (int(cfg.get("connect_timeout") or 10) + 20)
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=to)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VpsError(f"appel SSH impossible : {exc}") from exc
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or f"exit {r.returncode}").strip()[:400]
+        raise VpsError(err)
+    lines = [ln.strip() for ln in (r.stdout or "").splitlines() if ln.strip()]
+    for ln in reversed(lines):
+        if ln.startswith(("{", "[")):
+            try:
+                return json.loads(ln)
+            except ValueError:
+                continue
+    raise VpsError("réponse SSH non JSON")
+
+
+def _remote_parent(path: str, is_win: bool) -> str:
+    if is_win:
+        p = path.rstrip("\\")
+        if len(p) <= 2 and p.endswith(":"):
+            return p + "\\"
+        idx = p.rfind("\\")
+        if idx < 0:
+            return p
+        head = p[:idx]
+        return head + "\\" if len(head) == 2 and head.endswith(":") else head
+    p = path.rstrip("/") or "/"
+    if p == "/":
+        return "/"
+    return p.rsplit("/", 1)[0] or "/"
+
+
+def _remote_join(base: str, name: str, is_win: bool) -> str:
+    clean = Path(name.strip()).name
+    if not clean or clean in {".", ".."} or _SHELL_BAD_RE.search(clean):
+        raise VpsError("nom de fichier distant invalide")
+    return _win_join(base, clean) if is_win else _posix_join(base, clean)
+
+
+def browse_remote(path: str = "") -> dict:
+    """Liste le contenu d'un dossier sur le VPS via SSH (Windows PowerShell ou Linux Python)."""
+    cfg = load_config()
+    _require_ready(cfg)
+    is_win = cfg.get("os_type", "windows") == "windows"
+    target_path = _clean_path_str(path, "chemin distant", allow_empty=True) or cfg["remote_work_dir"]
+
+    if is_win:
+        pq = _ps_quote(target_path)
+        script = (
+            f"$p={pq};"
+            "if(-not (Test-Path -LiteralPath $p)){@{ok=$false;error='Dossier introuvable: '+$p}|ConvertTo-Json -Compress;exit 0};"
+            "$it=Get-Item -LiteralPath $p;"
+            "if(-not $it.PSIsContainer){$p=$it.DirectoryName};"
+            "$entries=@(Get-ChildItem -LiteralPath $p -Force -ErrorAction SilentlyContinue | "
+            "Sort-Object @{Expression={$_.PSIsContainer};Descending=$true},Name | Select-Object -First 300 | "
+            "ForEach-Object{@{name=$_.Name;full_path=$_.FullName;is_dir=[bool]$_.PSIsContainer;"
+            "size=if($_.PSIsContainer){$null}else{[int64]$_.Length};"
+            "mtime=$_.LastWriteTimeUtc.ToString('yyyy-MM-ddTHH:mm:ssZ')}});"
+            "@{ok=$true;path=(Resolve-Path -LiteralPath $p).Path;entries=$entries}|ConvertTo-Json -Compress -Depth 4"
+        )
+        data = _run_ssh_json(cfg, _ps_encoded(script))
+    else:
+        py_code = (
+            "import json,os,sys;from datetime import datetime,timezone\n"
+            "p=os.path.expanduser(sys.argv[1])\n"
+            "if not os.path.exists(p): print(json.dumps({'ok':False,'error':'Introuvable'})); sys.exit(0)\n"
+            "if not os.path.isdir(p): p=os.path.dirname(p)\n"
+            "rows=[]\n"
+            "for e in os.scandir(p):\n"
+            "  try:\n"
+            "    st=e.stat()\n"
+            "    rows.append({'name':e.name,'full_path':e.path,'is_dir':e.is_dir(),"
+            "'size':None if e.is_dir() else st.st_size,"
+            "'mtime':datetime.fromtimestamp(st.st_mtime,tz=timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})\n"
+            "  except OSError: pass\n"
+            "rows.sort(key=lambda x:(not x['is_dir'],x['name'].lower()))\n"
+            "print(json.dumps({'ok':True,'path':os.path.abspath(p),'entries':rows[:300]}))\n"
+        )
+        cmd = f"python3 -c {shlex.quote(py_code)} {shlex.quote(target_path)}"
+        data = _run_ssh_json(cfg, cmd)
+
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise VpsError((data or {}).get("error") or "lecture du dossier distant échouée")
+
+    resolved = str(data.get("path") or target_path)
+    entries = data.get("entries")
+    if isinstance(entries, dict):
+        entries = [entries]
+    if not isinstance(entries, list):
+        entries = []
+
+    shortcuts = [
+        {"label": "Workspace VPS", "path": cfg["remote_work_dir"]},
+        {"label": "MT5 Common\\Files", "path": cfg["mt5_data_dir"]},
+        {"label": "Track Record (HoracleTR)", "path": _win_join(cfg["mt5_data_dir"], "HoracleTR") if is_win else _posix_join(cfg["mt5_data_dir"], "HoracleTR")},
+        {"label": "Staging EAs", "path": _win_join(cfg["remote_work_dir"], "staging") if is_win else _posix_join(cfg["remote_work_dir"], "staging")},
+        {"label": "Jobs", "path": _win_join(cfg["remote_work_dir"], "jobs") if is_win else _posix_join(cfg["remote_work_dir"], "jobs")},
+    ]
+    return {
+        "ok": True,
+        "path": resolved,
+        "parent": _remote_parent(resolved, is_win),
+        "os_type": cfg.get("os_type", "windows"),
+        "shortcuts": shortcuts,
+        "entries": entries,
+    }
+
+
+def read_remote_file(remote_path: str, max_bytes: int = 128000) -> dict:
+    """Lit un aperçu texte d'un fichier distant (max 128 Ko)."""
+    cfg = load_config()
+    _require_ready(cfg)
+    p = _clean_path_str(remote_path, "chemin fichier distant")
+    cap = max(1024, min(int(max_bytes), 512000))
+    is_win = cfg.get("os_type", "windows") == "windows"
+
+    if is_win:
+        pq = _ps_quote(p)
+        script = (
+            f"$p={pq};"
+            "if(-not (Test-Path -LiteralPath $p -PathType Leaf)){@{ok=$false;error='Fichier introuvable'}|ConvertTo-Json -Compress;exit 0};"
+            "$it=Get-Item -LiteralPath $p;"
+            "$fs=[IO.File]::OpenRead($p);"
+            f"$buf=New-Object byte[] ([Math]::Min($it.Length,{cap}));"
+            "$n=$fs.Read($buf,0,$buf.Length);$fs.Close();"
+            "$b64=[Convert]::ToBase64String($buf,0,$n);"
+            "@{ok=$true;path=$it.FullName;name=$it.Name;size=[int64]$it.Length;truncated=($it.Length -gt $n);b64=$b64}|ConvertTo-Json -Compress"
+        )
+        data = _run_ssh_json(cfg, _ps_encoded(script))
+    else:
+        py_code = (
+            "import base64,json,os,sys\n"
+            "p=os.path.expanduser(sys.argv[1]); cap=int(sys.argv[2])\n"
+            "if not os.path.isfile(p): print(json.dumps({'ok':False,'error':'Fichier introuvable'})); sys.exit(0)\n"
+            "sz=os.path.getsize(p)\n"
+            "with open(p,'rb') as f: raw=f.read(cap)\n"
+            "print(json.dumps({'ok':True,'path':os.path.abspath(p),'name':os.path.basename(p),'size':sz,'truncated':sz>len(raw),'b64':base64.b64encode(raw).decode()}))\n"
+        )
+        data = _run_ssh_json(cfg, f"python3 -c {shlex.quote(py_code)} {shlex.quote(p)} {cap}")
+
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise VpsError((data or {}).get("error") or "lecture fichier distant échouée")
+    raw_bytes = base64.b64decode(data.get("b64") or "")
+    text = raw_bytes.decode("utf-8", errors="replace")
+    return {
+        "ok": True,
+        "path": data.get("path", p),
+        "name": data.get("name", Path(p).name),
+        "size": data.get("size", len(raw_bytes)),
+        "truncated": bool(data.get("truncated")),
+        "content": text,
+    }
+
+
+def mkdir_remote(remote_path: str) -> dict:
+    cfg = load_config()
+    _require_ready(cfg)
+    p = _clean_path_str(remote_path, "chemin dossier")
+    is_win = cfg.get("os_type", "windows") == "windows"
+    if is_win:
+        script = f"$d=New-Item -ItemType Directory -Force -Path {_ps_quote(p)};@{{ok=$true;path=$d.FullName}}|ConvertTo-Json -Compress"
+        data = _run_ssh_json(cfg, _ps_encoded(script))
+    else:
+        py_code = "import json,os,sys; p=os.path.expanduser(sys.argv[1]); os.makedirs(p,exist_ok=True); print(json.dumps({'ok':True,'path':os.path.abspath(p)}))"
+        data = _run_ssh_json(cfg, f"python3 -c {shlex.quote(py_code)} {shlex.quote(p)}")
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise VpsError("création du dossier distant échouée")
+    store.log_event("vps:fs", "mkdir", True, str(data.get("path") or p))
+    return data
+
+
+def upload_file_to_vps(
+    remote_dir: str,
+    filename: str = "",
+    *,
+    content_b64: str = "",
+    local_path: str = "",
+) -> dict:
+    """Envoie un fichier du Mac (contenu navigateur base64 ou chemin local) vers un dossier du VPS via SCP/SSH."""
+    cfg = load_config()
+    _require_ready(cfg)
+    is_win = cfg.get("os_type", "windows") == "windows"
+    dst_dir = _clean_path_str(remote_dir or cfg["remote_work_dir"], "dossier cible VPS")
+    target = _target_spec(cfg)
+
+    tmp_path: Path | None = None
+    try:
+        if local_path.strip():
+            src_clean = _clean_path_str(local_path, "chemin local Mac")
+            src_file = Path(os.path.expanduser(src_clean)).resolve()
+            if not src_file.is_file():
+                raise VpsError(f"fichier Mac introuvable : {src_file}")
+            clean_name = Path(filename.strip()).name if filename.strip() else src_file.name
+            size = src_file.stat().st_size
+        elif content_b64:
+            clean_name = Path((filename or "upload.bin").strip()).name
+            if not clean_name or clean_name in {".", ".."} or _SHELL_BAD_RE.search(clean_name):
+                raise VpsError("nom de fichier invalide")
+            try:
+                raw = base64.b64decode(content_b64, validate=True)
+            except Exception as exc:
+                raise VpsError("contenu base64 invalide") from exc
+            if len(raw) > 50 * 1024 * 1024:
+                raise VpsError("fichier trop volumineux (max 50 Mo)")
+            VPS_DIR.mkdir(parents=True, exist_ok=True)
+            fd, tmp_name = tempfile.mkstemp(prefix="vps_up_", dir=str(VPS_DIR))
+            os.close(fd)
+            tmp_path = Path(tmp_name)
+            tmp_path.write_bytes(raw)
+            src_file = tmp_path
+            size = len(raw)
+        else:
+            raise VpsError("fournir un fichier (content_b64) ou un chemin local (local_path)")
+
+        remote_dest = _remote_join(dst_dir, clean_name, is_win)
+        # S'assurer que le dossier cible existe sur le VPS
+        mkdir_remote(dst_dir)
+
+        t0 = time.monotonic()
+        argv = build_scp_argv(cfg, str(src_file), f"{target}:{remote_dest}")
+        try:
+            r = subprocess.run(argv, capture_output=True, text=True, timeout=int(cfg.get("command_timeout") or 900))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise VpsError(f"échec transfert SCP : {exc}") from exc
+        if r.returncode != 0:
+            err = (r.stderr or r.stdout or f"exit {r.returncode}").strip()[:400]
+            raise VpsError(f"échec SCP : {err}")
+        elapsed_ms = round((time.monotonic() - t0) * 1000.0, 1)
+        store.log_event("vps:fs", "upload", True, f"{clean_name} -> {remote_dest} ({size} o)")
+        return {
+            "ok": True,
+            "filename": clean_name,
+            "remote_path": remote_dest,
+            "size": size,
+            "elapsed_ms": elapsed_ms,
+        }
+    finally:
+        if tmp_path and tmp_path.exists():
+            tmp_path.unlink(missing_ok=True)
+
+
+def download_remote_file(remote_path: str) -> Path:
+    """Télécharge un fichier du VPS vers `data/vps/downloads/` via SCP et renvoie son Path local."""
+    cfg = load_config()
+    _require_ready(cfg)
+    p = _clean_path_str(remote_path, "chemin fichier distant")
+    name = Path(p.replace("\\", "/")).name
+    if not name or name in {".", ".."} or _SHELL_BAD_RE.search(name):
+        raise VpsError("nom de fichier distant invalide")
+    DOWNLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    local_file = (DOWNLOADS_DIR / f"{uuid.uuid4().hex[:8]}_{name}").resolve()
+    if not local_file.is_relative_to(DOWNLOADS_DIR.resolve()):
+        raise VpsError("chemin local invalide")
+
+    target = _target_spec(cfg)
+    argv = build_scp_argv(cfg, f"{target}:{p}", str(local_file))
+    try:
+        r = subprocess.run(argv, capture_output=True, text=True, timeout=int(cfg.get("command_timeout") or 900))
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VpsError(f"échec rapatriement SCP : {exc}") from exc
+    if r.returncode != 0 or not local_file.is_file():
+        err = (r.stderr or r.stdout or f"exit {r.returncode}").strip()[:400]
+        raise VpsError(f"échec SCP : {err}")
+    store.log_event("vps:fs", "download", True, p)
+    return local_file
+
+
+def import_remote_file(
+    remote_path: str,
+    *,
+    title: str = "",
+    strategy_id: str = "",
+    symbol: str = "",
+    timeframe: str = "",
+) -> dict:
+    """Rapatrie un fichier JSON/CSV/XML/HTML du VPS via SCP et l'importe directement comme job analysable."""
+    local_file = download_remote_file(remote_path)
+    try:
+        orig_name = Path(remote_path.replace("\\", "/")).name
+        content = local_file.read_text(encoding="utf-8", errors="replace")
+        return import_result(
+            orig_name,
+            content,
+            fmt="auto",
+            title=title or f"VPS · {orig_name}",
+            strategy_id=strategy_id,
+            symbol=symbol,
+            timeframe=timeframe,
+        )
+    finally:
+        local_file.unlink(missing_ok=True)
+
+
+def delete_remote_file(remote_path: str) -> dict:
+    """Supprime un fichier unique sur le VPS (jamais de suppression récursive de dossier)."""
+    cfg = load_config()
+    _require_ready(cfg)
+    p = _clean_path_str(remote_path, "chemin fichier distant")
+    if p.lower().rstrip("\\/") in _PROTECTED_REMOTE_PATHS:
+        raise VpsError("chemin protégé : suppression refusée")
+    is_win = cfg.get("os_type", "windows") == "windows"
+    if is_win:
+        pq = _ps_quote(p)
+        script = (
+            f"$p={pq};"
+            "if(-not (Test-Path -LiteralPath $p -PathType Leaf)){@{ok=$false;error='Fichier introuvable (ou dossier refusé)'}|ConvertTo-Json -Compress;exit 0};"
+            "Remove-Item -LiteralPath $p -Force;"
+            "@{ok=$true;deleted=$p}|ConvertTo-Json -Compress"
+        )
+        data = _run_ssh_json(cfg, _ps_encoded(script))
+    else:
+        py_code = (
+            "import json,os,sys\n"
+            "p=os.path.expanduser(sys.argv[1])\n"
+            "if not os.path.isfile(p): print(json.dumps({'ok':False,'error':'Fichier introuvable'})); sys.exit(0)\n"
+            "os.remove(p)\n"
+            "print(json.dumps({'ok':True,'deleted':p}))\n"
+        )
+        data = _run_ssh_json(cfg, f"python3 -c {shlex.quote(py_code)} {shlex.quote(p)}")
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise VpsError((data or {}).get("error") or "suppression impossible")
+    store.log_event("vps:fs", "delete", True, p)
+    return data
+
+
+def bootstrap_remote() -> dict:
+    """Prépare l'arborescence Horacle sur le VPS (jobs, staging, scripts) et détecte les chemins MT5."""
+    cfg = load_config()
+    _require_ready(cfg)
+    is_win = cfg.get("os_type", "windows") == "windows"
+    work = cfg["remote_work_dir"]
+    if is_win:
+        wq = _ps_quote(work)
+        script = (
+            f"$w={wq};"
+            "foreach($sub in @('','jobs','staging','scripts')){New-Item -ItemType Directory -Force -Path (Join-Path $w $sub)|Out-Null};"
+            "$term=(Get-Process -Name terminal64 -ErrorAction SilentlyContinue|Select-Object -First 1 -ExpandProperty Path);"
+            "if(-not $term -and (Test-Path 'C:\\Program Files\\MetaTrader 5\\terminal64.exe')){$term='C:\\Program Files\\MetaTrader 5\\terminal64.exe'};"
+            "$meta=if($term){Join-Path (Split-Path $term) 'metaeditor64.exe'}else{''};"
+            "if($meta -and -not (Test-Path $meta)){$meta=''};"
+            "$common=Join-Path $env:APPDATA 'MetaQuotes\\Terminal\\Common\\Files';"
+            "$experts=@(Get-ChildItem (Join-Path $env:APPDATA 'MetaQuotes\\Terminal') -Directory -ErrorAction SilentlyContinue | "
+            "ForEach-Object{Join-Path $_.FullName 'MQL5\\Experts'} | Where-Object{Test-Path $_});"
+            "$py=(Get-Command python -ErrorAction SilentlyContinue|Select-Object -First 1 -ExpandProperty Source);"
+            "@{ok=$true;work_dir=$w;terminal=$term;metaeditor=$meta;common_files=$common;experts_dirs=$experts;python=$py}|ConvertTo-Json -Compress -Depth 3"
+        )
+        data = _run_ssh_json(cfg, _ps_encoded(script))
+    else:
+        py_code = (
+            "import json,os,shutil,sys\n"
+            "w=os.path.expanduser(sys.argv[1])\n"
+            "for s in ('','jobs','staging','scripts'): os.makedirs(os.path.join(w,s),exist_ok=True)\n"
+            "print(json.dumps({'ok':True,'work_dir':w,'python':shutil.which('python3') or 'python3'}))\n"
+        )
+        data = _run_ssh_json(cfg, f"python3 -c {shlex.quote(py_code)} {shlex.quote(work)}")
+
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise VpsError("initialisation VPS échouée")
+
+    patch: dict = {}
+    if data.get("terminal"):
+        patch["mt5_terminal_path"] = data["terminal"]
+    if data.get("metaeditor"):
+        patch["mt5_metaeditor_path"] = data["metaeditor"]
+    if data.get("common_files"):
+        patch["mt5_data_dir"] = data["common_files"]
+    if patch:
+        save_config(patch)
+    store.log_event("vps", "bootstrap", True, work)
+    return {"ok": True, "detected": data, "updated_fields": sorted(patch.keys())}
+
+
+def list_remote_processes() -> dict:
+    """Liste les processus MT5, MetaEditor, Python et Syncthing en cours sur le VPS."""
+    cfg = load_config()
+    _require_ready(cfg)
+    is_win = cfg.get("os_type", "windows") == "windows"
+    if is_win:
+        script = (
+            "$procs=@(Get-Process -ErrorAction SilentlyContinue | "
+            "Where-Object{$_.ProcessName -match 'terminal64|metaeditor64|python|syncthing'} | "
+            "Select-Object -First 40 | ForEach-Object{@{pid=$_.Id;name=$_.ProcessName;"
+            "mem_mb=[math]::Round($_.WorkingSet64/1MB,1);cpu_s=[math]::Round(($_.CPU -as [double]),1);"
+            "title=$_.MainWindowTitle}});"
+            "@{ok=$true;processes=$procs}|ConvertTo-Json -Compress -Depth 3"
+        )
+        data = _run_ssh_json(cfg, _ps_encoded(script))
+    else:
+        py_code = (
+            "import json,subprocess\n"
+            "out=subprocess.check_output(['ps','-eo','pid,comm,%mem,%cpu'],text=True)\n"
+            "rows=[]\n"
+            "for ln in out.splitlines()[1:]:\n"
+            "  p=ln.split(None,3)\n"
+            "  if len(p)==4 and any(k in p[1].lower() for k in ('python','mt5','terminal','syncthing','wine')):\n"
+            "    rows.append({'pid':int(p[0]),'name':p[1],'mem_mb':p[2],'cpu_s':p[3],'title':''})\n"
+            "print(json.dumps({'ok':True,'processes':rows[:40]}))\n"
+        )
+        data = _run_ssh_json(cfg, f"python3 -c {shlex.quote(py_code)}")
+    if not isinstance(data, dict) or not data.get("ok"):
+        raise VpsError("lecture des processus distants échouée")
+    procs = data.get("processes")
+    if isinstance(procs, dict):
+        procs = [procs]
+    return {"ok": True, "processes": procs if isinstance(procs, list) else []}
