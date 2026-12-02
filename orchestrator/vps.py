@@ -316,16 +316,42 @@ def build_ssh_argv(
     return argv
 
 
-def build_scp_argv(cfg: dict, src: str, dst: str, *, allow_unconfigured: bool = False) -> list[str]:
+def _scp_remote_path(path: str, is_win: bool) -> str:
+    """Convertit un chemin Windows `C:\\dir\\file` en `/C:/dir/file` pour `scp` (protocole SFTP OpenSSH)."""
+    if not is_win:
+        return path
+    p = path.replace("\\", "/")
+    if re.match(r"^[A-Za-z]:/", p):
+        return "/" + p
+    return p
+
+
+def build_scp_argv(
+    cfg: dict,
+    src: str,
+    dst: str,
+    *,
+    recursive: bool = False,
+    allow_unconfigured: bool = False,
+) -> list[str]:
     target = _target_spec(cfg)
     if not target and not allow_unconfigured:
         raise VpsError("cible SSH non configurée")
     argv = ["scp", *_common_ssh_opts(cfg)]
+    if recursive:
+        argv.append("-r")
     port = int(cfg.get("port") or 22)
     if port != 22 or not cfg.get("ssh_alias"):
         argv.extend(["-P", str(port)])
     argv.extend([src, dst])
     return argv
+
+
+def _read_text_auto(path: Path) -> str:
+    raw = path.read_bytes()
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
 
 
 def _require_ready(cfg: dict) -> None:
@@ -599,26 +625,76 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
             p["optimization"] = 2
         symbol = str(p.get("symbol") or "EURUSD").strip().upper()
         timeframe = str(p.get("timeframe") or "H1").strip().upper()
-        report_file = f"{job_uid}.xml"
-        ini_content = build_mt5_ini(p, remote_report=report_file)
+        report_base = f"{job_uid}_rep"
+        ini_content = build_mt5_ini(p, remote_report=report_base)
 
         remote_ini = _win_join(job_remote_dir, "tester.ini") if is_win else _posix_join(job_remote_dir, "tester.ini")
-        remote_rep = _win_join(cfg["mt5_data_dir"], report_file) if is_win else _posix_join(cfg["mt5_data_dir"], report_file)
+        remote_rep = _win_join(job_remote_dir, "mt5_report.out") if is_win else _posix_join(cfg["mt5_data_dir"], f"{report_base}.htm")
         term = cfg["mt5_terminal_path"]
         target = _target_spec(cfg) or "<user>@<vps>"
 
         if is_win:
-            mk_cmd = f'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path \'{job_remote_dir}\' | Out-Null"'
-            run_cmd = f'powershell -NoProfile -Command "& \'{term}\' /config:\'{remote_ini}\'"'
+            mt_tester = _win_join(work_dir, "mt5_tester")
+            mt_ini = _win_join(mt_tester, f"{job_uid}.ini")
+            prep_ps = (
+                f"$w={_ps_quote(job_remote_dir)};$mt={_ps_quote(mt_tester)};$term={_ps_quote(term)};"
+                "New-Item -ItemType Directory -Force -Path $w,$mt|Out-Null;"
+                "$pf=Split-Path $term;"
+                "$td=Get-ChildItem (Join-Path $env:APPDATA 'MetaQuotes\\Terminal') -Directory -ErrorAction SilentlyContinue|"
+                "Where-Object{$_.Name -notin @('Common','Community','Help') -and (Test-Path (Join-Path $_.FullName 'MQL5\\Experts'))}|"
+                "Sort-Object LastWriteTime -Descending|Select-Object -First 1 -ExpandProperty FullName;"
+                "if(-not $td){throw 'Dossier Terminal MT5 introuvable'};"
+                "foreach($f in @('terminal64.exe','metatester64.exe','MetaEditor64.exe')){"
+                "  $src=Join-Path $pf $f;$dst=Join-Path $mt $f;"
+                "  if((Test-Path $src) -and -not (Test-Path $dst)){Copy-Item $src $dst -Force}"
+                "};"
+                "if(-not (Test-Path (Join-Path $mt 'MQL5'))){cmd /c mklink /J \"$mt\\MQL5\" \"$td\\MQL5\"|Out-Null};"
+                "if(-not (Test-Path (Join-Path $mt 'config'))){Copy-Item \"$td\\config\" \"$mt\\config\" -Recurse -Force};"
+                "if((Test-Path (Join-Path $mt 'bases')) -and ((Get-Item (Join-Path $mt 'bases')).Attributes -band [IO.FileAttributes]::ReparsePoint)){cmd /c rmdir \"$mt\\bases\"|Out-Null};"
+                "if(-not (Test-Path (Join-Path $mt 'bases'))){robocopy \"$td\\bases\" \"$mt\\bases\" /E /NFL /NDL /NJH /NJS /NP|Out-Null};"
+                "Remove-Item \"$env:APPDATA\\MetaQuotes\\Terminal\\*\\liveupdate\" -Recurse -Force -ErrorAction SilentlyContinue;"
+                "Write-Output 'PREP_OK'"
+            )
+            run_ps = (
+                f"$mt={_ps_quote(mt_tester)};$ini={_ps_quote(mt_ini)};$w={_ps_quote(job_remote_dir)};"
+                f"$srcIni={_ps_quote(remote_ini)};$repBase={_ps_quote(report_base)};$outFile={_ps_quote(remote_rep)};"
+                "Copy-Item $srcIni $ini -Force;"
+                "$tname='HoracleMT5_' + [guid]::NewGuid().ToString('N').Substring(0,8);"
+                "$act=New-ScheduledTaskAction -Execute (Join-Path $mt 'terminal64.exe') -Argument \"/portable /skipupdate /config:`\"$ini`\"\";"
+                "$pr=New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited;"
+                "Register-ScheduledTask -TaskName $tname -Action $act -Principal $pr -Force|Out-Null;"
+                "Start-ScheduledTask -TaskName $tname;"
+                "Start-Sleep -Seconds 3;"
+                "for($i=0;$i -lt 360;$i++){"
+                "  $tp=@(Get-Process -Name terminal64 -ErrorAction SilentlyContinue|Where-Object{$_.Path -like '*mt5_tester*'});"
+                "  if($tp.Count -eq 0 -and $i -ge 2){break};"
+                "  Start-Sleep -Seconds 1"
+                "};"
+                "Unregister-ScheduledTask -TaskName $tname -Confirm:$false -ErrorAction SilentlyContinue;"
+                "$rep=Get-ChildItem $mt -Filter \"$repBase*\" -File -ErrorAction SilentlyContinue|"
+                "Where-Object{$_.Extension -in '.xml','.htm','.html'}|Sort-Object Length -Descending|Select-Object -First 1;"
+                "if(-not $rep){"
+                "  $tlog=Get-ChildItem \"$mt\\Tester\\logs\" -File -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending|Select-Object -First 1;"
+                "  $mlog=Get-ChildItem \"$mt\\logs\" -File -ErrorAction SilentlyContinue|Sort-Object LastWriteTime -Descending|Select-Object -First 1;"
+                "  $hint=if($tlog){(Get-Content $tlog.FullName -Tail 10) -join '; '}elseif($mlog){(Get-Content $mlog.FullName -Tail 10) -join '; '}else{'aucun log'};"
+                "  throw \"Rapport MT5 absent ($hint)\""
+                "};"
+                "Copy-Item $rep.FullName $outFile -Force;"
+                "Copy-Item $rep.FullName (Join-Path $w $rep.Name) -Force;"
+                "Remove-Item $ini -Force -ErrorAction SilentlyContinue;"
+                "Write-Output ('REPORT_OK ' + $rep.Name + ' ' + $rep.Length)"
+            )
+            mk_cmd = _ps_encoded(prep_ps)
+            run_cmd = _ps_encoded(run_ps)
         else:
             mk_cmd = f"mkdir -p {shlex.quote(job_remote_dir)}"
             run_cmd = f"{shlex.quote(term)} /config:{shlex.quote(remote_ini)}"
 
         steps = [
-            {"label": "Créer dossier job distant", "argv": build_ssh_argv(cfg, mk_cmd, allow_unconfigured=True)},
-            {"label": "Envoyer tester.ini", "argv": build_scp_argv(cfg, "tester.ini", f"{target}:{remote_ini}", allow_unconfigured=True)},
+            {"label": "Préparer dossier job et testeur MT5 isolé", "argv": build_ssh_argv(cfg, mk_cmd, allow_unconfigured=True)},
+            {"label": "Envoyer tester.ini", "argv": build_scp_argv(cfg, "tester.ini", f"{target}:{_scp_remote_path(remote_ini, is_win)}", allow_unconfigured=True)},
             {"label": "Exécuter MetaTrader 5 Strategy Tester", "argv": build_ssh_argv(cfg, run_cmd, allow_unconfigured=True)},
-            {"label": "Rapatrier rapport MT5", "argv": build_scp_argv(cfg, f"{target}:{remote_rep}", f"{job_uid}.xml", allow_unconfigured=True)},
+            {"label": "Rapatrier rapport MT5", "argv": build_scp_argv(cfg, f"{target}:{_scp_remote_path(remote_rep, is_win)}", "mt5_report.out", allow_unconfigured=True)},
         ]
 
     elif kind == "mt5_compile":
@@ -627,15 +703,28 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
         remote_log = _win_join(job_remote_dir, "compile.log") if is_win else _posix_join(job_remote_dir, "compile.log")
         target = _target_spec(cfg) or "<user>@<vps>"
         if is_win:
-            cmd = (
-                f'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path \'{job_remote_dir}\' | Out-Null; '
-                f'& \'{meta}\' /compile:\'{src}\' /log:\'{remote_log}\'"'
+            compile_ps = (
+                f"$w={_ps_quote(job_remote_dir)};$src={_ps_quote(src)};$meta={_ps_quote(meta)};$rlog={_ps_quote(remote_log)};"
+                "New-Item -ItemType Directory -Force -Path $w|Out-Null;"
+                "if(-not [IO.Path]::IsPathRooted($src)){"
+                "  $td=Get-ChildItem (Join-Path $env:APPDATA 'MetaQuotes\\Terminal') -Directory -ErrorAction SilentlyContinue|"
+                "  Where-Object{$_.Name -notin @('Common','Community','Help') -and (Test-Path (Join-Path $_.FullName 'MQL5'))}|"
+                "  Sort-Object LastWriteTime -Descending|Select-Object -First 1 -ExpandProperty FullName;"
+                "  if($td){$src=Join-Path (Join-Path $td 'MQL5') $src}"
+                "};"
+                "if(-not (Test-Path -LiteralPath $src)){throw \"Source MQL5 introuvable: $src\"};"
+                "Start-Process -FilePath $meta -ArgumentList \"/compile:`\"$src`\" /log:`\"$rlog`\"\" -Wait|Out-Null;"
+                "if(-not (Test-Path -LiteralPath $rlog)){throw 'compile.log absent'};"
+                "$txt=Get-Content -LiteralPath $rlog -Raw;"
+                "Write-Output $txt;"
+                "if($txt -notmatch 'Result:\\s*0\\s+errors'){exit 1}"
             )
+            cmd = _ps_encoded(compile_ps)
         else:
             cmd = f"mkdir -p {shlex.quote(job_remote_dir)} && {shlex.quote(meta)} /compile:{shlex.quote(src)} /log:{shlex.quote(remote_log)}"
         steps = [
             {"label": "Compiler MQL5 via MetaEditor", "argv": build_ssh_argv(cfg, cmd, allow_unconfigured=True)},
-            {"label": "Rapatrier compile.log", "argv": build_scp_argv(cfg, f"{target}:{remote_log}", "compile.log", allow_unconfigured=True)},
+            {"label": "Rapatrier compile.log", "argv": build_scp_argv(cfg, f"{target}:{_scp_remote_path(remote_log, is_win)}", "compile.log", allow_unconfigured=True)},
         ]
 
     elif kind == "mt5_tick_export":
@@ -646,7 +735,7 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
         src_glob = _win_join(cfg["mt5_data_dir"], glob_pat) if is_win else _posix_join(cfg["mt5_data_dir"], glob_pat)
         target = _target_spec(cfg) or "<user>@<vps>"
         steps = [
-            {"label": "Rapatrier export ticks / historique", "argv": build_scp_argv(cfg, f"{target}:{src_glob}", ".", allow_unconfigured=True)},
+            {"label": "Rapatrier export ticks / historique", "argv": build_scp_argv(cfg, f"{target}:{_scp_remote_path(src_glob, is_win)}", ".", allow_unconfigured=True)},
         ]
 
     elif kind == "mt5_live_pull":
@@ -654,7 +743,7 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
         src_dir = _win_join(cfg["mt5_data_dir"], sub) if is_win else _posix_join(cfg["mt5_data_dir"], sub)
         target = _target_spec(cfg) or "<user>@<vps>"
         steps = [
-            {"label": "Rapatrier relevés live MT5", "argv": build_scp_argv(cfg, f"{target}:{src_dir}/*", ".", allow_unconfigured=True)},
+            {"label": "Rapatrier relevés live MT5", "argv": build_scp_argv(cfg, f"{target}:{_scp_remote_path(src_dir, is_win)}", ".", recursive=True, allow_unconfigured=True)},
         ]
 
     elif kind == "mt5_ea_sync":
@@ -662,14 +751,11 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
         local_dir = _clean_path_str(params.get("local_bundle_dir") or "", "dossier local", allow_empty=True)
         dst = _win_join(work_dir, "staging", bundle) if is_win else _posix_join(work_dir, "staging", bundle)
         target = _target_spec(cfg) or "<user>@<vps>"
-        mk_cmd = (
-            f'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path \'{dst}\' | Out-Null"'
-            if is_win
-            else f"mkdir -p {shlex.quote(dst)}"
-        )
+        mk_cmd = _ps_encoded(f"New-Item -ItemType Directory -Force -Path {_ps_quote(dst)}|Out-Null") if is_win else f"mkdir -p {shlex.quote(dst)}"
+        is_dir = bool(local_dir and Path(os.path.expanduser(local_dir)).is_dir())
         steps = [
             {"label": "Créer dossier staging VPS", "argv": build_ssh_argv(cfg, mk_cmd, allow_unconfigured=True)},
-            {"label": "Transférer bundle EA + .set", "argv": build_scp_argv(cfg, local_dir or "<dossier_local>", f"{target}:{dst}", allow_unconfigured=True)},
+            {"label": "Transférer bundle EA + .set", "argv": build_scp_argv(cfg, os.path.expanduser(local_dir) if local_dir else "<dossier_local>", f"{target}:{_scp_remote_path(dst, is_win)}", recursive=is_dir, allow_unconfigured=True)},
         ]
 
     elif kind == "python_offload":
@@ -681,16 +767,17 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
         remote_out = _win_join(job_remote_dir, out_name) if is_win else _posix_join(job_remote_dir, out_name)
         target = _target_spec(cfg) or "<user>@<vps>"
         if is_win:
-            arg_str = " ".join(f"'{a}'" for a in args)
-            cmd = (
-                f'powershell -NoProfile -Command "New-Item -ItemType Directory -Force -Path \'{job_remote_dir}\' | Out-Null; '
-                f'& \'{py}\' \'{remote_script}\' {arg_str} --output \'{remote_out}\'"'
+            arg_str = " ".join(_ps_quote(a) for a in args)
+            py_ps = (
+                f"New-Item -ItemType Directory -Force -Path {_ps_quote(job_remote_dir)}|Out-Null;"
+                f"& {_ps_quote(py)} {_ps_quote(remote_script)} {arg_str} --output {_ps_quote(remote_out)}"
             )
+            cmd = _ps_encoded(py_ps)
         else:
             cmd = " ".join(["mkdir", "-p", shlex.quote(job_remote_dir), "&&", shlex.quote(py), shlex.quote(remote_script), *map(shlex.quote, args), "--output", shlex.quote(remote_out)])
         steps = [
             {"label": "Exécuter batch Python sur VPS", "argv": build_ssh_argv(cfg, cmd, allow_unconfigured=True)},
-            {"label": "Rapatrier sortie JSON / CSV", "argv": build_scp_argv(cfg, f"{target}:{remote_out}", out_name, allow_unconfigured=True)},
+            {"label": "Rapatrier sortie JSON / CSV", "argv": build_scp_argv(cfg, f"{target}:{_scp_remote_path(remote_out, is_win)}", out_name, allow_unconfigured=True)},
         ]
 
     elif kind == "vps_health":
@@ -922,21 +1009,40 @@ def _finalize_job_outputs(kind: str, job_dir: Path, stdout_text: str) -> dict | 
                 return data
         except ValueError:
             pass
-    for candidate in sorted(job_dir.iterdir()):
-        if candidate.suffix.lower() in {".xml", ".html"} and candidate.is_file():
-            parsed = parse_mt5_report(candidate.read_text(encoding="utf-8", errors="replace"))
-            _write_parsed_outputs(job_dir, parsed)
-            return parsed["summary"]
+    if kind == "mt5_compile" and (job_dir / "compile.log").is_file():
+        txt = _read_text_auto(job_dir / "compile.log")
+        m = re.search(r"Result:\s*(\d+)\s+errors?,\s*(\d+)\s+warnings?,\s*(\d+)\s*ms", txt, re.IGNORECASE)
+        summary = {
+            "errors": int(m.group(1)) if m else None,
+            "warnings": int(m.group(2)) if m else None,
+            "elapsed_ms": int(m.group(3)) if m else None,
+            "ok": bool(m and int(m.group(1)) == 0),
+        }
+        (job_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        return summary
+    mt5_candidates = [
+        p for p in sorted(job_dir.iterdir())
+        if p.is_file() and (p.suffix.lower() in {".xml", ".html", ".htm"} or p.name == "mt5_report.out")
+    ]
+    if mt5_candidates:
+        parsed = parse_mt5_report(_read_text_auto(mt5_candidates[0]))
+        _write_parsed_outputs(job_dir, parsed)
+        return parsed["summary"]
     json_files = [p for p in job_dir.iterdir() if p.is_file() and p.suffix.lower() == ".json" and p.name not in {"meta.json", "summary.json"}]
     if json_files:
-        parsed = parse_json_result(json_files[0].read_text(encoding="utf-8", errors="replace"))
+        parsed = parse_json_result(_read_text_auto(json_files[0]))
         _write_parsed_outputs(job_dir, parsed)
         return parsed["summary"]
     csv_files = [p for p in job_dir.iterdir() if p.is_file() and p.suffix.lower() == ".csv" and p.name != "trades.csv"]
     if csv_files:
-        parsed = parse_csv_result(csv_files[0].read_text(encoding="utf-8", errors="replace"))
+        parsed = parse_csv_result(_read_text_auto(csv_files[0]))
         _write_parsed_outputs(job_dir, parsed)
         return parsed["summary"]
+    transferred = [p for p in sorted(job_dir.iterdir()) if p.is_file() and p.name not in {"meta.json", "plan.txt", "runner.log", "tester.ini", "summary.json"}]
+    if transferred:
+        summary = {"files_count": len(transferred), "total_bytes": sum(p.stat().st_size for p in transferred)}
+        (job_dir / "summary.json").write_text(json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        return summary
     return None
 
 
@@ -959,19 +1065,19 @@ def cancel_job(job_uid: str) -> dict:
 # ── Parseurs de résultats (MT5 XML/HTML, JSON, CSV) ─────────────────────────
 
 _METRIC_ALIASES = {
-    "net_profit": ("net_profit", "total_net_profit", "totalnetprofit", "profit_net", "total net profit", "netprofit"),
-    "gross_profit": ("gross_profit", "gross profit", "grossprofit"),
-    "gross_loss": ("gross_loss", "gross loss", "grossloss"),
-    "profit_factor": ("profit_factor", "profit factor", "profitfactor"),
-    "expected_payoff": ("expected_payoff", "expected payoff", "expectedpayoff"),
-    "sharpe_ratio": ("sharpe_ratio", "sharpe ratio", "sharperatio", "sharpe"),
-    "recovery_factor": ("recovery_factor", "recovery factor", "recoveryfactor"),
-    "max_drawdown_pct": ("max_drawdown_pct", "maxdrawdownpct", "balance drawdown relative", "equity drawdown relative", "max drawdown %", "max_dd_pct"),
-    "max_drawdown_abs": ("max_drawdown_abs", "maxdrawdownabs", "balance drawdown maximal", "equity drawdown maximal", "max drawdown"),
-    "total_trades": ("total_trades", "total trades", "totaltrades", "trades", "total_deals", "totaldeals"),
-    "win_rate_pct": ("win_rate_pct", "winratepct", "profit trades (% of total)", "win_rate", "winrate"),
-    "long_trades": ("long_trades", "long trades", "longtrades"),
-    "short_trades": ("short_trades", "short trades", "shorttrades"),
+    "net_profit": ("net_profit", "total_net_profit", "totalnetprofit", "profit_net", "total net profit", "netprofit", "profit total net"),
+    "gross_profit": ("gross_profit", "gross profit", "grossprofit", "profit brut"),
+    "gross_loss": ("gross_loss", "gross loss", "grossloss", "perte brut", "perte brute"),
+    "profit_factor": ("profit_factor", "profit factor", "profitfactor", "facteur de profit"),
+    "expected_payoff": ("expected_payoff", "expected payoff", "expectedpayoff", "remboursement attendu", "espérance mathématique"),
+    "sharpe_ratio": ("sharpe_ratio", "sharpe ratio", "sharperatio", "sharpe", "ratio de sharpe"),
+    "recovery_factor": ("recovery_factor", "recovery factor", "recoveryfactor", "facteur de récupération"),
+    "max_drawdown_pct": ("max_drawdown_pct", "maxdrawdownpct", "balance drawdown relative", "equity drawdown relative", "max drawdown %", "max_dd_pct", "solde drawdown relatif", "fond drawdown relatif"),
+    "max_drawdown_abs": ("max_drawdown_abs", "maxdrawdownabs", "balance drawdown maximal", "equity drawdown maximal", "max drawdown", "solde drawdown maximal", "fond drawdown maximal"),
+    "total_trades": ("total_trades", "total trades", "totaltrades", "trades", "total_deals", "totaldeals", "nb trades", "opérations au total"),
+    "win_rate_pct": ("win_rate_pct", "winratepct", "profit trades (% of total)", "win_rate", "winrate", "positions gagnantes (% du total)"),
+    "long_trades": ("long_trades", "long trades", "longtrades", "positions longues (gagnées %)"),
+    "short_trades": ("short_trades", "short trades", "shorttrades", "positions courtes (gagnées %)"),
 }
 
 
@@ -990,13 +1096,21 @@ def _to_float(val: object) -> float | None:
         return None
 
 
+def _to_pct_parens(val: object) -> float | None:
+    if isinstance(val, str):
+        m = re.search(r"\(\s*([-+]?\d+(?:[.,]\d+)?)\s*%\s*\)", val)
+        if m:
+            return _to_float(m.group(1))
+    return _to_float(val)
+
+
 def _normalize_metrics(raw: dict) -> dict:
     lowered = {str(k).strip().lower(): v for k, v in raw.items()}
     summary: dict = {}
     for canonical, aliases in _METRIC_ALIASES.items():
         for alias in aliases:
             if alias in lowered:
-                val = _to_float(lowered[alias])
+                val = _to_pct_parens(lowered[alias]) if canonical == "win_rate_pct" else _to_float(lowered[alias])
                 if val is not None:
                     summary[canonical] = int(val) if canonical in {"total_trades", "long_trades", "short_trades"} else round(val, 4)
                     break
@@ -1007,14 +1121,14 @@ def _normalize_metrics(raw: dict) -> dict:
 
 
 def parse_mt5_report(content: str) -> dict:
-    """Extrait métriques et trades éventuels d'un rapport Strategy Tester MT5 (XML ou HTML)."""
-    text = (content or "").strip()
+    """Extrait métriques et trades éventuels d'un rapport Strategy Tester MT5 (XML ou HTML, FR ou EN)."""
+    text = (content or "").lstrip("\ufeff").strip()
     if not text:
         raise VpsError("rapport MT5 vide")
     raw_metrics: dict = {}
     trades: list[dict] = []
 
-    if text.lstrip().startswith("<") and "<html" not in text[:300].lower():
+    if text.lstrip().startswith("<") and "<html" not in text[:500].lower() and "<!doctype html" not in text[:500].lower():
         try:
             root = ET.fromstring(text)
             for el in root.iter():
@@ -1035,14 +1149,26 @@ def parse_mt5_report(content: str) -> dict:
             pass
 
     if not raw_metrics:
-        # Extraction générique des paires `<td>Label</td><td>Valeur</td>` des rapports HTML MT5
-        cells = re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", text, flags=re.IGNORECASE | re.DOTALL)
-        clean_cells = [html.unescape(re.sub(r"<[^>]+>", " ", c)).strip() for c in cells]
-        for i in range(len(clean_cells) - 1):
-            k = clean_cells[i].rstrip(":")
-            v = clean_cells[i + 1]
-            if k and v and any(k.lower() in aliases for aliases in _METRIC_ALIASES.values()):
-                raw_metrics[k] = v
+        # Extraction des métriques et de la table Transactions / Deals des rapports HTML MT5
+        all_rows = re.findall(r"<tr[^>]*>(.*?)</tr>", text, flags=re.IGNORECASE | re.DOTALL)
+        deal_headers: list[str] | None = None
+        for r in all_rows:
+            raw_cells = re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", r, flags=re.IGNORECASE | re.DOTALL)
+            clean = [re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", c))).strip() for c in raw_cells]
+            if not any(clean):
+                continue
+            for i in range(len(clean) - 1):
+                k = clean[i].rstrip(":")
+                v = clean[i + 1]
+                if k and v and any(k.lower() in aliases for aliases in _METRIC_ALIASES.values()):
+                    raw_metrics[k] = v
+            low = [c.lower() for c in clean]
+            if deal_headers is None and len(clean) >= 8 and ("profit" in low) and ("ordre" in low or "order" in low or "deal" in low or "opération" in low):
+                deal_headers = clean
+                continue
+            if deal_headers is not None and len(clean) >= len(deal_headers) - 2 and re.match(r"^\d{4}\.\d{2}\.\d{2}", clean[0]):
+                rec = {deal_headers[idx]: (clean[idx] if idx < len(clean) else "") for idx in range(len(deal_headers))}
+                trades.append(rec)
 
     if not raw_metrics:
         raise VpsError("aucune métrique MT5 reconnue dans le rapport")
@@ -1393,7 +1519,12 @@ _PROTECTED_REMOTE_PATHS = {
 
 
 def _ps_encoded(script: str) -> str:
-    wrapped = "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;$OutputEncoding=[System.Text.Encoding]::UTF8;" + script
+    wrapped = (
+        "$ProgressPreference='SilentlyContinue';"
+        "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8;"
+        "$OutputEncoding=[System.Text.Encoding]::UTF8;"
+        + script
+    )
     b64 = base64.b64encode(wrapped.encode("utf-16le")).decode("ascii")
     return f"powershell -NoProfile -EncodedCommand {b64}"
 
@@ -1625,7 +1756,7 @@ def upload_file_to_vps(
         mkdir_remote(dst_dir)
 
         t0 = time.monotonic()
-        argv = build_scp_argv(cfg, str(src_file), f"{target}:{remote_dest}")
+        argv = build_scp_argv(cfg, str(src_file), f"{target}:{_scp_remote_path(remote_dest, is_win)}")
         try:
             r = subprocess.run(
                 argv,
@@ -1654,10 +1785,45 @@ def upload_file_to_vps(
             tmp_path.unlink(missing_ok=True)
 
 
+def upload_dir_to_vps(local_dir: str, remote_dir: str) -> dict:
+    """Envoie un dossier complet du Mac (tous types de fichiers) vers le VPS via SCP récursif."""
+    cfg = load_config()
+    _require_ready(cfg)
+    is_win = cfg.get("os_type", "windows") == "windows"
+    src_clean = _clean_path_str(local_dir, "dossier local Mac")
+    src_path = Path(os.path.expanduser(src_clean)).resolve()
+    if not src_path.is_dir():
+        raise VpsError(f"dossier Mac introuvable : {src_path}")
+    dst_dir = _clean_path_str(remote_dir or cfg["remote_work_dir"], "dossier cible VPS")
+    mkdir_remote(dst_dir)
+    target = _target_spec(cfg)
+    t0 = time.monotonic()
+    argv = build_scp_argv(cfg, str(src_path), f"{target}:{_scp_remote_path(dst_dir, is_win)}", recursive=True)
+    try:
+        r = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=int(cfg.get("command_timeout") or 900),
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        raise VpsError(f"échec transfert dossier SCP : {exc}") from exc
+    if r.returncode != 0:
+        err = (r.stderr or r.stdout or f"exit {r.returncode}").strip()[:400]
+        raise VpsError(f"échec SCP : {err}")
+    elapsed_ms = round((time.monotonic() - t0) * 1000.0, 1)
+    files_n = sum(1 for p in src_path.rglob("*") if p.is_file())
+    store.log_event("vps:fs", "upload_dir", True, f"{src_path.name} -> {dst_dir} ({files_n} fichiers)")
+    return {"ok": True, "folder": src_path.name, "remote_dir": dst_dir, "files_count": files_n, "elapsed_ms": elapsed_ms}
+
+
 def download_remote_file(remote_path: str) -> Path:
     """Télécharge un fichier du VPS vers `data/vps/downloads/` via SCP et renvoie son Path local."""
     cfg = load_config()
     _require_ready(cfg)
+    is_win = cfg.get("os_type", "windows") == "windows"
     p = _clean_path_str(remote_path, "chemin fichier distant")
     name = Path(p.replace("\\", "/")).name
     if not name or name in {".", ".."} or _SHELL_BAD_RE.search(name):
@@ -1668,7 +1834,7 @@ def download_remote_file(remote_path: str) -> Path:
         raise VpsError("chemin local invalide")
 
     target = _target_spec(cfg)
-    argv = build_scp_argv(cfg, f"{target}:{p}", str(local_file))
+    argv = build_scp_argv(cfg, f"{target}:{_scp_remote_path(p, is_win)}", str(local_file))
     try:
         r = subprocess.run(
             argv,
@@ -1699,7 +1865,7 @@ def import_remote_file(
     local_file = download_remote_file(remote_path)
     try:
         orig_name = Path(remote_path.replace("\\", "/")).name
-        content = local_file.read_text(encoding="utf-8", errors="replace")
+        content = _read_text_auto(local_file)
         return import_result(
             orig_name,
             content,

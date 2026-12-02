@@ -2853,14 +2853,14 @@ VIEWS.vps_files = async (el, { refresh = false } = {}) => {
       <label class="vps-field full"><span>Dossier destination sur le VPS</span>
         <input class="input mono" id="vps-up-dir" name="remote_dir" value="${esc(S.vpsFsPath || cfg.remote_work_dir || "")}" required>
       </label>
-      <div class="vps-field full"><span>Sélectionner ou déposer un fichier depuis votre Mac (via SCP/SSH, max 50 Mo)</span>
-        <div class="vps-drop" id="vps-drop-zone">Cliquez ou déposez un fichier ici (.mq5, .ex5, .set, .py, .csv, .json, .ini…)
+      <div class="vps-field full"><span>AirDrop Mac → Honor (tout type de fichier, sélection multiple, max 50 Mo/fichier)</span>
+        <div class="vps-drop" id="vps-drop-zone">Cliquez ou déposez un ou plusieurs fichiers ici (binaires, .ex5, .mq5, .zip, images, PDF, .py, .set, .csv, .json…)
           <div id="vps-up-chosen" class="mono" style="margin-top:6px;color:var(--ink)"></div>
         </div>
-        <input type="file" id="vps-up-file" style="display:none">
+        <input type="file" id="vps-up-file" multiple style="display:none">
       </div>
-      <label class="vps-field full"><span>Ou chemin direct sur ce Mac (sans passer par le navigateur)</span>
-        <input class="input mono" name="local_path" placeholder="ex: ~/Projets/Thanos/strategies/ma_strat.py">
+      <label class="vps-field full"><span>Ou chemin direct d'un fichier ou dossier sur ce Mac (SCP récursif)</span>
+        <input class="input mono" name="local_path" placeholder="ex: ~/Projets/propfirm research hub/research/ea/propfirm">
       </label>
     </div>
     <div class="vps-actions">
@@ -2884,7 +2884,7 @@ VIEWS.vps_files = async (el, { refresh = false } = {}) => {
         ${card("Explorateur de fichiers du VPS", navBar + table(["Type", "Nom", ">Taille", "Modifié", ">Actions"], entryRows, fsErr ? "Explorateur indisponible." : "Dossier vide."), { tag: fs ? fs.os_type : "ssh" })}
         ${prevCard}
       </div>
-      ${card("Envoyer un fichier du Mac vers le VPS (SCP)", uploadForm, { tag: "SSH / SCP" })}
+      ${card("AirDrop Mac → Honor VPS (SCP)", uploadForm, { tag: "tous types · multi-fichiers" })}
     </div>`;
 
   $("#vps-fs-nav").onsubmit = (e) => {
@@ -2897,19 +2897,22 @@ VIEWS.vps_files = async (el, { refresh = false } = {}) => {
 
   const drop = $("#vps-drop-zone");
   const fileIn = $("#vps-up-file");
-  let pickedFile = null;
-  const setPicked = (f) => {
-    pickedFile = f || null;
-    $("#vps-up-chosen").textContent = pickedFile ? `${pickedFile.name} (${bytes(pickedFile.size)})` : "";
+  let pickedFiles = [];
+  const setPicked = (fileList) => {
+    pickedFiles = fileList ? Array.from(fileList) : [];
+    const totalBytes = pickedFiles.reduce((acc, f) => acc + (f.size || 0), 0);
+    $("#vps-up-chosen").textContent = pickedFiles.length
+      ? `${pickedFiles.length} fichier(s) prêt(s) · ${bytes(totalBytes)} : ${pickedFiles.map((f) => f.name).join(", ")}`
+      : "";
   };
   drop.onclick = () => fileIn.click();
-  fileIn.onchange = (e) => setPicked(e.target.files?.[0]);
+  fileIn.onchange = (e) => setPicked(e.target.files);
   drop.ondragover = (e) => { e.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (e) => {
     e.preventDefault();
     drop.classList.remove("over");
-    if (e.dataTransfer?.files?.[0]) setPicked(e.dataTransfer.files[0]);
+    if (e.dataTransfer?.files?.length) setPicked(e.dataTransfer.files);
   };
 
   $("#vps-up-form").onsubmit = async (e) => {
@@ -2919,26 +2922,32 @@ VIEWS.vps_files = async (el, { refresh = false } = {}) => {
     const localPath = String(fd.get("local_path") || "").trim();
     const stEl = $("#vps-up-status");
     const submitBtn = $("#vps-up-btn");
-    if (!pickedFile && !localPath) { toast("Choisissez un fichier ou indiquez un chemin Mac", true); return; }
+    if (!pickedFiles.length && !localPath) { toast("Choisissez au moins un fichier ou indiquez un chemin Mac", true); return; }
     submitBtn.disabled = true;
-    stEl.textContent = "Transfert SCP en cours…";
     try {
-      let res;
       if (localPath) {
-        res = await post("/api/vps/fs/upload", { remote_dir: remoteDir, local_path: localPath });
+        stEl.textContent = "Transfert SCP en cours…";
+        const res = await post("/api/vps/fs/upload", { remote_dir: remoteDir, local_path: localPath });
+        toast(res.files_count != null
+          ? `Dossier envoyé (${res.files_count} fichiers, ${res.elapsed_ms} ms)`
+          : `Envoyé vers ${res.remote_path} (${res.elapsed_ms} ms)`);
       } else {
-        const b64 = await new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onerror = () => reject(new Error("lecture du fichier impossible"));
-          reader.onload = () => {
-            const s = String(reader.result || "");
-            resolve(s.includes(",") ? s.split(",", 2)[1] : s);
-          };
-          reader.readAsDataURL(pickedFile);
-        });
-        res = await post("/api/vps/fs/upload", { remote_dir: remoteDir, filename: pickedFile.name, content_b64: b64 });
+        for (let idx = 0; idx < pickedFiles.length; idx += 1) {
+          const f = pickedFiles[idx];
+          stEl.textContent = `Envoi ${idx + 1}/${pickedFiles.length} : ${f.name}…`;
+          const b64 = await new Promise((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onerror = () => reject(new Error(`lecture impossible : ${f.name}`));
+            reader.onload = () => {
+              const s = String(reader.result || "");
+              resolve(s.includes(",") ? s.split(",", 2)[1] : s);
+            };
+            reader.readAsDataURL(f);
+          });
+          await post("/api/vps/fs/upload", { remote_dir: remoteDir, filename: f.name, content_b64: b64 });
+        }
+        toast(`${pickedFiles.length} fichier(s) envoyé(s) vers ${remoteDir}`);
       }
-      toast(`Envoyé vers ${res.remote_path} (${res.elapsed_ms} ms)`);
       S.vpsFsPath = remoteDir;
       render({ refresh: true });
     } catch (err) {

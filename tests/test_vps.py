@@ -343,3 +343,37 @@ def test_remote_explorer_upload_and_bootstrap_mocked(vps_env, monkeypatch):
     r_csrf = client.post("/api/vps/fs/upload", json={"remote_dir": r"C:\HoracleVPS", "local_path": str(local_src)},
                          headers={"Origin": "http://127.0.0.1:3001"})
     assert r_csrf.status_code == 403
+
+    # Upload d'un dossier complet + fichier binaire (.ex5)
+    bundle = vps_env / "ea_bundle"
+    bundle.mkdir()
+    (bundle / "Test.ex5").write_bytes(b"\x00\x01\x02EX5BIN")
+    r_dir = client.post("/api/vps/fs/upload", json={"remote_dir": r"C:\HoracleVPS\staging", "local_path": str(bundle)})
+    assert r_dir.status_code == 200 and r_dir.json()["files_count"] == 1
+    assert any("-r" in c for c in calls if c[0] == "scp")
+
+    bin_b64 = base64.b64encode(b"\x89PNG\r\n\x1a\n\x00\x00").decode()
+    r_bin = client.post("/api/vps/fs/upload", json={"remote_dir": r"C:\HoracleVPS\uploads", "filename": "snap.png", "content_b64": bin_b64})
+    assert r_bin.status_code == 200 and r_bin.json()["filename"] == "snap.png"
+    assert vps._scp_remote_path(r"C:\HoracleVPS\a.txt", True) == "/C:/HoracleVPS/a.txt"
+
+
+def test_parse_french_mt5_html_report(vps_env):
+    html_rep = """<!DOCTYPE html><html><body><table>
+      <tr><td>Profit Total Net:</td><td>-41.59</td><td>Solde Drawdown Relatif:</td><td>0.10% (100.09)</td></tr>
+      <tr><td>Profit brut:</td><td>58.50</td><td>Facteur de profit:</td><td>0.58</td></tr>
+      <tr><td>Ratio de Sharpe:</td><td>-0.10</td><td>Nb trades:</td><td>4</td></tr>
+      <tr><td>Positions gagnantes (% du total):</td><td>2 (50.00%)</td></tr>
+      <tr><th>Heure</th><th>Opération</th><th>Symbole</th><th>Type</th><th>Direction</th><th>Volume</th><th>Prix</th><th>Ordre</th><th>Commission</th><th>Echange</th><th>Profit</th><th>Solde</th></tr>
+      <tr><td>2025.10.02 03:04:40</td><td>3</td><td>EURUSD</td><td>buy</td><td>out</td><td>0.1</td><td>1.17350</td><td>3</td><td>0.00</td><td>-0.30</td><td>-4.30</td><td>99 995.40</td></tr>
+      <tr><td>2025.10.14 04:24:40</td><td>7</td><td>EURUSD</td><td>buy</td><td>out</td><td>0.1</td><td>1.15712</td><td>7</td><td>0.00</td><td>-0.10</td><td>31.70</td><td>99 931.51</td></tr>
+    </table></body></html>"""
+    j = vps.import_result("rep.htm", html_rep, title="MT5 FR HTML")
+    assert j["summary"]["net_profit"] == -41.59
+    assert j["summary"]["profit_factor"] == 0.58
+    assert j["summary"]["sharpe_ratio"] == -0.1
+    assert j["summary"]["max_drawdown_pct"] == 0.1
+    assert j["summary"]["total_trades"] == 4
+    assert j["summary"]["win_rate_pct"] == 50.0
+    det = vps.get_job_detail(j["job_uid"])
+    assert det["trades_preview"]["total_rows"] == 2

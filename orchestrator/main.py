@@ -897,13 +897,18 @@ async def vps_fs_mkdir(request: Request):
 @app.post("/api/vps/fs/upload")
 async def vps_fs_upload(request: Request):
     b = await _json(request)
+    remote_dir = str(b.get("remote_dir") or "")
+    local_dir = str(b.get("local_dir") or "").strip()
+    local_path = str(b.get("local_path") or "").strip()
     try:
+        if local_dir or (local_path and Path(os.path.expanduser(local_path)).is_dir()):
+            return await asyncio.to_thread(vps.upload_dir_to_vps, local_dir or local_path, remote_dir)
         return await asyncio.to_thread(
             vps.upload_file_to_vps,
-            str(b.get("remote_dir") or ""),
+            remote_dir,
             str(b.get("filename") or ""),
             content_b64=str(b.get("content_b64") or ""),
-            local_path=str(b.get("local_path") or ""),
+            local_path=local_path,
         )
     except vps.VpsError as e:
         raise HTTPException(400, str(e))
