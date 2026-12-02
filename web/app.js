@@ -2705,9 +2705,38 @@ const APP_STATUS = { saved: "à postuler", applied: "postulé", follow_up_needed
 VIEWS.apply = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("apply") + `<div id="v-body" class="skeleton">Interrogation de l'Apply Tracker…</div>`;
   paintServices();
-  const d = await api(`/api/apply${refresh ? "?refresh=1" : ""}`);
+  const [d, rem] = await Promise.all([
+    api(`/api/apply${refresh ? "?refresh=1" : ""}`),
+    api(`/api/apply/reminder${refresh ? "?refresh=1" : ""}`).catch(() => ({ ok: false })),
+  ]);
   if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Apply Tracker (démarre l'API :8002)"); return; }
   const a = d.analytics || {};
+  const rcfg = rem.config || { enabled: true, daily_target: 2, offers_per_day: 3, spontaneous_per_day: 2, morning_hour: 9, evening_hour: 18 };
+  const picks = rem.picks || [];
+  const spont = rem.spontaneous_picks || [];
+  const spontRows = spont.map((s) => `<tr>
+    <td>${link(s.url, esc(s.name))}<div class="muted">${esc(s.location || "")} · ${esc(s.category || "")}</div></td>
+    <td>${esc(s.target_role || "Stage Finance")}<div class="muted">${esc((s.angle || "").slice(0, 90))}</div></td>
+    <td class="mono">${s.email ? `<a href="mailto:${esc(s.email)}">${esc(s.email)}</a>` : `<span class="muted">Portail / LinkedIn</span>`}</td>
+  </tr>`);
+  const reminderCard = rem.ok ? card(
+    `Rappel quotidien · Objectif ${int(rem.applied_today)}/${int(rem.daily_target)} candidature(s) aujourd'hui`,
+    `<div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between;margin-bottom:10px">
+      <div class="muted" style="font-size:12px">
+        Créneaux automatiques : <b>${String(rcfg.morning_hour).padStart(2, "0")} h ${String(rcfg.morning_minute || 0).padStart(2, "0")}</b> (${int(rcfg.offers_per_day || 3)} offres + ${int(rcfg.spontaneous_per_day ?? 2)} spontanées)
+        + <b>${String(rcfg.evening_hour).padStart(2, "0")} h ${String(rcfg.evening_minute || 0).padStart(2, "0")}</b> si objectif non atteint ·
+        <b>${int((rem.due_follow_ups || []).length)}</b> relance(s) due(s)
+      </div>
+      <div class="vps-actions" style="margin:0">
+        <label class="vps-cb" style="margin:0"><input type="checkbox" id="apply-rem-en" ${rcfg.enabled ? "checked" : ""}> <span>Rappel actif</span></label>
+        <button class="btn btn-sm" type="button" id="apply-rem-send">Envoyer sur Telegram maintenant</button>
+      </div>
+    </div>`
+    + table(OFFER_HEAD, offerRows(picks), "Aucune offre sélectionnée.")
+    + (spont.length ? `<div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--line2)"><div class="muted" style="font-size:11.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;margin-bottom:6px">Candidatures spontanées du jour (${int(spont.length)} boutiques)</div>${table(["Entreprise", "Poste cible & angle", "Contact direct"], spontRows, "")}</div>` : ""),
+    { tag: rcfg.enabled ? "Telegram + macOS" : "en pause" }
+  ) : "";
+
   $("#v-body", el).outerHTML = `
     ${kpis([["Offres disponibles", int(d.total_offers), `${int(d.no_login)} sans login`], [`Nouvelles · ${d.window_days} j`, int(d.new_offers)],
       ["Candidatures", int(a.total_applications), `entretiens ${esc(a.interview_conversion_rate || "—")} · offres ${esc(a.offer_rate || "—")}`],
@@ -2715,6 +2744,7 @@ VIEWS.apply = async (el, { refresh = false } = {}) => {
       ["Moteur", esc(d.ollama ? "Ollama actif" : "Ollama inactif"), esc(d.engine || ""), d.ollama ? "" : "neg"]], "kpi-grid-5")}
     <div class="card-head" style="margin:-4px 0 14px"><span class="muted">Cible : début ${esc(d.target || "—")}</span><div class="card-actions">
       ${(apiDocs("apply") ? btn("API ↗", { act: "open", url: apiDocs("apply") }) : "")}</div></div>
+    ${reminderCard}
     ${card("Meilleures offres (score Qwen)", table(OFFER_HEAD, offerRows(d.top), "Aucune."), { tag: "lu tel quel dans /api/digest" })}
     <div class="grid-2">
       ${card("Pépites (desks adjacents)", table(OFFER_HEAD.slice(0, 4), d.gems.map((o) => `<tr><td>${link(o.url, esc(o.title))}<div class="muted">${esc(o.company)}</div></td>
@@ -2728,6 +2758,24 @@ VIEWS.apply = async (el, { refresh = false } = {}) => {
       ${card("Dernières offres", table(OFFER_HEAD, offerRows(d.latest), "Aucune."))}
       ${card("Plateformes", table(["Plateforme", ">Offres"], Object.entries(d.platforms).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${int(v)}</td></tr>`)))}
     </div>`;
+
+  if ($("#apply-rem-en", el)) {
+    $("#apply-rem-en", el).onchange = async (e) => {
+      try {
+        await post("/api/apply/reminder", { enabled: e.target.checked });
+        toast(e.target.checked ? "Rappel quotidien activé" : "Rappel quotidien mis en pause");
+        render();
+      } catch (err) { toast(err.message, true); }
+    };
+  }
+  if ($("#apply-rem-send", el)) {
+    $("#apply-rem-send", el).onclick = async () => {
+      try {
+        const r = await post("/api/apply/reminder/send", {});
+        toast(r.telegram?.ok ? "Rappel envoyé sur Telegram" : "Rappel affiché (Telegram non actif)");
+      } catch (err) { toast(err.message, true); }
+    };
+  }
 };
 
 // ── Live : Track Record (relevés MT5 du VPS) ──────────────────────────────────
@@ -2791,40 +2839,164 @@ async function trackDetail(login) {
     { tag: esc(`${d.server || ""} · ${d.reporter ? "reporter " + d.reporter : ""}`) })}`;
 }
 
+function fmtMetric(val, suffix = "", digits = 2) {
+  if (val == null || Number.isNaN(Number(val))) return "—";
+  return `${num(val, digits)}${suffix}`;
+}
+
+function fmtPf(m) {
+  if (!m) return "—";
+  if (m.pf_infinite) return "∞";
+  return m.profit_factor != null ? num(m.profit_factor, 2) : "—";
+}
+
+function renderLiveAccountDetail(box, acc) {
+  if (!box || !acc) return;
+  const m = acc.metrics || {};
+  const ccy = acc.currency || "USD";
+  const posRows = (acc.open_positions || []).map((p) => `<tr>
+    <td><b>${esc(p.symbol)}</b></td><td>${esc(p.type)}</td><td class="r">${num(p.volume, 2)}</td>
+    <td class="r">${esc(p.price_open)}</td><td class="r">${esc(p.price_current)}</td>
+    <td class="r">${esc(p.sl || "—")} / ${esc(p.tp || "—")}</td>
+    <td class="r ${sign(p.profit)}">${num(p.profit, 2)} ${esc(ccy)}</td>
+    <td class="muted">${esc(p.comment || (p.magic ? `magic:${p.magic}` : "—"))}</td>
+  </tr>`);
+  const stratRows = (m.strategies || []).map((s) => `<tr>
+    <td><b>${esc(s.strategy)}</b></td><td class="r">${int(s.trades)}</td>
+    <td class="r ${sign(s.net)}">${num(s.net, 2)}</td>
+    <td class="r">${s.win_rate_pct != null ? `${num(s.win_rate_pct, 1)}%` : "—"}</td>
+    <td class="r">${s.profit_factor === "∞" ? "∞" : (s.profit_factor != null ? num(s.profit_factor, 2) : "—")}</td>
+  </tr>`);
+  const tradeRows = (acc.recent_trades || []).map((t) => `<tr>
+    <td class="nowrap muted">${esc(t.date || "—")}</td>
+    <td><b>${esc(t.symbol)}</b></td><td>${esc(t.type)}</td><td class="r">${num(t.volume, 2)}</td>
+    <td class="r ${sign(t.net)}">${t.net >= 0 ? "+" : ""}${num(t.net, 2)}</td>
+    <td class="muted">${esc(t.comment || "—")}</td>
+  </tr>`);
+
+  box.innerHTML = card(
+    `Détail · ${acc.label} (#${acc.login})`,
+    `${kpis([
+      ["Solde / Équité", `${num(m.balance, 2)} ${ccy}`, `équité ${num(m.equity, 2)} · fl. ${num(m.floating, 2)}`, sign(m.floating)],
+      ["Net Profit", `${m.net_profit >= 0 ? "+" : ""}${num(m.net_profit, 2)} ${ccy}`, `rendement ${m.return_pct != null ? `${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%` : "—"}`, sign(m.net_profit)],
+      ["Profit Factor", fmtPf(m), `${int(m.trades_count)} trades · win ${m.win_rate_pct != null ? `${num(m.win_rate_pct, 1)}%` : "—"}`],
+      ["Sharpe / Sortino", fmtMetric(m.sharpe), `Sortino ${fmtMetric(m.sortino)} · Calmar ${fmtMetric(m.calmar)}`],
+      ["Max Drawdown", m.max_dd_pct ? `-${num(m.max_dd_pct, 2)}%` : "0.00%", `-${num(m.max_dd_usd, 2)} ${ccy} · Recov. ${fmtMetric(m.recovery_factor)}`, m.max_dd_pct > 0 ? "neg" : ""],
+      ["VaR 95% (1j) / CVaR", m.var_95_usd != null ? `-${num(m.var_95_usd, 2)} ${ccy}` : "—", `VaR95 ${fmtMetric(m.var_95_pct, "%")} · VaR99 ${fmtMetric(m.var_99_pct, "%")} · CVaR ${fmtMetric(m.cvar_95_pct, "%")}`, m.var_95_usd ? "warn" : ""],
+    ], "kpi-grid-6")}
+    <div class="muted" style="font-size:12px;margin:-4px 0 12px">
+      Capital initial : <b>${num(m.initial_balance, 2)} ${esc(ccy)}</b> ·
+      Gross Profit : <b class="pos">+${num(m.gross_profit, 2)}</b> ·
+      Gross Loss : <b class="neg">${num(m.gross_loss, 2)}</b> ·
+      Gain moy. : <b>${fmtMetric(m.avg_win)}</b> · Perte moy. : <b>${fmtMetric(m.avg_loss)}</b> ·
+      Payoff : <b>${fmtMetric(m.payoff_ratio)}</b> · Expectancy : <b>${fmtMetric(m.expectancy)}</b> ·
+      Volatilité ann. : <b>${fmtMetric(m.volatility_ann_pct, "%")}</b>
+      ${m.trading_days < 2 ? ` · <span class="warn">Sharpe/VaR disponibles dès ≥ 2 jours tradés (${int(m.trading_days)} actuellement)</span>` : ""}
+    </div>
+    <div class="grid-2">
+      ${card("Positions ouvertes", table(["Symbole", "Sens", ">Lots", ">Entrée", ">Actuel", ">SL / TP", ">P&L", "Stratégie"], posRows, "Aucune position ouverte."))}
+      ${card("Performance par stratégie (comment / magic)", table(["Stratégie", ">Trades", ">Net", ">Win %", ">PF"], stratRows, "Aucun trade clôturé."))}
+    </div>
+    ${card("20 derniers trades clôturés", table(["Date", "Symbole", "Sens", ">Lots", ">Net", "Stratégie / Commentaire"], tradeRows, "Aucun trade clôturé enregistré."))}`,
+    { tag: `${acc.server || "MT5"} · ${acc.account_type || ""} · ${acc.online ? "en ligne" : "terminal fermé"}` }
+  );
+}
+
 VIEWS.track = async (el, { refresh = false } = {}) => {
-  el.innerHTML = servicesCard("track") + `<div id="v-body" class="skeleton">Lecture du Track Record…</div><div id="track-detail"></div>`;
+  el.innerHTML = servicesCard("track") + `<div id="v-body" class="skeleton">Calcul du Track Record multi-comptes…</div><div id="track-detail"></div>`;
   paintServices();
-  const d = await api(`/api/track${refresh ? "?refresh=1" : ""}`);
-  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Track Record (démarre l'API :8840)"); return; }
+  const d = await api(`/api/track/live${refresh ? "?refresh=1" : ""}`);
+  if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "Track Record Live"); return; }
+
   const accs = d.accounts || [];
-  const real = accs.filter((a) => !a.synthetic && a.kind !== "tester");
-  const margins = real.map((a) => a.rules && a.rules.daily && a.rules.daily.distance_pct).filter((x) => x != null);
-  const breached = real.filter((a) => a.rules && ((a.rules.daily && a.rules.daily.breached) || (a.rules.max && a.rules.max.breached))).length;
-  const mute = real.filter((a) => a.stale).length;
-  const ing = d.ingest || {};
-  const notes = [];
-  if (d.source === "cache") notes.push(`<div class="note note-warn">API Track Record éteinte : dernière lecture ${esc(ago(d.read_at))}.</div>`);
-  if (d.ingest_error) notes.push(`<div class="note note-bad">Ingestion : ${esc(d.ingest_error)}</div>`);
-  if (!accs.length) notes.push(`<div class="note note-info">Aucun relevé reçu pour l'instant. Le pont s'installe sur le VPS
-    (<span class="mono">docs/PONT_VPS.md</span> du dépôt Track Record) ; côté Mac, Syncthing dépose les relevés dans
-    <span class="mono">~/Projets/Horacle Track Record/data/inbox/vps-1/</span>.</div>`);
-  if (d.missing && d.missing.length) notes.push(`<div class="note note-warn">Déclarés dans <span class="mono">accounts.yaml</span> sans relevé :
-    ${d.missing.map((m) => `${esc(m.label || "")} <span class="mono">${esc(m.login)}</span>`).join(", ")}.</div>`);
-  const strat = (d.strategies || []).map((x) => `<tr><td class="mono">${esc(x.strategy)}</td><td>${esc(x.name || "")}<div class="muted">${esc(x.source || "")}</div></td>
-    <td class="r">${int(x.trades)}</td><td class="r">${int(x.open)}</td><td class="r ${sign(x.net)}">${num(x.net)}</td><td class="r">${pct(x.win_rate, 0)}</td>
-    <td class="r">${num(x.profit_factor)}</td><td class="r">${num(x.avg)}</td><td class="mono muted">${esc((x.accounts || []).join(", "))}</td></tr>`);
-  const errs = (d.errors || []).map((e) => `<tr><td class="mono muted cut" title="${esc(e.path)}">${esc(String(e.path).replace(/^\/Users\/[^/]+/, "~"))}</td><td class="neg">${esc(e.msg)}</td><td class="nowrap muted">${esc(ago(e.at))}</td></tr>`);
-  $("#v-body", el).outerHTML = `${notes.join("")}
-    ${kpis([["Comptes suivis", int(real.length), accs.length > real.length ? `${accs.length - real.length} de test` : ""],
-      ["Muets", int(mute), "relevé > 3 min", mute ? "neg" : ""],
-      ["Règle violée", int(breached), "journalière ou perte max", breached ? "neg" : ""],
-      ["Marge journalière min.", margins.length ? pct(Math.min(...margins), 2) : "—", "équité − plancher du jour", margins.length && Math.min(...margins) < 0.01 ? "warn" : ""],
-      ["Ingestion", ing.at ? esc(ago(ing.at)) : "—", ing.files != null ? `${int(ing.files)} fichier(s) lus` : ""]], "kpi-grid-5")}
-    ${card("Comptes", table(["Compte", "Firme · phase", "Relevé", ">Solde", ">Équité", ">Jour", ">TWR", ">Creux", ">Marge jour", ">Marge max", "Objectif", ">Écart"],
-      trackRows(accs), "Aucun compte."), { tag: "lu tel quel dans le Track Record · heure serveur MT5" })}
-    ${card("Stratégies en live", table(["Stratégie", "Nom", ">Trades", ">Ouverts", ">Net", ">Gagnants", ">PF", ">Moy.", "Comptes"], strat, "Aucun trade relevé."),
-      { tag: "magic → stratégie : config/strategies.yaml" })}
-    ${errs.length ? card("Fichiers illisibles", table(["Fichier", "Erreur", "Quand"], errs)) : ""}`;
+  const gl = d.global || {};
+  const gm = gl.metrics || {};
+
+  const accRows = accs.map((a) => {
+    const m = a.metrics || {};
+    const statusBadge = a.online
+      ? `<span class="badge pos">En ligne</span>`
+      : `<span class="badge warn">Terminal fermé</span>`;
+    const typeBadge = `<span class="badge ${a.account_type === "Réel" ? "pos" : ""}">${esc(a.account_type || "Démo")}</span>`;
+    return `<tr>
+      <td><a href="#track" class="tr-pick" data-login="${esc(a.login)}"><b>${esc(a.label)}</b></a>
+        <div class="muted mono">#${esc(a.login)} · ${esc(a.server || "—")}</div></td>
+      <td>${typeBadge} ${statusBadge}</td>
+      <td class="r mono">${num(m.initial_balance, 0)} <span class="muted">${esc(a.currency)}</span></td>
+      <td class="r mono"><b>${num(m.equity, 2)}</b><div class="muted" style="font-size:11px">Solde ${num(m.balance, 2)}</div></td>
+      <td class="r mono ${sign(m.net_profit)}"><b>${m.net_profit >= 0 ? "+" : ""}${num(m.net_profit, 2)}</b>
+        <div class="muted" style="font-size:11px">${m.return_pct != null ? `${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%` : "—"}</div></td>
+      <td class="r mono">${int(m.trades_count)}<div class="muted" style="font-size:11px">${m.win_rate_pct != null ? `${num(m.win_rate_pct, 0)}% win` : "—"}</div></td>
+      <td class="r mono"><b>${fmtPf(m)}</b></td>
+      <td class="r mono">${fmtMetric(m.sharpe)}<div class="muted" style="font-size:11px">Sort. ${fmtMetric(m.sortino)}</div></td>
+      <td class="r mono ${m.max_dd_pct > 0 ? "neg" : ""}">${m.max_dd_pct ? `-${num(m.max_dd_pct, 2)}%` : "0.00%"}</td>
+      <td class="r mono">${m.var_95_usd != null ? `-${num(m.var_95_usd, 0)}` : "—"}<div class="muted" style="font-size:11px">${fmtMetric(m.var_95_pct, "%")} · CVaR ${fmtMetric(m.cvar_95_pct, "%")}</div></td>
+    </tr>`;
+  });
+
+  const importForm = `<form id="tr-import-form" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+    <label class="vps-field"><span>Compte</span>
+      <select class="input" name="login">
+        ${accs.map((a) => `<option value="${esc(a.login)}">${esc(a.label)} (#${esc(a.login)})</option>`).join("")}
+      </select>
+    </label>
+    <label class="vps-field"><span>Relevé MT5 (.html / .xml / .csv)</span>
+      <input class="input" type="file" name="file" accept=".html,.htm,.xml,.csv">
+    </label>
+    <button class="btn btn-sm" type="submit">Importer l'historique</button>
+  </form>`;
+
+  $("#v-body", el).outerHTML = `
+    <div class="card-head" style="margin:0 0 10px">
+      <span class="muted">Agrégation temps réel : <b>${int(gl.online_count)}/${int(gl.accounts_count)}</b> compte(s) en ligne · <b>${int(gl.open_positions_count)}</b> position(s) ouverte(s)</span>
+      <div class="card-actions"><button class="btn btn-sm btn-ghost" type="button" id="tr-refresh-btn">Actualiser historique MT5 (--history)</button></div>
+    </div>
+    ${kpis([
+      ["Équité Globale", num(gm.equity, 2), `capital départ ${num(gm.initial_balance, 0)} · fl. ${num(gm.floating, 2)}`, sign(gm.floating)],
+      ["Net Profit Global", `${gm.net_profit >= 0 ? "+" : ""}${num(gm.net_profit, 2)}`, `rendement ${gm.return_pct != null ? `${gm.return_pct >= 0 ? "+" : ""}${num(gm.return_pct, 2)}%` : "—"}`, sign(gm.net_profit)],
+      ["Profit Factor Global", fmtPf(gm), `${int(gm.trades_count)} trades · win ${gm.win_rate_pct != null ? `${num(gm.win_rate_pct, 1)}%` : "—"}`],
+      ["Sharpe Global", fmtMetric(gm.sharpe), `Sortino ${fmtMetric(gm.sortino)} · Calmar ${fmtMetric(gm.calmar)}`],
+      ["Max Drawdown Global", gm.max_dd_pct ? `-${num(gm.max_dd_pct, 2)}%` : "0.00%", `-${num(gm.max_dd_usd, 2)} · Recov. ${fmtMetric(gm.recovery_factor)}`, gm.max_dd_pct > 0 ? "neg" : ""],
+      ["VaR 95% (1j) / CVaR", gm.var_95_usd != null ? `-${num(gm.var_95_usd, 2)}` : "—", `VaR95 ${fmtMetric(gm.var_95_pct, "%")} · VaR99 ${fmtMetric(gm.var_99_pct, "%")} · CVaR ${fmtMetric(gm.cvar_95_pct, "%")}`, gm.var_95_usd ? "warn" : ""],
+    ], "kpi-grid-6")}
+    ${card("Track Record par compte (Fond propre, FTMO Free Trial, FTMO 100k × 2)",
+      table(["Compte", "Type · État", ">Départ", ">Équité / Solde", ">Net Profit", ">Trades", ">PF", ">Sharpe", ">Max DD", ">VaR 95% (1j)"], accRows, "Aucun compte."),
+      { tag: `cliquer un compte pour le détail · mis à jour ${ago(d.updated_at)}` })}
+    ${card("Importer un relevé MT5 pour un compte hors ligne (ex. Fond propre Blueberry)", importForm, { tag: "HTML / XML / CSV MT5" })}`;
+
+  const detailBox = $("#track-detail", el);
+  const selected = accs.find((a) => String(a.login) === String(S.trackLogin))
+    || accs.find((a) => (a.metrics?.trades_count || 0) > 0 || (a.open_positions || []).length > 0)
+    || accs[0];
+  if (selected) {
+    S.trackLogin = selected.login;
+    renderLiveAccountDetail(detailBox, selected);
+  }
+
+  el.querySelectorAll(".tr-pick").forEach((a) => {
+    a.onclick = (e) => {
+      e.preventDefault();
+      S.trackLogin = a.dataset.login;
+      const found = accs.find((x) => String(x.login) === String(S.trackLogin));
+      if (found) renderLiveAccountDetail(detailBox, found);
+    };
+  });
+
+  $("#tr-refresh-btn", el).onclick = () => render({ refresh: true });
+
+  $("#tr-import-form", el).onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const file = fd.get("file");
+    if (!file || !file.name) { toast("Sélectionnez un relevé MT5 (.html, .xml ou .csv)", true); return; }
+    try {
+      const content = await file.text();
+      await post("/api/track/live/import", { login: fd.get("login"), filename: file.name, content });
+      toast("Relevé importé dans le Track Record");
+      S.trackLogin = fd.get("login");
+      render();
+    } catch (err) { toast(err.message, true); }
+  };
 };
 
 // ── Investissement : Allocations, Monte Carlo, Positions & Veille hebdo ─────
@@ -3163,9 +3335,20 @@ function vpsHeaderKpis(d) {
 
 VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture de la configuration SSH locale…</div>`;
-  const d = await api(`/api/vps${refresh ? "?refresh=1" : ""}`);
+  const [d, tgRes, posRes, nodesRes] = await Promise.all([
+    api(`/api/vps${refresh ? "?refresh=1" : ""}`),
+    api("/api/vps/telegram").catch(() => ({ telegram: {} })),
+    api(`/api/vps/positions${refresh ? "?refresh=true" : ""}`).catch(() => ({ accounts: [], totals: {} })),
+    api("/api/vps/nodes").catch(() => ({ nodes: [], ovh_setup_command: "" })),
+  ]);
   if (!d.ok) { $("#v-body", el).outerHTML = failed(d, "VPS"); return; }
   const cfg = d.config || {};
+  const tg = tgRes.telegram || {};
+  const accounts = posRes.accounts || [];
+  const totals = posRes.totals || {};
+  const nodes = nodesRes.nodes || [];
+  const ovhNode = nodes.find((n) => n.id === "ovh") || { id: "ovh", label: "OVHCloud VPS (FTMO Réel)", host: "100.115.89.1", port: 22, user: "Administrator", identity_file: "~/.ssh/honor_horacle", poll_seconds: 300, expected_accounts: 2, account_labels: ["OVH · FTMO Réel #1 (100k)", "OVH · FTMO Réel #2 (100k)"], enabled: true };
+  const ovhSetupCmd = nodesRes.ovh_setup_command || "";
   const st = d.status || {};
   const env = d.ssh_env || {};
   const tunnels = d.tunnels || [];
@@ -3263,11 +3446,96 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
     <button class="btn btn-sm" type="submit">Ajouter un tunnel</button>
   </form>`;
 
+  const tgForm = `<form id="vps-tg-form" style="margin-top:8px">
+    <div class="vps-form-grid">
+      <label class="vps-field full"><span>Bot Token (@BotFather)</span><input class="input mono" name="bot_token" placeholder="123456789:AA..." value="${esc(tg.token_preview || "")}"></label>
+      <label class="vps-field full"><span>Chat ID (laisser vide pour auto-détection après un message au bot)</span><input class="input mono" name="chat_id" placeholder="ex: 123456789" value="${esc(tg.chat_id || "")}"></label>
+    </div>
+    <label class="vps-cb"><input type="checkbox" name="enabled" ${tg.enabled ? "checked" : ""}> <span>Activer les notifications Telegram</span></label>
+    <label class="vps-cb"><input type="checkbox" name="notify_open" ${tg.notify_open !== false ? "checked" : ""}> <span>Notifier à l'ouverture d'une position</span></label>
+    <label class="vps-cb"><input type="checkbox" name="notify_close" ${tg.notify_close !== false ? "checked" : ""}> <span>Notifier à la clôture d'une position</span></label>
+    <label class="vps-cb"><input type="checkbox" name="notify_watchdog" ${tg.notify_watchdog !== false ? "checked" : ""}> <span>Watchdog MT5 / AutoTrading / SSH</span></label>
+    <label class="vps-cb"><input type="checkbox" name="notify_daily" ${tg.notify_daily !== false ? "checked" : ""}> <span>Résumé quotidien à 22 h 15</span></label>
+    <label class="vps-cb"><input type="checkbox" name="notify_jobs" ${tg.notify_jobs !== false ? "checked" : ""}> <span>Fin de backtest / compilation MT5</span></label>
+    <div class="vps-actions">
+      <button class="btn btn-sm" type="submit">Enregistrer Telegram</button>
+      <button class="btn btn-sm btn-ghost" type="button" id="vps-tg-test">Tester Telegram</button>
+    </div>
+  </form>`;
+
+  const accRows = accounts.map((a) => {
+    const typeCls = a.account_type === "Réel" ? "pos" : "";
+    const statusBadge = a.online
+      ? `<span class="badge pos">En ligne</span>`
+      : `<span class="badge warn" title="${esc(a.error || "")}">Hors ligne</span>`;
+    const balTxt = a.balance != null ? `${num(a.balance, 2)} $` : "—";
+    const eqTxt = a.equity != null ? `${num(a.equity, 2)} $` : "—";
+    const fl = Number(a.floating_pnl || 0);
+    const flCls = fl > 0 ? "pos" : fl < 0 ? "neg" : "muted";
+    const posList = (a.positions || []).length
+      ? a.positions.map((p) => `<div><b>${esc(p.symbol)}</b> ${esc(p.type)} ${num(p.volume, 2)} · <span class="${p.profit >= 0 ? "pos" : "neg"}">${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} $</span></div>`).join("")
+      : `<span class="muted">${a.online ? "Aucune position" : esc((a.error || "en attente SSH").slice(0, 55))}</span>`;
+    const cad = a.poll_seconds >= 60 ? `${Math.round(a.poll_seconds / 60)} min` : `${int(a.poll_seconds)} s`;
+    const atTxt = a.online ? (a.trade_allowed ? "AutoTrading OUI" : `<span class="neg">AutoTrading NON</span>`) : "—";
+    return `<tr>
+      <td><b>${esc(a.label || a.node_label)}</b><div class="muted" style="font-size:11px">${esc(a.node_label)} · poll ${esc(cad)}</div></td>
+      <td class="mono">${a.login ? `#${esc(a.login)}` : "—"}<div class="muted" style="font-size:11px">${esc(a.server || "—")}</div></td>
+      <td><span class="badge ${typeCls}">${esc(a.account_type || "Démo")}</span></td>
+      <td class="r mono"><b>${esc(eqTxt)}</b><div class="muted" style="font-size:11px">Solde ${esc(balTxt)}</div></td>
+      <td class="r mono ${flCls}">${a.online ? `${fl >= 0 ? "+" : ""}${num(fl, 2)} $` : "—"}</td>
+      <td>${posList}</td>
+      <td>${statusBadge}<div class="muted" style="font-size:11px">${atTxt}</div></td>
+    </tr>`;
+  });
+
+  const accountsCard = card(
+    "Statut de tous les comptes MT5 (Honor + OVHCloud)",
+    `<div class="vps-actions" style="margin-bottom:10px;justify-content:space-between;align-items:center">
+      <div class="muted" style="font-size:12px">
+        <b>${int(totals.online_count || 0)}/${int(totals.accounts_count || accounts.length)}</b> compte(s) en ligne ·
+        Solde total : <b>${num(totals.balance || 0, 2)} $</b> ·
+        Équité totale : <b>${num(totals.equity || 0, 2)} $</b> ·
+        Positions : <b>${int(totals.positions_count || 0)}</b>
+      </div>
+      <button class="btn btn-sm btn-ghost" type="button" id="vps-refresh-accounts">Actualiser les comptes</button>
+    </div>`
+    + table(["Compte / VPS", "Numéro & Serveur", "Type", ">Équité / Solde", ">PnL flottant", "Positions en cours", "État"], accRows, "Aucun compte MT5 détecté."),
+    { tag: `vérifié ${ago(posRes.checked_at)}` }
+  );
+
+  const ovhForm = `<form id="vps-ovh-form" style="margin-top:6px">
+    <div class="vps-form-grid">
+      <label class="vps-field"><span>Nom du nœud</span><input class="input" name="label" value="${esc(ovhNode.label)}"></label>
+      <label class="vps-field"><span>Hôte Tailscale / IP</span><input class="input mono" name="host" value="${esc(ovhNode.host)}"></label>
+      <label class="vps-field"><span>Utilisateur SSH Windows</span><input class="input mono" name="user" value="${esc(ovhNode.user)}"></label>
+      <label class="vps-field"><span>Cadence d'actualisation</span>
+        <select class="input" name="poll_seconds">
+          <option value="300" ${Number(ovhNode.poll_seconds) === 300 ? "selected" : ""}>Toutes les 5 min (300 s)</option>
+          <option value="600" ${Number(ovhNode.poll_seconds) === 600 ? "selected" : ""}>Toutes les 10 min (600 s)</option>
+          <option value="60" ${Number(ovhNode.poll_seconds) === 60 ? "selected" : ""}>Toutes les 60 s</option>
+        </select>
+      </label>
+      <label class="vps-field"><span>Clé privée SSH</span><input class="input mono" name="identity_file" value="${esc(ovhNode.identity_file)}"></label>
+      <label class="vps-field"><span>Nb instances MT5 attendues</span><input class="input mono" type="number" name="expected_accounts" min="1" max="10" value="${esc(ovhNode.expected_accounts ?? 2)}"></label>
+      <label class="vps-field full"><span>Noms des comptes (séparés par virgule)</span><input class="input" name="account_labels" value="${esc((ovhNode.account_labels || []).join(", "))}"></label>
+    </div>
+    <label class="vps-cb"><input type="checkbox" name="enabled" ${ovhNode.enabled ? "checked" : ""}> <span>Activer la surveillance SSH du VPS OVHCloud</span></label>
+    <div class="vps-actions">
+      <button class="btn btn-sm" type="submit">Enregistrer OVHCloud</button>
+      <button class="btn btn-sm btn-ghost" type="button" id="vps-ovh-test">Tester SSH OVHCloud</button>
+    </div>
+    ${ovhSetupCmd ? `<details style="margin-top:10px"><summary class="muted" style="cursor:pointer;font-size:11.5px">Script PowerShell d'installation (1 seule fois en RDP sur OVHCloud)</summary><pre class="vps-pre" style="margin-top:6px;font-size:11px">${esc(ovhSetupCmd)}</pre></details>` : ""}
+  </form>`;
+
   $("#v-body", el).outerHTML = `
     ${vpsHeaderKpis(d)}
+    ${accountsCard}
     ${bannerNote}
     <div class="vps-grid">
-      ${card("Configuration du pont SSH", cfgForm, { tag: "data/vps/config.json · 0o600" })}
+      <div>
+        ${card("Configuration du pont SSH (Honor principal)", cfgForm, { tag: "data/vps/config.json · 0o600" })}
+        ${card("VPS OVHCloud · 2 comptes FTMO Réel 100k", ovhForm, { tag: ovhNode.host })}
+      </div>
       <div>
         ${card("Commande SSH durcie & environnement local", `
           <div class="muted" style="font-size:12px;margin-bottom:8px">Binaire : <span class="mono">${esc(env.ssh_bin || "absent")}</span> ·
@@ -3278,6 +3546,7 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
         `, { tag: "OpenSSH" })}
         ${healthBox}
         ${procBox}
+        ${card("Alertes Telegram · Multi-comptes (@honorvpsbot)", tgForm, { tag: tg.ready ? "actif" : "à configurer" })}
         ${card("Tunnels Port-Forwarding (ssh -N -L)",
           table(["Tunnel", "Redirection", "État", "PID", ">Actions"], tunRows, "Aucun tunnel configuré.") + tunForm,
           { tag: "127.0.0.1 uniquement" })}
@@ -3314,6 +3583,65 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
       });
       toast("Tunnel ajouté");
       render({ refresh: true });
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-tg-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    try {
+      const r = await post("/api/vps/telegram", {
+        bot_token: fd.get("bot_token"),
+        chat_id: fd.get("chat_id"),
+        enabled: e.target.querySelector('[name="enabled"]').checked,
+        notify_open: e.target.querySelector('[name="notify_open"]').checked,
+        notify_close: e.target.querySelector('[name="notify_close"]').checked,
+        notify_watchdog: e.target.querySelector('[name="notify_watchdog"]').checked,
+        notify_daily: e.target.querySelector('[name="notify_daily"]').checked,
+        notify_jobs: e.target.querySelector('[name="notify_jobs"]').checked,
+      });
+      toast(r.telegram?.ready ? "Telegram configuré et prêt" : "Configuration Telegram enregistrée");
+      render({ refresh: true });
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-tg-test").onclick = async () => {
+    try {
+      await post("/api/vps/telegram/test", {});
+      toast("Message test envoyé sur Telegram");
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-refresh-accounts").onclick = async () => {
+    toast("Actualisation des comptes VPS en cours…");
+    await render({ refresh: true });
+  };
+
+  $("#vps-ovh-form").onsubmit = async (e) => {
+    e.preventDefault();
+    const fd = new FormData(e.target);
+    const labels = String(fd.get("account_labels") || "").split(",").map((s) => s.trim()).filter(Boolean);
+    try {
+      await post("/api/vps/nodes", {
+        id: "ovh",
+        label: fd.get("label"),
+        host: fd.get("host"),
+        user: fd.get("user"),
+        poll_seconds: Number(fd.get("poll_seconds") || 300),
+        identity_file: fd.get("identity_file"),
+        expected_accounts: Number(fd.get("expected_accounts") || 2),
+        account_labels: labels,
+        enabled: e.target.querySelector('[name="enabled"]').checked,
+      });
+      toast("Configuration OVHCloud enregistrée");
+      render({ refresh: true });
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#vps-ovh-test").onclick = async () => {
+    try {
+      const r = await post("/api/vps/nodes/ovh/test", {});
+      toast(r.ok ? `OVHCloud SSH OK (${r.latency_ms} ms)` : `OVHCloud SSH : ${r.detail}`, !r.ok);
     } catch (err) { toast(err.message, true); }
   };
 };
@@ -4256,10 +4584,49 @@ async function pollStale() {
   S.staleTimer = setTimeout(pollStale, 60000);
 }
 
+// ── positions MT5 VPS : notification sur toutes les pages si au moins une position est ouverte ─────────────
+async function pollVpsPositions() {
+  clearTimeout(S.vpsPosTimer);
+  const bar = $("#vps-pos-bar");
+  try {
+    const d = await api("/api/vps/positions");
+    const pos = d.positions || [];
+    const uid = (p) => `${p.node_id || "honor"}:${p.account_login || ""}:${p.ticket}`;
+    const tickets = new Set(pos.map(uid));
+    if (S.vpsPosTickets) {
+      const opened = pos.filter((p) => !S.vpsPosTickets.has(uid(p)));
+      if (opened.length) {
+        toast(`VPS MT5 : ${opened.length} nouvelle(s) position(s) (${opened.map((p) => `[${p.account_label || p.node_id}] ${p.symbol} ${p.type}`).join(", ")})`);
+      }
+    }
+    S.vpsPosTickets = tickets;
+    if (bar) {
+      if (!pos.length) {
+        bar.hidden = true;
+        bar.innerHTML = "";
+      } else {
+        const open = bar.querySelector("details")?.open;
+        const totalPnl = pos.reduce((s, p) => s + (Number(p.profit) || 0), 0);
+        const pnlStr = `${totalPnl >= 0 ? "+" : ""}${num(totalPnl, 2)} $`;
+        const totEq = d.totals?.equity ?? d.account?.equity;
+        const eq = totEq != null ? ` · équité ${num(totEq, 2)} $` : "";
+        bar.hidden = false;
+        bar.innerHTML = `<details ${open ? "open" : ""}><summary><b>VPS MT5 : ${int(pos.length)} position${pos.length > 1 ? "s" : ""} ouverte${pos.length > 1 ? "s" : ""}</b>
+          <span>${pos.slice(0, 3).map((p) => `[${esc(p.account_label || p.node_id || "VPS")}] ${esc(p.symbol)} ${esc(p.type)} ${num(p.volume, 2)} (${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} $)`).join(" · ")}${pos.length > 3 ? ` · +${pos.length - 3}` : ""}</span>
+          <i>PnL ${esc(pnlStr)}${esc(eq)} · vérifié ${esc(ago(d.checked_at))}</i></summary>
+          <ul>${pos.map((p) => `<li><b>[${esc(p.account_label || p.node_id || "VPS")} #${esc(p.account_login || "—")}] ${esc(p.symbol)}</b> · ${esc(p.type)} ${num(p.volume, 2)} · entrée ${esc(p.price_open)} → ${esc(p.price_current)} · SL ${esc(p.sl || "—")} / TP ${esc(p.tp || "—")} · <b>${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} $</b> <span class="mono">#${esc(p.ticket)}</span>${p.comment ? ` · ${esc(p.comment)}` : ""}</li>`).join("")}</ul>
+        </details>`;
+      }
+    }
+  } catch { /* orchestrateur en redémarrage : on réessaie */ }
+  S.vpsPosTimer = setTimeout(pollVpsPositions, 60000);
+}
+
 (async () => {
   // horacle.js construit la barre au DOMContentLoaded (son écouteur passe avant celui-ci)
   if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r));
   await pollEco();
   pollStale();
+  pollVpsPositions();
   render();
 })();

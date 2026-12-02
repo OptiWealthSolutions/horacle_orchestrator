@@ -798,22 +798,39 @@ def _build_plan(kind: str, params: dict, cfg: dict, job_uid: str) -> dict:
     }
 
 
+_LOCAL_HEALTH_PS1 = Path(__file__).resolve().parents[1] / "scripts" / "vps_health.ps1"
+_REMOTE_HEALTH_PS1 = r"C:\HoracleVPS\scripts\vps_health.ps1"
+
+
 def _health_remote_cmd(cfg: dict) -> str:
     if cfg.get("os_type", "windows") == "windows":
         return (
-            'powershell -NoProfile -Command "$os=Get-CimInstance Win32_OperatingSystem;'
-            '$cpu=(Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average;'
-            '$disk=Get-PSDrive C;'
-            '$mt5=@(Get-Process -Name terminal64 -ErrorAction SilentlyContinue).Count;'
-            '@{os=$os.Caption;cpu_pct=$cpu;ram_free_mb=[math]::Round($os.FreePhysicalMemory/1024,0);'
-            'ram_total_mb=[math]::Round($os.TotalVisibleMemorySize/1024,0);'
-            'disk_free_gb=[math]::Round($disk.Free/1GB,1);mt5_processes=$mt5} | ConvertTo-Json -Compress"'
+            "powershell -NoProfile -ExecutionPolicy Bypass -Command "
+            f"\"if(Test-Path '{_REMOTE_HEALTH_PS1}'){{& '{_REMOTE_HEALTH_PS1}'}}"
+            "else{Write-Output 'MISSING_HEALTH_SCRIPT'}\""
         )
     return (
         "python3 -c \"import json,os,shutil;d=shutil.disk_usage('/');"
         "print(json.dumps({'os':os.uname().sysname,'load_1m':round(os.getloadavg()[0],2),"
         "'disk_free_gb':round(d.free/1e9,1)}))\""
     )
+
+
+def _auto_deploy_health_script(cfg: dict) -> bool:
+    if not _LOCAL_HEALTH_PS1.is_file():
+        return False
+    target = _target_spec(cfg)
+    if not target:
+        return False
+    try:
+        mk = build_ssh_argv(cfg, _ps_encoded("New-Item -ItemType Directory -Force -Path 'C:\\HoracleVPS\\scripts' | Out-Null"))
+        subprocess.run(mk, capture_output=True, timeout=15, check=False)
+        dst = f"{target}:{_scp_remote_path(_REMOTE_HEALTH_PS1, is_win=True)}"
+        scp_argv = build_scp_argv(cfg, str(_LOCAL_HEALTH_PS1), dst)
+        res = subprocess.run(scp_argv, capture_output=True, timeout=20, check=False)
+        return res.returncode == 0
+    except OSError:
+        return False
 
 
 def preview_task(kind: str, params: dict | None = None, cfg: dict | None = None) -> dict:
@@ -979,7 +996,7 @@ def _run_job_bg(job_uid: str) -> None:
                 raise VpsError(f"code retour {last_rc} sur « {step['label']} »")
 
         summary = _finalize_job_outputs(job["kind"], job_dir, last_out)
-        store.update_vps_job(job_uid, {
+        done_job = store.update_vps_job(job_uid, {
             "status": "completed",
             "finished_at": time.time(),
             "exit_code": last_rc,
@@ -987,17 +1004,27 @@ def _run_job_bg(job_uid: str) -> None:
             "artifacts": _list_artifacts(job_dir),
         })
         store.log_event(f"vps:{job['kind']}", "complete", True, job_uid)
+        try:
+            from . import vps_positions
+            vps_positions.notify_job_finished(done_job or {**job, "status": "completed", "summary": summary})
+        except Exception as notify_exc:
+            _append_log(job_dir, f"Notification fin de job ignorée : {notify_exc}")
     except Exception as exc:
         _append_log(job_dir, f"ERREUR : {exc}")
         cur = store.vps_job(job_uid)
         if cur and cur["status"] != "cancelled":
-            store.update_vps_job(job_uid, {
+            failed_job = store.update_vps_job(job_uid, {
                 "status": "failed",
                 "finished_at": time.time(),
                 "error": str(exc)[:1000],
                 "artifacts": _list_artifacts(job_dir),
             })
             store.log_event(f"vps:{job['kind']}", "complete", False, f"{job_uid} : {exc}")
+            try:
+                from . import vps_positions
+                vps_positions.notify_job_finished(failed_job or {**job, "status": "failed", "error": str(exc)})
+            except Exception as notify_exc:
+                _append_log(job_dir, f"Notification échec job ignorée : {notify_exc}")
 
 
 def _finalize_job_outputs(kind: str, job_dir: Path, stdout_text: str) -> dict | None:
@@ -1393,6 +1420,7 @@ def probe_health(cfg: dict | None = None) -> dict:
     c = cfg or load_config()
     _require_ready(c)
     argv = build_ssh_argv(c, _health_remote_cmd(c))
+    timeout = int(c.get("connect_timeout") or 10) + 10
     try:
         r = subprocess.run(
             argv,
@@ -1400,8 +1428,17 @@ def probe_health(cfg: dict | None = None) -> dict:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=int(c.get("connect_timeout") or 10) + 10,
+            timeout=timeout,
         )
+        if r.returncode == 0 and "MISSING_HEALTH_SCRIPT" in (r.stdout or "") and _auto_deploy_health_script(c):
+            r = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+            )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return {"ok": False, "error": str(exc), "checked_at": _now_iso()}
     if r.returncode != 0:

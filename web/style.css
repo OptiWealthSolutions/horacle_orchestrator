@@ -903,6 +903,15 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .stale-bar li div { color: var(--ink2); font-size: 12px; }
 .stale-warn { padding: 0 14px 12px; color: var(--warn); font-size: 12px; line-height: 1.5; }
 
+/* ── positions MT5 VPS : bannière de notification sur toutes les pages ── */
+.vps-pos-bar { border: 1px solid var(--pos, #1b7f4b); border-left: 4px solid var(--pos, #1b7f4b); background: #fff; color: var(--ink); margin: 0 0 14px; font-size: 13px; }
+.vps-pos-bar summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 10px 14px; cursor: pointer; list-style: none; }
+.vps-pos-bar summary::-webkit-details-marker { display: none; }
+.vps-pos-bar summary b { color: var(--pos, #1b7f4b); text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
+.vps-pos-bar summary i { font-style: normal; color: var(--muted); margin-left: auto; font-size: 11.5px; }
+.vps-pos-bar ul { margin: 0; padding: 0 14px 10px 30px; }
+.vps-pos-bar li { margin: 0 0 6px; line-height: 1.5; font-variant-numeric: tabular-nums; }
+
 /* ── Fonds propres (onglet Stratégies) ── */
 .fp-ctrl-card { padding: 14px 18px; }
 .fp-controls { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-end; }

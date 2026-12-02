@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from . import (
     activity,
     analyses,
+    apply_reminder,
     backups,
     changes,
     control,
@@ -30,7 +31,9 @@ from . import (
     registry,
     screentime,
     store,
+    track_live,
     vps,
+    vps_positions,
 )
 from .bridges import activity as activity_bridge
 from .bridges import applytracker, capitalis, desk, facts, horacle_os, hub, proplab, research, thanos, track
@@ -174,6 +177,39 @@ async def _activity_loop():
         await asyncio.sleep(60)
 
 
+async def _vps_positions_loop():
+    """Cron Python (60 s) : vérifie les nœuds VPS arrivés à échéance (Honor 60s, OVH 5-10 min)."""
+    while True:
+        try:
+            await asyncio.to_thread(vps_positions.check, not PREVIEW, due_only=True)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("vps_positions")
+        await asyncio.sleep(vps_positions.EVERY_S)
+
+
+async def _telegram_cmd_loop():
+    """Long-polling Telegram pour les commandes /status, /positions, /vps."""
+    while True:
+        try:
+            if not PREVIEW:
+                await asyncio.to_thread(vps_positions.poll_telegram_commands, 20)
+            else:
+                await asyncio.sleep(30)
+        except Exception:
+            log.exception("telegram_cmd")
+            await asyncio.sleep(5)
+
+
+async def _apply_reminder_loop():
+    """Rappel quotidien ApplyTracker (09 h matin + 18 h si objectif 2/3 non atteint)."""
+    while True:
+        try:
+            await asyncio.to_thread(apply_reminder.check, not PREVIEW)
+        except Exception:
+            log.exception("apply_reminder")
+        await asyncio.sleep(apply_reminder.EVERY_S)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     store.init()
@@ -181,6 +217,9 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_sampler()),
         asyncio.create_task(_freshness_loop()),
         asyncio.create_task(_activity_loop()),
+        asyncio.create_task(_vps_positions_loop()),
+        asyncio.create_task(_telegram_cmd_loop()),
+        asyncio.create_task(_apply_reminder_loop()),
     ]
     try:
         yield
@@ -611,9 +650,48 @@ def apply_view(refresh: bool = False):
     return applytracker.overview(refresh=refresh)
 
 
+@app.get("/api/apply/reminder")
+def apply_reminder_get(refresh: bool = False):
+    return apply_reminder.build_daily_plan(refresh=refresh)
+
+
+@app.post("/api/apply/reminder")
+async def apply_reminder_save(request: Request):
+    b = await _json(request)
+    cfg = await asyncio.to_thread(apply_reminder.save_config, b)
+    store.log_event("apply_reminder", "config", True, f"enabled={cfg['enabled']} target={cfg['daily_target']}")
+    return {"ok": True, "config": cfg}
+
+
+@app.post("/api/apply/reminder/send")
+async def apply_reminder_send():
+    return await asyncio.to_thread(apply_reminder.send_now, kind="manual", notify_macos=True)
+
+
 @app.get("/api/track")
 def track_view(refresh: bool = False):
     return track.overview(refresh=refresh)
+
+
+@app.get("/api/track/live")
+async def track_live_view(refresh: bool = False):
+    return await asyncio.to_thread(track_live.overview, refresh=refresh)
+
+
+@app.post("/api/track/live/import")
+async def track_live_import(request: Request):
+    b = await _json(request)
+    login = str(b.get("login") or "").strip()
+    filename = str(b.get("filename") or "statement.html").strip()
+    content = str(b.get("content") or "")
+    if not login or not content.strip():
+        raise HTTPException(400, "login et contenu du relevé requis")
+    try:
+        res = await asyncio.to_thread(track_live.import_statement, login, filename, content)
+    except (ValueError, vps.VpsError) as e:
+        raise HTTPException(400, str(e))
+    store.log_event("track_live", "import", True, f"{login} · {filename}")
+    return res
 
 
 @app.get("/api/track/accounts/{login}")
@@ -872,6 +950,77 @@ async def activity_open_settings(request: Request):
 @app.get("/api/vps")
 def vps_view(refresh: bool = False):
     return vps_bridge.overview(refresh=refresh)
+
+
+@app.get("/api/vps/positions")
+async def vps_positions_view(refresh: bool = False):
+    if refresh or vps_positions.state()["checked_at"] is None:
+        return await asyncio.to_thread(vps_positions.check, False, due_only=False)
+    return vps_positions.state()
+
+
+@app.get("/api/vps/nodes")
+def vps_nodes_get():
+    return {
+        "ok": True,
+        "nodes": vps_positions.load_nodes(),
+        "ovh_setup_command": vps_positions.ovh_setup_command(),
+    }
+
+
+@app.post("/api/vps/nodes")
+async def vps_nodes_save(request: Request):
+    b = await _json(request)
+    try:
+        nodes = await asyncio.to_thread(vps_positions.upsert_node, b)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    nid = str(b.get("id") or "")
+    with vps_positions._lock:
+        vps_positions._node_last_probe.pop(nid, None)
+        vps_positions._node_cache.pop(nid, None)
+    store.log_event("vps_positions", "node_config", True, f"id={nid}")
+    return {"ok": True, "nodes": nodes}
+
+
+@app.post("/api/vps/nodes/{nid}/test")
+async def vps_node_test(nid: str):
+    nodes = vps_positions.load_nodes()
+    node = next((n for n in nodes if n["id"] == nid), None)
+    if not node:
+        raise HTTPException(404, f"nœud inconnu : {nid}")
+    cfg = vps_positions._node_to_vps_cfg(node)
+    try:
+        res = await asyncio.to_thread(vps.test_connection, cfg)
+    except vps.VpsError as e:
+        raise HTTPException(400, str(e))
+    store.log_event("vps_positions", "node_test", bool(res.get("ok")), f"{nid} : {res.get('detail', '')}"[:300])
+    return res
+
+
+@app.get("/api/vps/telegram")
+def vps_telegram_get():
+    return {"ok": True, "telegram": vps_positions.public_telegram_config()}
+
+
+@app.post("/api/vps/telegram")
+async def vps_telegram_save(request: Request):
+    b = await _json(request)
+    tg = await asyncio.to_thread(vps_positions.save_telegram_config, b)
+    store.log_event("vps_positions", "telegram_config", True, f"enabled={tg['enabled']} ready={tg['ready']}")
+    return {"ok": True, "telegram": tg}
+
+
+@app.post("/api/vps/telegram/test")
+async def vps_telegram_test():
+    res = await asyncio.to_thread(
+        vps_positions.send_telegram,
+        "✅ Horacle Orchestrator : notifications Telegram VPS MT5 opérationnelles.",
+        force=True,
+    )
+    if not res.get("ok"):
+        raise HTTPException(400, res.get("error") or "échec envoi Telegram")
+    return res
 
 
 @app.get("/api/vps/config")
