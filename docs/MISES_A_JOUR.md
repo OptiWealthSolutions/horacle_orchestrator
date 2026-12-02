@@ -6,6 +6,8 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-02
 
+- **F / G** — **URL Swagger `capitalis-api`** : `open` dans `services.toml` corrigé vers `http://127.0.0.1:8003/api/docs`
+  (au lieu de `/docs` qui renvoyait 404). Orchestrator · `fix/capitalis-docs-url` · Gemini.
 - **F / G** — **Correctif lancement & arrêt de Capitalis (`capitalis-web`)** : `_spawn` (`orchestrator/control.py`)
   résout désormais `cmd[0]` sans `/` via `shutil.which` comme `drift.py` ; `_owned_pids` vérifie les parents (`ppid`)
   d'un PID en écoute quand le serveur réécrit `process.title` (cas de Next.js 14 `next-server`) ; `capitalis-web`
