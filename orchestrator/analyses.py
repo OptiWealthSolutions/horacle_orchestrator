@@ -1,4 +1,4 @@
-"""Mémoire des analyses macro (doctrine `docs/DOCTRINE_ANALYSE.md`, §11).
+"""Mémoire des analyses macro (doctrine `docs/DOCTRINE_ANALYSE.md`, §11) et thèses macro sans ticker (§15).
 
 Les LLM enregistrent chaque analyse (y compris « pas de thèse ») et lisent la mémoire avant la suivante : dernières
 analyses de l'instrument, de ses voisins de devise, dernier daily, points de suivi ouverts, mouvement du cours depuis.
@@ -19,8 +19,9 @@ from .bridges import desk
 
 log = logging.getLogger(__name__)
 
-KINDS = ("daily", "weekly", "these", "revue")
+KINDS = ("daily", "weekly", "these", "revue", "these_macro")
 MACRO_KINDS = ("daily", "weekly")  # notes générales : sans instrument, lues dans les onglets Daily et Weekly macro
+MACRO_THESIS = "these_macro"  # thèse sur la macro elle-même (doctrine §15) : un sujet, pas un instrument
 DECISIONS = ("PRENDRE", "ATTENDRE", "NE_PAS_PRENDRE", "PAS_DE_THESE")
 CONVICTIONS = ("faible", "moyenne", "forte")
 REVIEWS = ("acceptee", "a_reprendre", "rejetee")
@@ -34,6 +35,16 @@ BALANCE_MIN = 3  # doctrine §8 : PRENDRE exige un solde d'au moins 3, sans veto
 MAX_BODY = 200_000
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SYMBOL = re.compile(r"^[A-Z0-9]{3,10}$")
+# ── thèses macro (doctrine §15) ──
+MACRO_DECISIONS = ("OUVERTE", "CLOSE", "PAS_DE_THESE")  # PAS_DE_THESE : idée examinée et écartée
+MACRO_STATUS = {"OUVERTE": "ouverte", "CLOSE": "close", "PAS_DE_THESE": "écartée"}
+FORMS = ("résolution", "convergence", "maintien")
+DOMAINS = ("banques centrales", "inflation", "croissance", "emploi", "taux", "change", "matières premières",
+           "géopolitique", "risque", "flux", "budget", "autre")
+RISKS = ("faible", "moyen", "élevé")
+OUTCOMES = ("gagnée", "perdue", "non concluante")
+SUBJECT = re.compile(r"^[A-Z0-9][A-Z0-9-]{2,39}$")
+ZONE = re.compile(r"^[A-Z]{2,10}$")
 
 
 class Invalid(ValueError):
@@ -114,7 +125,7 @@ def pros_cons(rows) -> list[dict]:
             raise Invalid(f"pros_cons ligne {i} : déjà pricé = non, partiel ou oui")
         out.append({"reason": reason, "side": side, "weight": weight, "priced": None if weight == "veto" else priced,
                     "category": _text(r.get("category"), "catégorie", 80), "horizon": _text(r.get("horizon"), "horizon", 40),
-                    "ref": _text(r.get("ref"), "renvoi", 80)})
+                    "ref": _text(r.get("ref"), "renvoi", 80), "date": _text(r.get("date"), "date du fait", 20)})
     return out
 
 
@@ -212,12 +223,144 @@ def _sources(rows) -> list[dict]:
     return out
 
 
+def subject(v) -> str | None:
+    """« BCE mars 2027 » → BCE-MARS-2027 : l'identifiant stable d'une thèse macro (doctrine §15)."""
+    if v in (None, ""):
+        return None
+    s = re.sub(r"-+", "-", re.sub(r"[^A-Z0-9-]", "", _norm(v).replace("_", "-"))).strip("-")
+    if not SUBJECT.match(s):
+        raise Invalid("subject : 3 à 40 caractères, lettres, chiffres et tirets (ex. BCE-HAUSSE-MARS-2027)")
+    return s
+
+
+def last_macro(subj: str) -> dict | None:
+    got = store.analyses(subject=subj, kind=MACRO_THESIS, limit=1)
+    return got[0] if got else None
+
+
+def _zones(v) -> list[str]:
+    if v in (None, ""):
+        return []
+    v = [v] if isinstance(v, str) else v
+    if not isinstance(v, list) or len(v) > 10:
+        raise Invalid("zones : liste de 10 au plus (USD, EUR, MONDE…)")
+    out = [_norm(z) for z in v]
+    bad = [z for z in out if not ZONE.match(z)]
+    if bad:
+        raise Invalid(f"zones : code invalide {bad[0]}")
+    return out
+
+
+def _expressions(v) -> list[dict]:
+    """Instruments par lesquels la thèse pourrait s'exprimer : pistes, pas des trades (une thèse par ticker suit)."""
+    if v in (None, ""):
+        return []
+    if not isinstance(v, list) or len(v) > 10:
+        raise Invalid("expressions : liste de 10 au plus")
+    out = []
+    for i, e in enumerate(v, 1):
+        e = {"instrument": e} if isinstance(e, str) else e
+        if not isinstance(e, dict):
+            raise Invalid(f"expression {i} : objet {{instrument, direction, note}} attendu")
+        d = str(e.get("direction") or "").strip().lower() or None
+        if d and d not in ("long", "short"):
+            raise Invalid(f"expression {i} : direction long ou short")
+        out.append({"instrument": symbol(e.get("instrument")), "direction": d,
+                    "note": _text(e.get("note"), f"expression {i} note", 300)})
+        if not out[-1]["instrument"]:
+            raise Invalid(f"expression {i} : instrument manquant")
+    return out
+
+
+def _measure(v, prev: dict | None) -> dict | None:
+    """La mesure suivie (probabilité pricée, rendement, écart…) : entrée, cible, dernière valeur relevée et sa date.
+    Une revue n'envoie que ce qui change (`now`, `asof`) : le reste est repris de la fiche précédente."""
+    if v in (None, "", {}):
+        return prev or None
+    if not isinstance(v, dict):
+        raise Invalid("measure : objet {name, source, unit, entry, target, now, asof} attendu")
+    m = dict(prev or {})
+    for k, lim in (("name", 200), ("source", 200), ("unit", 20), ("asof", 20)):
+        if k in v:
+            m[k] = _text(v.get(k), f"measure.{k}", lim)
+    for k in ("entry", "target", "now"):
+        if k in v:
+            m[k] = _num(v.get(k), f"measure.{k}")
+    if m.get("now") is None and m.get("entry") is not None:
+        m["now"] = m["entry"]
+    return m
+
+
+def progress(m: dict | None) -> float | None:
+    """Part du chemin parcouru de l'entrée vers la cible, en % (relevés de l'analyste, rien d'autre)."""
+    if not m or None in (m.get("entry"), m.get("target"), m.get("now")) or m["target"] == m["entry"]:
+        return None
+    return round((m["now"] - m["entry"]) / (m["target"] - m["entry"]) * 100, 1) + 0.0  # pas de « -0 »
+
+
+def frame(v, prev: dict | None, decision: str, today: str) -> dict:
+    """Fiche d'une thèse macro : la nouvelle charge complète la précédente, champ par champ (le journal garde le reste)."""
+    if v not in (None, "") and not isinstance(v, dict):
+        raise Invalid("macro : objet attendu (question, domain, form, measure, invalidation…)")
+    v = v or {}
+    old = (prev or {}).get("macro") or {}
+    if old.get("status") == "close":
+        raise Invalid("thèse close : elle est figée ; ouvrir un nouveau sujet")
+    m = dict(old)
+    for k, lim in (("question", 300), ("expected", 120), ("invalidation", 600), ("confidence_basis", 400),
+                   ("closure", 3000)):
+        if k in v:
+            m[k] = _text(v.get(k), f"macro.{k}", lim)
+    if "domain" in v:
+        m["domain"] = _choice(v.get("domain"), DOMAINS, "macro.domain")
+    if "form" in v:
+        m["form"] = _choice(v.get("form"), FORMS, "macro.form")
+    if "risk" in v:
+        m["risk"] = _choice(v.get("risk"), RISKS, "macro.risk")
+    if "outcome" in v:
+        m["outcome"] = _choice(v.get("outcome"), OUTCOMES, "macro.outcome")
+    if "zones" in v:
+        m["zones"] = _zones(v.get("zones"))
+    if "expressions" in v:
+        m["expressions"] = _expressions(v.get("expressions"))
+    if "confidence" in v:
+        c = _num(v.get("confidence"), "macro.confidence")
+        if c is not None and not 1 <= c <= 99:
+            raise Invalid("macro.confidence : 1 à 99 (%)")
+        m["confidence"] = c
+    m["measure"] = _measure(v.get("measure"), old.get("measure"))
+    m["progress"] = progress(m["measure"])
+    m["status"] = MACRO_STATUS[decision]
+    m["opened"] = old.get("opened") or today
+    if decision != "OUVERTE":
+        m["closed"] = today
+    else:
+        m.pop("closed", None)
+    for k in ("question", "domain", "form"):
+        if not m.get(k):
+            raise Invalid(f"macro.{k} manquant")
+    if m.get("confidence") is not None and not m.get("confidence_basis"):
+        raise Invalid("macro.confidence sans confidence_basis : une probabilité dit sa base (doctrine §7)")
+    if decision == "OUVERTE":
+        if not m.get("invalidation"):
+            raise Invalid("macro.invalidation manquant : ce qui mettrait fin à l'argument")
+        if m["form"] == "convergence" and (not m["measure"] or None in (m["measure"].get("entry"), m["measure"].get("target"))):
+            raise Invalid("convergence : measure.entry et measure.target obligatoires")
+        if m["form"] == "résolution" and not m.get("expected"):
+            raise Invalid("résolution : macro.expected obligatoire (OUI, NON ou l'issue attendue)")
+    if decision == "CLOSE" and not (m.get("outcome") and m.get("closure")):
+        raise Invalid("clôture : macro.outcome et macro.closure obligatoires (ce qui a fait le travail, ou ce qui a cédé)")
+    return m
+
+
 def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
     """Charge d'un enregistrement → (analyse, points de suivi, points revus). Lève Invalid."""
     kind = _choice(b.get("kind"), KINDS, "kind", required=True)
+    if kind == MACRO_THESIS:
+        return validate_macro(b)
     instr = symbol(b.get("instrument"))
     if kind not in MACRO_KINDS and not instr:
-        raise Invalid("instrument manquant (seuls un daily et un weekly peuvent s'en passer)")
+        raise Invalid("instrument manquant (seuls un daily, un weekly et une thèse macro peuvent s'en passer)")
     decision = _choice(b.get("decision"), DECISIONS, "decision", required=True)
     direction = str(b.get("direction") or "").strip().lower() or None
     if direction and direction not in ("long", "short"):
@@ -229,6 +372,9 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
     rows = pros_cons(b.get("pros_cons"))
     bal = balance(rows) if rows else None
     warnings = []
+    subj = subject(b.get("subject"))  # thèse macro dont cette analyse est une expression (§15)
+    if subj and not last_macro(subj):
+        warnings.append(f"thèse macro {subj} inconnue : lien gardé, à ouvrir")
     if decision == "PRENDRE":
         if not rows:
             warnings.append("PRENDRE sans tableau POUR / CONTRE")
@@ -259,8 +405,63 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
         "model": _text(b.get("model"), "model", 80), "agent": _text(b.get("agent"), "agent", 80),
         "thesis_id": _text(b.get("thesis_id"), "thesis_id", 80), "horizon_date": horizon,
         "trade_id": int(b["trade_id"]) if str(b.get("trade_id") or "").isdigit() else None,
-        "levels": levels(b.get("levels"), direction),
+        "levels": levels(b.get("levels"), direction), "subject": subj, "macro": None,
     }
+    return a, _watch(b.get("watch")), _resolve(b.get("resolve"))
+
+
+def validate_macro(b: dict) -> tuple[dict, list[dict], list[dict]]:
+    """Thèse macro (§15) : un sujet, une question, une mesure, une invalidation ; chaque envoi suivant est une entrée
+    du journal qui complète la fiche. Le registre des preuves grandit, il n'est jamais réécrit."""
+    subj = subject(b.get("subject"))
+    if not subj:
+        raise Invalid("subject manquant (ex. BCE-HAUSSE-MARS-2027)")
+    if b.get("instrument"):
+        raise Invalid("une thèse macro n'a pas d'instrument : les mettre dans macro.expressions")
+    if b.get("levels"):
+        raise Invalid("une thèse macro n'a pas de niveaux : ils appartiennent à la thèse par ticker qui l'exprime")
+    prev = last_macro(subj)
+    raw = b.get("macro") if isinstance(b.get("macro"), dict) else {}
+    dec = b.get("decision") or {"ouverte": "OUVERTE", "close": "CLOSE"}.get(str(raw.get("status") or "").lower())
+    decision = _choice(dec or ("OUVERTE" if not prev else (prev.get("decision") or "OUVERTE")), MACRO_DECISIONS,
+                       "decision (thèse macro)")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    m = frame(b.get("macro"), prev, decision, today)
+    new_rows = pros_cons(b.get("pros_cons"))
+    for r in new_rows:
+        r["added"] = today
+    rows = ((prev or {}).get("pros_cons") or []) + new_rows
+    bal = balance(rows) if rows else None
+    grade = _num(b.get("grade"), "grade")
+    if grade is not None and not 0 <= grade <= 100:
+        raise Invalid("grade : note du contradicteur sur 100")
+    warnings = []
+    if decision == "OUVERTE" and not prev and grade is None:
+        warnings.append("thèse macro ouverte sans contradicteur (doctrine §15)")
+    if decision == "OUVERTE" and not any(r["side"] == "CONTRE" for r in rows):
+        warnings.append("aucune preuve CONTRE : le registre doit montrer où l'argument peut casser")
+    body = b.get("body_md")
+    if body is not None and len(str(body)) > MAX_BODY:
+        raise Invalid(f"body_md : {MAX_BODY} caractères au plus")
+    horizon = _text(b.get("horizon_date"), "horizon_date", 10) or (prev or {}).get("horizon_date")
+    if horizon and not DATE.match(horizon):
+        raise Invalid("horizon_date : AAAA-MM-JJ")
+    if decision == "OUVERTE" and not horizon:
+        raise Invalid("horizon_date manquant : une thèse macro a une échéance")
+    a = {
+        "day": today, "kind": MACRO_THESIS, "instrument": None, "direction": None, "decision": decision,
+        "conviction": _choice(b.get("conviction"), CONVICTIONS, "conviction") or (prev or {}).get("conviction"),
+        "balance": bal["balance"] if bal else None, "veto": int(bal["veto"]) if bal else None,
+        "grade": grade, "review": _choice(b.get("review"), REVIEWS, "review"),
+        "regime": _text(b.get("regime"), "regime", 200), "verdict": _text(b.get("verdict"), "verdict", 600)
+        or (prev or {}).get("verdict"), "summary": _text(b.get("summary"), "summary", 2000),
+        "body_md": str(body) if body else None, "pros_cons": rows, "sources": _sources(b.get("sources")),
+        "warnings": warnings, "ef_score": None, "model": _text(b.get("model"), "model", 80),
+        "agent": _text(b.get("agent"), "agent", 80), "thesis_id": None, "horizon_date": horizon, "trade_id": None,
+        "levels": None, "subject": subj, "macro": m, "parent_id": prev["id"] if prev else None,
+    }
+    if not a["summary"]:
+        raise Invalid("summary manquant : l'entrée du journal (ce qui a changé, ce que cela fait à la thèse)")
     return a, _watch(b.get("watch")), _resolve(b.get("resolve"))
 
 
@@ -274,8 +475,9 @@ def _price(instr: str | None) -> dict:
 def save(b: dict) -> dict:
     """Valide, date le cours (Hub), relie à l'analyse précédente de l'instrument, enregistre."""
     a, watch, resolve = validate(b)
-    prev = store.last_analysis(a["instrument"]) if a["instrument"] else None
-    a["parent_id"] = prev["id"] if prev else None
+    if a["kind"] != MACRO_THESIS:  # une thèse macro est reliée à sa fiche précédente dans validate_macro
+        prev = store.last_analysis(a["instrument"]) if a["instrument"] else None
+        a["parent_id"] = prev["id"] if prev else None
     p = _price(a["instrument"])
     a["price"], a["price_asof"] = p.get("price"), p.get("asof")
     if a["instrument"] and a["ef_score"] is None:
@@ -285,10 +487,11 @@ def save(b: dict) -> dict:
         except Exception as e:  # le Hub absent ne bloque pas l'enregistrement
             log.warning("score Edge Finder illisible pour %s : %s", a["instrument"], e)
     aid = store.add_analysis(a, watch, resolve)
-    store.log_event(f"analysis:{a['instrument'] or a['kind']}", "save", True,
+    store.log_event(f"analysis:{a['instrument'] or a['subject'] or a['kind']}", "save", True,
                     f"{a['kind']} {a['decision']} {a['direction'] or ''}".strip())
     return {"ok": True, "id": aid, "parent_id": a["parent_id"], "balance": a["balance"], "veto": bool(a["veto"]),
-            "warnings": a["warnings"], "price": a["price"], "watch": len(watch), "resolved": len(resolve)}
+            "warnings": a["warnings"], "price": a["price"], "watch": len(watch), "resolved": len(resolve),
+            "subject": a["subject"], **({"macro": a["macro"]} if a["macro"] else {})}
 
 
 def move(a: dict, now: dict) -> float | None:
@@ -320,12 +523,20 @@ def neighbours(instr: str) -> list[str]:
     return sorted(i for i in seen if i != instr and mine & set(desk.ccys(i)))
 
 
-def memory(instr: str | None, days: int = 30) -> dict:
-    """Ce qu'un LLM lit avant d'analyser (doctrine §11)."""
+def memory(instr: str | None, days: int = 30, subj: str | None = None) -> dict:
+    """Ce qu'un LLM lit avant d'analyser (doctrine §11) ; avec un sujet, la fiche et le journal de la thèse macro."""
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     daily, weekly = store.analyses(kind="daily", limit=1), store.analyses(kind="weekly", limit=1)
     out = {"ok": True, "read_at": time.time(), "instrument": instr, "today": today,
-           "last_daily": daily[0] if daily else None, "last_weekly": weekly[0] if weekly else None}
+           "last_daily": daily[0] if daily else None, "last_weekly": weekly[0] if weekly else None,
+           "macro_theses": macro_theses("ouverte")}
+    if subj:
+        out.update(macro_thesis(subj))
+        out["rules"] = ("Section 0 : revoir chaque point « ce qui changerait l'avis » (confirmé, infirmé, en attente, "
+                        "caduc) et le fermer par `resolve` ; relever la mesure (measure.now, asof) ; ajouter les "
+                        "preuves nouvelles des deux côtés ; clore si l'invalidation est atteinte ou si les piliers "
+                        "ont cédé (doctrine §15).")
+        return out
     if not instr:
         out["open_watch"] = store.watch_items()
         return out
@@ -362,7 +573,63 @@ def position(days: int = POSITION_DAYS) -> dict:
     watch = store.watch_items()
     return {"days": days, "today": today, "theses": rows,
             "active": [r for r in rows if r["decision"] in ("PRENDRE", "ATTENDRE")],
+            "macro_theses": macro_theses("ouverte") + [t for t in macro_theses("close") + macro_theses("écartée")
+                                                       if (t.get("macro") or {}).get("closed", "") >= _ago(days)],
             "watch": watch, "due": [w for w in watch if w.get("due") and w["due"] <= today]}
+
+
+def _ago(days: int) -> str:
+    return datetime.fromtimestamp(time.time() - days * 86400, UTC).strftime("%Y-%m-%d")
+
+
+def macro_theses(status: str | None = None) -> list[dict]:
+    """Registre des thèses macro : la dernière fiche de chaque sujet (ouvertes d'abord, puis par échéance)."""
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    latest: dict[str, dict] = {}
+    count: dict[str, int] = {}
+    for r in store.analyses(kind=MACRO_THESIS, limit=2000):
+        count[r["subject"]] = count.get(r["subject"], 0) + 1
+        latest.setdefault(r["subject"], r)
+    linked: dict[str, int] = {}
+    for r in store.analyses(days=365, limit=2000):
+        if r.get("subject") and r["kind"] != MACRO_THESIS:
+            linked[r["subject"]] = linked.get(r["subject"], 0) + 1
+    watch: dict[str, int] = {}
+    for w in store.watch_items():
+        if w.get("subject"):
+            watch[w["subject"]] = watch.get(w["subject"], 0) + 1
+    out = []
+    for subj, r in latest.items():
+        m = r.get("macro") or {}
+        if status and m.get("status") != status:
+            continue
+        rows = r.get("pros_cons") or []
+        r.update({"log_count": count[subj], "linked_count": linked.get(subj, 0), "watch_open": watch.get(subj, 0),
+                  "pro_count": sum(x["side"] == "POUR" for x in rows), "con_count": sum(x["side"] == "CONTRE" for x in rows),
+                  "horizon_passed": bool(m.get("status") == "ouverte" and r.get("horizon_date")
+                                         and r["horizon_date"] < today)})
+        out.append(r)
+    order = {"ouverte": 0, "close": 1, "écartée": 2}
+    return sorted(out, key=lambda r: (order.get((r.get("macro") or {}).get("status"), 9), r.get("horizon_date") or "9999",
+                                      r["subject"]))
+
+
+def macro_thesis(subj: str) -> dict:
+    """Une thèse macro entière : fiche courante, journal (toutes ses entrées), points de suivi, analyses par ticker
+    qui l'expriment."""
+    rows = store.analyses(subject=subj, limit=500)
+    mine = [r for r in rows if r["kind"] == MACRO_THESIS]
+    if not mine:
+        raise Invalid(f"thèse macro {subj} inconnue")
+    today = datetime.now(UTC).strftime("%Y-%m-%d")
+    watch = store.watch_items(subject=subj, open_only=False)
+    return {"ok": True, "subject": subj, "thesis": store.analysis(mine[0]["id"]),
+            "log": [{k: r.get(k) for k in ("id", "day", "created_at", "decision", "summary", "grade", "review", "agent")}
+                    | {"measure": (r.get("macro") or {}).get("measure"), "progress": (r.get("macro") or {}).get("progress")}
+                    for r in mine],
+            "watch": watch, "watch_open": [w for w in watch if w["status"] in ("open", "pending")],
+            "due_watch": [w for w in watch if w["status"] in ("open", "pending") and w.get("due") and w["due"] <= today],
+            "linked": with_moves([r for r in rows if r["kind"] != MACRO_THESIS])}
 
 
 def macro(kind: str, aid: int | None = None) -> dict:

@@ -186,12 +186,25 @@ def analysis_doctrine() -> str:
 
 
 @mcp.tool()
-def analysis_memory(instrument: str = "", days: int = 30) -> dict:
+def analysis_memory(instrument: str = "", days: int = 30, subject: str = "") -> dict:
     """Mémoire des analyses (doctrine §11), à lire AVANT d'analyser un instrument : dernières analyses (décision,
     tableau POUR / CONTRE, phrase falsifiable, mouvement du cours depuis), dernière analyse complète, voisins de devise
     sur 7 jours, dernier daily, points de suivi ouverts et arrivés à échéance (à revoir en section 0, puis fermer
-    par `resolve` dans analysis_save). Sans instrument : dernier daily et tous les points ouverts."""
-    return _get("/api/analyses/memory", **({"instrument": instrument} if instrument else {}), days=days)
+    par `resolve` dans analysis_save). Sans instrument : dernier daily et tous les points ouverts. Toujours : les
+    thèses macro ouvertes. Avec subject (ex. BCE-HAUSSE-MARS-2027) : la fiche, le journal et les points « ce qui
+    changerait l'avis » de cette thèse macro (doctrine §15), à lire avant de la revoir."""
+    params = {k: v for k, v in (("instrument", instrument), ("subject", subject)) if v}
+    return _get("/api/analyses/memory", **params, days=days)
+
+
+@mcp.tool()
+def macro_theses(subject: str = "", status: str = "ouverte") -> dict:
+    """Thèses macro sans ticker (doctrine §15) : sans subject, le registre (status ouverte | close | écartée | all) ;
+    avec subject, la thèse entière (fiche, registre des preuves, journal, points de suivi, analyses par ticker
+    qui l'expriment)."""
+    if subject:
+        return _get(f"/api/theses_macro/{subject}")
+    return _get("/api/theses_macro", status=status)
 
 
 @mcp.tool()
@@ -204,8 +217,10 @@ def analysis_list(instrument: str = "", kind: str = "", days: int = 60) -> dict:
 @mcp.tool()
 def analysis_save(analysis: dict) -> dict:
     """Enregistre une analyse (doctrine §11), y compris « pas de thèse ». Champs :
-    kind (daily | weekly | these | revue), instrument (USDCAD, XAUUSD, NAS100 ; facultatif pour un daily ou un
-    weekly, gabarits §13 de la doctrine),
+    kind (daily | weekly | these | revue | these_macro), instrument (USDCAD, XAUUSD, NAS100 ; facultatif pour un
+    daily ou un weekly, gabarits §14 de la doctrine ; interdit pour une thèse macro),
+    subject (thèse macro, ex. BCE-HAUSSE-MARS-2027 : obligatoire pour these_macro ; sur une these ou revue, relie
+    l'analyse par ticker à la thèse macro qu'elle exprime),
     direction (long | short), decision (PRENDRE | ATTENDRE | NE_PAS_PRENDRE | PAS_DE_THESE),
     conviction (faible | moyenne | forte), verdict (phrase falsifiable), summary (3 phrases), regime,
     body_md (analyse complète en markdown, gabarit §6), pros_cons ([{reason, side: POUR|CONTRE, weight: 1|2|3|"veto",
@@ -214,7 +229,14 @@ def analysis_save(analysis: dict) -> dict:
     resolve ([{id, status: confirmé|infirmé|en attente|caduc, resolution}]) pour les points revus en section 0,
     grade (note du contradicteur /100), review (acceptee | a_reprendre | rejetee), model, agent, thesis_id,
     horizon_date (AAAA-MM-JJ), levels ({entry, entry_low, entry_high, stop, tp1, tp2, basis} pour PRENDRE ou
-    ATTENDRE : le desk en fait une thèse). L'orchestrateur ajoute le cours du Hub, le score Edge Finder, le solde du tableau (§8), le lien avec
+    ATTENDRE : le desk en fait une thèse).
+    Thèse macro (kind these_macro, doctrine §15) : decision OUVERTE | CLOSE | PAS_DE_THESE, summary (entrée du
+    journal), verdict (mémo en une phrase), horizon_date, pros_cons (preuves ajoutées, avec date du fait ; le
+    registre s'accumule), watch (ce qui changerait l'avis), macro ({question, domain, form: résolution |
+    convergence | maintien, expected, zones, measure: {name, source, unit, entry, target, now, asof}, invalidation,
+    risk: faible | moyen | élevé, confidence + confidence_basis, expressions: [{instrument, direction, note}],
+    outcome: gagnée | perdue | non concluante, closure}). Une revue n'envoie que ce qui change (summary, measure.now,
+    preuves nouvelles, resolve). L'orchestrateur ajoute le cours du Hub, le score Edge Finder, le solde du tableau (§8), le lien avec
     l'analyse précédente, et renvoie des avertissements si la décision contredit le tableau."""
     r = httpx.post(f"{BASE}/api/analyses", json=analysis, timeout=60)
     if r.status_code >= 400:

@@ -161,3 +161,66 @@ def test_macro_route(db):
     c = TestClient(main.app)
     assert c.get("/api/macro/daily").json()["note"] is None
     assert c.get("/api/macro/nope").status_code == 400
+
+
+BCE = {"kind": "these_macro", "subject": "BCE mars 2027", "decision": "OUVERTE", "horizon_date": "2027-03-11",
+       "summary": "Ouverture : le pricing de mars dépasse ce que le cœur de l'inflation justifie.",
+       "verdict": "La BCE ne montera pas en mars : le marché price trop de hausse.", "grade": 78,
+       "macro": {"question": "La BCE relèvera-t-elle son taux de dépôt le 11 mars 2027 ?", "domain": "banques centrales",
+                 "form": "convergence", "zones": ["EUR"], "invalidation": "HICP cœur ≥ 2,8 % le 2027-01-07",
+                 "measure": {"name": "probabilité de hausse en mars", "source": "Hub Polymarket", "unit": "%",
+                             "entry": 54.7, "target": 40}, "risk": "moyen",
+                 "expressions": [{"instrument": "EUR/GBP", "direction": "short"}]},
+       "pros_cons": [{"reason": "Cœur à 2,4 %", "side": "POUR", "weight": 2, "date": "2026-12-02"},
+                     {"reason": "Salaires négociés fermes", "side": "CONTRE", "weight": 1}],
+       "watch": [{"text": "HICP cœur ≥ 2,8 %", "due": "2027-01-07", "kind": "falsification"}]}
+
+
+def test_macro_thesis_lifecycle(db):
+    with pytest.raises(analyses.Invalid, match="instrument"):
+        analyses.save({**BCE, "instrument": "EURUSD"})
+    with pytest.raises(analyses.Invalid, match="invalidation"):
+        analyses.save({**BCE, "macro": {**BCE["macro"], "invalidation": None}})
+    with pytest.raises(analyses.Invalid, match="convergence"):
+        analyses.save({**BCE, "macro": {**BCE["macro"], "measure": None}})
+    with pytest.raises(analyses.Invalid, match="confidence_basis"):
+        analyses.save({**BCE, "macro": {**BCE["macro"], "confidence": 60}})
+    r = analyses.save(BCE)
+    assert r["ok"] and r["subject"] == "BCE-MARS-2027" and r["macro"]["status"] == "ouverte" and not r["warnings"]
+    assert r["macro"]["expressions"][0]["instrument"] == "EURGBP" and r["macro"]["progress"] == 0
+    # revue : seulement ce qui change ; le registre des preuves s'accumule, la mesure est relevée
+    wid = analyses.macro_thesis("BCE-MARS-2027")["watch_open"][0]["id"]
+    r2 = analyses.save({"kind": "these_macro", "subject": "bce-mars-2027", "summary": "Le pricing recule à 47 %.",
+                        "macro": {"measure": {"now": 47.4, "asof": "2026-12-05"}},
+                        "pros_cons": [{"reason": "Schnabel prudente", "side": "POUR", "weight": 1}],
+                        "resolve": [{"id": wid, "status": "en attente", "resolution": "HICP pas encore publié"}]})
+    assert r2["parent_id"] == r["id"] and r2["macro"]["progress"] == 49.7 and r2["macro"]["question"].startswith("La BCE")
+    full = analyses.macro_thesis("BCE-MARS-2027")
+    assert len(full["log"]) == 2 and len(full["thesis"]["pros_cons"]) == 3 and full["thesis"]["horizon_date"] == "2027-03-11"
+    assert full["watch"][0]["subject"] == "BCE-MARS-2027"
+    # une analyse par ticker peut l'exprimer ; elle apparaît dans la fiche
+    analyses.save({"kind": "these", "instrument": "USDCAD", "decision": "ATTENDRE", "subject": "BCE-MARS-2027"})
+    assert analyses.macro_thesis("BCE-MARS-2027")["linked"][0]["instrument"] == "USDCAD"
+    p = analyses.macro("daily")["position"]
+    assert [t["subject"] for t in p["macro_theses"]] == ["BCE-MARS-2027"] and p["macro_theses"][0]["linked_count"] == 1
+    assert analyses.memory(None, subj="BCE-MARS-2027")["thesis"]["id"] == r2["id"]
+    # clôture : issue et note obligatoires, puis la fiche est figée
+    with pytest.raises(analyses.Invalid, match="outcome"):
+        analyses.save({"kind": "these_macro", "subject": "BCE-MARS-2027", "decision": "CLOSE", "summary": "Fin."})
+    analyses.save({"kind": "these_macro", "subject": "BCE-MARS-2027", "decision": "CLOSE", "summary": "Fin.",
+                   "macro": {"outcome": "gagnée", "closure": "Le pricing est tombé à 38 % après le HICP.",
+                             "measure": {"now": 38}}})
+    assert analyses.macro_theses("close")[0]["macro"]["outcome"] == "gagnée"
+    with pytest.raises(analyses.Invalid, match="figée"):
+        analyses.save({"kind": "these_macro", "subject": "BCE-MARS-2027", "summary": "Encore ?"})
+
+
+def test_macro_thesis_routes(db):
+    c = TestClient(main.app)
+    assert c.post("/api/analyses", json=BCE).status_code == 200
+    reg = c.get("/api/theses_macro?status=open").json()
+    assert reg["counts"]["ouverte"] == 1 and reg["theses"][0]["pro_count"] == 1 and reg["theses"][0]["con_count"] == 1
+    assert c.get("/api/theses_macro/BCE-MARS-2027").json()["thesis"]["macro"]["domain"] == "banques centrales"
+    assert c.get("/api/theses_macro/NOPE-XYZ").status_code == 404
+    assert c.get("/api/theses_macro?status=bizarre").status_code == 400
+    assert c.get("/api/analyses/memory?subject=BCE-MARS-2027").json()["subject"] == "BCE-MARS-2027"

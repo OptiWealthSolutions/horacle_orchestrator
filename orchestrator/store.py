@@ -199,7 +199,9 @@ def _connect(path: Path = DB_PATH) -> sqlite3.Connection:
 
 
 # colonnes ajoutées après la création d'une table : (table, colonne, type)
-MIGRATIONS = (("analyses", "levels", "TEXT"),)
+# subject : thèse macro sans ticker (doctrine §15) ; macro : sa fiche (question, mesure, invalidation, clôture…)
+MIGRATIONS = (("analyses", "levels", "TEXT"), ("analyses", "subject", "TEXT"), ("analyses", "macro", "TEXT"),
+              ("analysis_watch", "subject", "TEXT"))
 
 
 def init(path: Path = DB_PATH) -> None:
@@ -208,6 +210,7 @@ def init(path: Path = DB_PATH) -> None:
         for table, col, typ in MIGRATIONS:
             if col not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
                 con.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typ}")
+        con.execute("CREATE INDEX IF NOT EXISTS analyses_subject ON analyses(subject, created_at)")
 
 
 def log_event(target: str, action: str, ok: bool, detail: str = "") -> None:
@@ -385,8 +388,9 @@ def update_trade(tid: int, fields: dict) -> dict | None:
 ANALYSIS_FIELDS = ("day", "kind", "instrument", "direction", "decision", "conviction", "balance", "veto", "grade",
                    "review", "regime", "verdict", "summary", "body_md", "pros_cons", "sources", "warnings", "ef_score",
                    "price", "price_asof", "model", "agent", "parent_id", "thesis_id", "trade_id", "horizon_date",
-                   "levels")
-_JSON_COLS = ("pros_cons", "sources", "warnings", "levels")
+                   "levels", "subject", "macro")
+_JSON_COLS = ("pros_cons", "sources", "warnings", "levels", "macro")
+_NULL_JSON = ("levels", "macro")  # objets : null quand absents (les autres colonnes JSON sont des listes)
 WATCH_STATUS = ("open", "confirmed", "invalidated", "pending", "expired", "dropped")
 
 
@@ -394,15 +398,16 @@ def add_analysis(a: dict, watch: list[dict], resolve: list[dict]) -> int:
     """Enregistre une analyse, ses points de suivi, et ferme ceux qu'elle a revus (une seule transaction)."""
     row = {k: a.get(k) for k in ANALYSIS_FIELDS}
     for k in _JSON_COLS:
-        row[k] = json.dumps(row[k] if row[k] is not None else ([] if k != "levels" else None), ensure_ascii=False)
+        row[k] = json.dumps(row[k] if row[k] is not None else (None if k in _NULL_JSON else []), ensure_ascii=False)
     row["created_at"] = a.get("created_at") or datetime.now(UTC).timestamp()
     with _LOCK, _connect() as con:
         cur = con.execute(f"INSERT INTO analyses(created_at,{','.join(ANALYSIS_FIELDS)}) VALUES (:created_at,"
                           + ",".join(f":{k}" for k in ANALYSIS_FIELDS) + ")", row)
         aid = cur.lastrowid
         for w in watch:
-            con.execute("INSERT INTO analysis_watch(analysis_id, instrument, text, kind, due) VALUES (?,?,?,?,?)",
-                        (aid, a.get("instrument"), w["text"], w.get("kind"), w.get("due")))
+            con.execute("INSERT INTO analysis_watch(analysis_id, instrument, subject, text, kind, due) "
+                        "VALUES (?,?,?,?,?,?)", (aid, a.get("instrument"), a.get("subject") if a.get("macro") else None, w["text"], w.get("kind"),
+                                                 w.get("due")))
         for r in resolve:
             con.execute("UPDATE analysis_watch SET status=?, resolution=?, resolved_at=?, resolved_in=? WHERE id=?",
                         (r["status"], r.get("resolution"), row["created_at"] if r["status"] != "pending" else None,
@@ -414,9 +419,9 @@ def _analysis_row(r: sqlite3.Row, full: bool = False) -> dict:
     d = dict(r)
     for k in _JSON_COLS:
         try:
-            d[k] = json.loads(d.get(k) or ("null" if k == "levels" else "[]"))
+            d[k] = json.loads(d.get(k) or ("null" if k in _NULL_JSON else "[]"))
         except ValueError:
-            d[k] = None if k == "levels" else []
+            d[k] = None if k in _NULL_JSON else []
     if not full:
         d.pop("body_md", None)
         d.pop("sources", None)
@@ -434,8 +439,11 @@ def analysis(aid: int) -> dict | None:
 
 
 def analyses(instrument: str | None = None, kind: str | None = None, days: int | None = None,
-             instruments: list[str] | None = None, limit: int = 200) -> list[dict]:
+             instruments: list[str] | None = None, limit: int = 200, subject: str | None = None) -> list[dict]:
     q, args = ["1=1"], []
+    if subject:
+        q.append("subject = ?")
+        args.append(subject)
     if instrument:
         q.append("instrument = ?")
         args.append(instrument)
@@ -460,11 +468,14 @@ def last_analysis(instrument: str) -> dict | None:
     return got[0] if got else None
 
 
-def watch_items(instrument: str | None = None, open_only: bool = True) -> list[dict]:
+def watch_items(instrument: str | None = None, open_only: bool = True, subject: str | None = None) -> list[dict]:
     q, args = "SELECT * FROM analysis_watch WHERE 1=1", []
     if instrument:
         q += " AND instrument = ?"
         args.append(instrument)
+    if subject:
+        q += " AND subject = ?"
+        args.append(subject)
     if open_only:
         q += " AND status IN ('open','pending')"
     with _connect() as con:

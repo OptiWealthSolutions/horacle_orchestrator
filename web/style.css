@@ -788,6 +788,41 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .an-src { margin: 0; padding-left: 22px; font-size: 12px; line-height: 1.6; }
 .an-src a { text-decoration: underline; text-underline-offset: 3px; }
 @media (max-width: 1500px) { .an-grid { grid-template-columns: 1fr; } }
+
+/* thèses macro (doctrine §15) : registre de cartes, fiche, registre des preuves en deux colonnes */
+.mt-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); gap: 18px; }
+.mt-card { border: 1px solid #dcdcdc; border-top: 2px solid var(--ink); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px;
+  cursor: pointer; min-width: 0; transition: border-color 0.15s ease-out; }
+.mt-card:hover { border-color: var(--ink); }
+.mt-top { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.mt-kicker { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.mt-top .mt-kicker { margin-right: auto; }
+.mt-q { font-size: 16px; font-weight: 700; line-height: 1.35; letter-spacing: -0.01em; margin: 0; }
+.mt-q.big { font-size: 22px; line-height: 1.3; }
+.mt-meas { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 8px 0; display: flex; flex-direction: column; gap: 6px; }
+.mt-meas-name { font-size: 12px; color: var(--ink2); }
+.mt-meas-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.mt-meas-row i { display: block; font-style: normal; font-size: 10.5px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.mt-meas-row b { display: block; font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.mt-meas.big .mt-meas-row b { font-size: 20px; }
+.mt-meas-row small { font-size: 11px; font-weight: 400; color: var(--muted); margin-left: 2px; }
+.mt-foot { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 11.5px; color: var(--muted); }
+.mt-closure { border-left: 2px solid var(--ink); padding: 4px 0 4px 12px; }
+.mt-closure > span { font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-right: 8px; }
+.mt-closure p { margin: 6px 0 0; font-size: 13.5px; line-height: 1.6; color: var(--ink2); }
+.mt-led { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); border-top: 1px solid var(--line); border-left: 1px solid var(--line); }
+.mt-led-col { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); min-width: 0; }
+.mt-led-h { display: flex; justify-content: space-between; padding: 8px 12px; font-size: 10.5px; font-weight: 700; letter-spacing: 0.08em;
+  text-transform: uppercase; border-bottom: 1px solid var(--line); }
+.mt-led-h.pos { box-shadow: inset 0 2px 0 var(--pos); }
+.mt-led-h.neg { box-shadow: inset 0 2px 0 var(--neg); }
+.mt-ex { padding: 9px 12px; border-bottom: 1px solid var(--line2); font-size: 13px; line-height: 1.5; color: var(--ink2); }
+.mt-ex:last-child { border-bottom: 0; }
+.mt-ex-h { display: flex; gap: 6px; align-items: baseline; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+.mt-ex-h > b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.mt-ex-h > span { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.mt-ex .meta { font-size: 11px; color: var(--faint); margin-top: 2px; }
+@media (max-width: 720px) { .mt-grid, .mt-led { grid-template-columns: 1fr; } .mt-meas-row { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* daily et weekly macro : la note à gauche, la position du jour à droite */
 .mn-grid { display: grid; grid-template-columns: minmax(0, 2fr) minmax(340px, 1fr); gap: 18px; align-items: start; }
 @media (max-width: 1100px) { .mn-grid { grid-template-columns: 1fr; } .mn-grid > div:last-child { order: -1; } }

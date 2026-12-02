@@ -2,8 +2,9 @@
 
 Document vivant, construit ensemble par versions (historique en bas). Il dit **comment raisonner**, pas seulement
 quelles données citer. Il s'applique à toute analyse macro produite pour le plan de trading (`PLAN_TRADING.md`,
-étapes 1 et 2) : daily, thèse, revue de position. Périmètre : **paires FX, matières premières, indices**. Les
-niveaux d'exécution, la taille et la checklist relèvent du plan, pas d'ici.
+étapes 1 et 2) : daily, thèse macro, thèse par ticker, revue de position. Périmètre : **la macro elle-même**
+(banques centrales, inflation, croissance, taux, géopolitique, flux : §15), puis **paires FX, matières premières,
+indices**. Les niveaux d'exécution, la taille et la checklist relèvent du plan, pas d'ici.
 
 ## 0. Le diagnostic
 
@@ -481,14 +482,17 @@ banques centrales, rendements, zones monétaires, matières premières, position
 3. **Les faits du jour**, par importance (fiches §2 A, importance 3 et 2), chiffres datés, renvois `[Sn]`.
 4. **Banques centrales et pricing** : probabilités de la prochaine réunion, écarts entre pricing et données.
 5. **Zones, matières premières, indices** : un paragraphe par zone qui a bougé ; tableau 1 j / 5 j des corrélés.
-6. **Position du jour** : pour chaque thèse ou analyse en cours, ce que le jour lui fait (renforce, affaiblit,
-   rien) ; les idées qui émergent, à analyser comme thèses (pas des trades) ; « rien à faire » est une réponse.
+6. **Position du jour** : d'abord chaque **thèse macro** ouverte (§15) : ce que le jour fait à sa mesure et à ses
+   preuves, et une entrée à son journal ; puis chaque thèse ou analyse par ticker (renforce, affaiblit, rien). Les
+   idées qui émergent sont formulées en thèses macro (§15) : ouvertes dans la même exécution quand elles ont leur
+   minimum, sinon nommées comme candidates ; « rien à faire » est une réponse.
 7. **Agenda** des 48 heures : événement, consensus, précédent, ce qu'une surprise changerait.
 8. **Risques** : ce qui ferait basculer le régime ou le pricing.
 9. **Sources** : liste numérotée et datée.
 10. **Points de suivi** : trois à six, avec seuil et échéance (§11).
 
-Décision enregistrée : `PAS_DE_THESE` si aucune idée ne mérite une thèse, `ATTENDRE` si une idée est à analyser ;
+Décision enregistrée : `PAS_DE_THESE` si aucune idée ne mérite une thèse, `ATTENDRE` si une idée est à analyser
+ou si une thèse macro est ouverte ou revue ;
 `PRENDRE` n'appartient qu'à une thèse (§8). Rédigé les jours ouvrés, avant 08:00 heure de Paris quand c'est possible.
 
 **Gabarit du weekly** (fenêtre : les sept jours précédents ; rédigé le samedi, le dimanche ou le lundi matin) :
@@ -501,7 +505,9 @@ Décision enregistrée : `PAS_DE_THESE` si aucune idée ne mérite une thèse, `
 4. **Banques centrales** : pricing en début et en fin de semaine, ton, réunions passées.
 5. **Tableau de la semaine** : devises, taux 2 et 10 ans, indices, matières premières (variation sur 5 jours).
 6. **Positionnement** : COT de la semaine, foule retail, encombrements.
-7. **Thèses et analyses** : lesquelles tiennent, lesquelles sont à revoir, idées à analyser lundi.
+7. **Thèses et analyses** : chaque thèse macro (§15) revue (mesure relevée, preuves ajoutées, clôture si son
+   argument est tombé), puis les thèses par ticker ; lesquelles tiennent, lesquelles sont à revoir, idées à
+   analyser lundi.
 8. **Semaine à venir** : agenda clé avec consensus, scénarios, ce qui changerait le régime.
 9. **Sources**. 10. **Points de suivi** (échéances dans la semaine à venir).
 
@@ -509,8 +515,123 @@ Décision enregistrée : `PAS_DE_THESE` si aucune idée ne mérite une thèse, `
 samedi, selon `docs/RUNBOOK_MACRO.md` ; un créneau manqué (Mac en veille) se rattrape à la prochaine ouverture.
 L'orchestrateur signale un daily en retard dans l'onglet Daily macro.
 
+## 15. Les thèses macro : la macro avant le ticker
+
+Une thèse par ticker répond à « que faire sur USD/CAD ? ». Elle arrive trop tard si personne n'a d'abord posé la
+question macro qui la porte : « la Banque du Canada montera-t-elle en décembre ? ». La thèse macro est ce premier
+étage. Elle porte sur un fait macro à venir (une décision de banque centrale, une trajectoire d'inflation, un écart
+de taux, une prime géopolitique, un flux) et sur ce que le marché en price ; elle n'a **ni instrument, ni sens, ni
+niveaux**. Les tickers viennent ensuite, comme **expressions** de la thèse, chacun avec sa propre thèse (§2, §8).
+
+### A. Ce qui en fait une thèse
+
+La question centrale (§1) vaut ici sans changement : un écart entre ce qui est pricé et ce qui va se passer, un
+mécanisme qui le referme, une échéance. Le minimum pour ouvrir :
+
+1. **une question fermée et datée**, qui nomme son mécanisme ;
+2. **une mesure** que l'on peut relever (une probabilité pricée, un rendement, un écart, un prix, un indice publié),
+   avec sa source, sa valeur d'entrée et, pour une convergence, sa cible ;
+3. **une invalidation** : le fait ou le seuil qui mettrait fin à l'argument ;
+4. **des preuves des deux côtés**, datées, et le meilleur argument du prix actuel ;
+5. **une échéance** (`horizon_date`).
+
+Ce minimum est volontairement plus léger que celui d'un PRENDRE (§8) : une thèse macro n'engage pas de capital,
+elle organise l'attention. Une conviction faible est permise si elle est dite et motivée (« le dossier est solide
+mais mince : deux épisodes seulement »). Ce qui reste interdit : une thèse sans mesure, sans invalidation, ou dont le
+registre ne montre aucune preuve contraire.
+
+### B. Trois formes
+
+| Forme | Ce que l'on parie | Exemple |
+|---|---|---|
+| **Résolution** | l'issue d'un événement daté (oui / non, ou une issue nommée) | « La BoC laissera-t-elle son taux inchangé le 28 octobre, alors que le marché price une hausse à 20 % ? » attendu : OUI |
+| **Convergence** | une mesure ira d'une valeur à une autre | « La probabilité pricée d'une hausse de la BCE en mars reviendra-t-elle sous 45 %, depuis 54,7 %, à mesure que le cœur de l'inflation reste à 2,4 % ? » |
+| **Maintien** | un état tiendra jusqu'à l'échéance | « Le plafond de facto de USD/JPY vers 160 tiendra-t-il jusqu'à fin janvier, sous la menace d'intervention ? » |
+
+### C. Formuler pour ne rien manquer
+
+La formulation décide de ce que l'on voit. Une méthode trop étroite (« un écart de taux, donc une paire ») laisse
+passer la plupart des idées. Les règles :
+
+- **Une question, pas une affirmation.** « La BCE relèvera-t-elle… ? » oblige à envisager les deux issues.
+- **Le mécanisme dans la question** : « après », « alors que », « à l'approche de », « à mesure que ». Il dit ce qui
+  doit faire le travail, et donc ce que l'on surveille.
+- **Une grandeur et une durée** : « d'environ 10 points de probabilité d'ici la réunion de mars », pas « baisser ».
+- **Toutes les familles de moteurs sont ouvertes** : banque centrale et pricing, données et surprises,
+  positionnement encombré qui se défait, régularité historique (taux de base : combien de fois, sur quel
+  échantillon, et sa faiblesse dite), saisonnalité, prime géopolitique qui se dégonfle, flux, marchés prédictifs.
+  Une thèse peut reposer sur un seul de ces moteurs si elle le dit.
+- **Le taux de base d'abord** : avant de dire que le marché se trompe, dire combien de fois un favori pricé à ce
+  niveau l'a emporté. L'avantage vient de ce qui a changé depuis, pas du taux de base seul.
+- **Nommer le risque concentré** : la publication, le discours ou le seuil qui peut tout retourner, avec sa date.
+- **Pas de chiffre sans source et date** (§7) ; une probabilité de confiance (`confidence`) n'est donnée qu'avec sa
+  base écrite (`confidence_basis`).
+
+### D. La fiche
+
+Enregistrée par `analysis_save`, kind `these_macro`, décision `OUVERTE`, `CLOSE` ou `PAS_DE_THESE` (idée examinée
+et écartée, gardée en mémoire) :
+
+- `subject` : identifiant stable (`BCE-HAUSSE-MARS-2027`) ; toutes les entrées d'une thèse le partagent ;
+- `macro.question`, `macro.domain` (banques centrales, inflation, croissance, emploi, taux, change, matières
+  premières, géopolitique, risque, flux, budget, autre), `macro.form`, `macro.expected` (résolution), `macro.zones` ;
+- `macro.measure` : `name`, `source`, `unit`, `entry`, `target`, `now`, `asof` ;
+- `macro.invalidation`, `macro.risk` (faible, moyen, élevé), `conviction`, et facultativement `macro.confidence`
+  avec `macro.confidence_basis` ;
+- `macro.expressions` : les instruments par lesquels la thèse pourrait s'exprimer, avec un sens ; des pistes, pas
+  des trades ;
+- `verdict` : le mémo en une phrase ; `body_md` : le mémo complet (pourquoi le prix se trompe, ce qui porte la
+  thèse, où elle peut casser) ;
+- `pros_cons` : le **registre des preuves** (`side` POUR ou CONTRE, `category` : données, banque centrale, pricing,
+  positionnement, taux de base, actualité, marché prédictif…, `date` du fait, `weight`, `priced`, `ref`) ;
+- `watch` : **ce qui changerait l'avis** : seuils datés, échéances, l'invalidation elle-même ; trois à six points ;
+- `summary` : l'entrée du journal ; `grade` et `review` : le contradicteur (§9, grille §10 adaptée : l'écart, la
+  mesure, les preuves des deux côtés, l'invalidation, les sources).
+
+### E. Le journal et le registre
+
+Chaque revue est un nouvel envoi sur le même `subject` qui ne contient que ce qui change : `summary` (ce qui s'est
+passé, ce que cela fait à la thèse), `macro.measure.now` et `asof`, les preuves nouvelles, les points revus
+(`resolve`). L'orchestrateur reprend le reste de la fiche. **Le registre des preuves grandit, il n'est jamais
+réécrit** : une preuve publiée reste, même quand elle a mal vieilli ; la preuve contraire s'ajoute à côté. La date
+d'une preuve est celle du fait, pas celle de son ajout. Le chemin parcouru (de l'entrée vers la cible) est calculé
+à partir des seuls relevés de l'analyste.
+
+### F. Clore
+
+Une thèse se ferme (`CLOSE`, `macro.outcome` gagnée, perdue ou non concluante, `macro.closure`) :
+
+- quand la cible est atteinte ou l'événement résolu ;
+- quand l'invalidation est touchée ;
+- **avant l'invalidation** quand les piliers ont cédé : si les raisons pour lesquelles la thèse a été ouverte ont
+  disparu, ce qui reste est un autre pari, qui n'a pas été analysé ;
+- quand le gain restant ne paie plus le risque restant (une publication majeure à venir, peu de chemin restant) ;
+- à l'échéance, sans prolongation implicite : prolonger est une décision écrite au journal.
+
+La **note de clôture** dit le résultat chiffré, **ce qui a fait le travail** (ou ce qui a cédé), si le chemin a
+d'abord testé la thèse et à quelle distance de l'invalidation, et ce que le cas apprend. Une thèse close est figée ;
+la reprendre, c'est ouvrir un nouveau sujet.
+
+### G. Le lien avec les tickers
+
+Une thèse par ticker qui exprime une thèse macro le dit (`subject` sur la thèse ou la revue). La fiche macro liste
+alors ses expressions analysées, et la thèse par ticker n'a plus à refaire la macro : elle reprend la thèse macro
+comme moteur et se concentre sur l'instrument (carry, positionnement, niveaux, expositions parasites, §5 règle 11).
+Une thèse macro sans expression reste utile : elle dit au daily quoi surveiller.
+
+### H. Le daily, le weekly et le registre
+
+Le daily (§14, section 6) passe chaque thèse macro ouverte et lui laisse une entrée de journal quand le jour lui a
+fait quelque chose ; il ouvre au plus deux thèses macro par jour, celles qui ont leur minimum (§15 A) et la relecture
+du contradicteur. Le weekly les revoit toutes. Le registre est l'onglet **Thèses macro** de l'orchestrateur
+(`GET /api/theses_macro`, fiche `GET /api/theses_macro/{subject}`, outils MCP `macro_theses` et
+`analysis_memory` avec `subject`).
+
 ## Historique
 
+- **0.6 — 2026-12-02** : thèses macro sans ticker (§15) : trois formes (résolution, convergence, maintien),
+  minimum d'ouverture plus léger qu'un PRENDRE, règles de formulation, registre des preuves cumulatif, journal,
+  clôture motivée, expressions par ticker ; daily et weekly les revoient et en ouvrent (§14).
 - **0.5 — 2026-11-30** : daily et weekly macro (§14) : notes générales sans instrument, gabarits, position du
   jour liée aux thèses et analyses en cours, catalogue des articles de Research (§12), rédaction planifiée.
 - **0.4 — 2026-11-30** : garde de fraîcheur lue en premier (une donnée périmée ne prouve rien, une thèse qui en

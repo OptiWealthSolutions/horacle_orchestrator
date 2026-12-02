@@ -1792,8 +1792,9 @@ async function deskView(el, nav) {
 
 
 // ── mémoire des analyses (doctrine §11) : ce que les LLM ont conclu, jour après jour ─────────────────────────
-const AN_DEC = { PRENDRE: ["prendre", "pos"], ATTENDRE: ["attendre", "warn"], NE_PAS_PRENDRE: ["ne pas prendre", "neg"], PAS_DE_THESE: ["pas de thèse", ""] };
-const AN_KIND = { daily: "daily", weekly: "weekly", these: "thèse", revue: "revue" };
+const AN_DEC = { PRENDRE: ["prendre", "pos"], ATTENDRE: ["attendre", "warn"], NE_PAS_PRENDRE: ["ne pas prendre", "neg"], PAS_DE_THESE: ["pas de thèse", ""],
+  OUVERTE: ["ouverte", "ink"], CLOSE: ["close", ""] };
+const AN_KIND = { daily: "daily", weekly: "weekly", these: "thèse", revue: "revue", these_macro: "thèse macro" };
 const AN_WATCH = { open: ["ouvert", "warn"], pending: ["en attente", "warn"], confirmed: ["confirmé", "pos"], invalidated: ["infirmé", "neg"], expired: ["caduc", ""], dropped: ["abandonné", ""] };
 const anDec = (d) => `<span class="badge ${(AN_DEC[d] || [])[1] || ""}">${esc((AN_DEC[d] || [d])[0])}</span>`;
 const anDir = (d) => (d ? dirBadge(d) : '<span class="faint">—</span>');
@@ -1833,7 +1834,7 @@ function anList(rows, sel) {
   return table(["Date", "Instrument", "Type", "Décision", "Sens", ">Solde", ">Note", ">Depuis", ">Suivi"], rows.map((a) => `
     <tr class="an-row ${a.id === sel ? "on" : ""}" data-href="#macro/analyses/${int(a.id)}">
       <td class="nowrap muted">${esc(anDay(a.created_at))}</td>
-      <td class="nowrap"><b>${esc(a.instrument ? pairTxt(a.instrument) : "toutes")}</b></td>
+      <td class="nowrap"><b>${esc(a.instrument ? pairTxt(a.instrument) : a.subject || "toutes")}</b></td>
       <td>${esc(AN_KIND[a.kind] || a.kind)}</td><td>${anDec(a.decision)}${(a.warnings || []).length ? ' <span class="badge warn" title="la décision contredit le tableau">!</span>' : ""}</td>
       <td>${anDir(a.direction)}</td>
       <td class="r ${sign(a.balance)}">${a.balance == null ? "—" : signed(a.balance, 1)}${a.veto ? ' <span class="neg">veto</span>' : ""}</td>
@@ -1857,7 +1858,8 @@ function anDetail(r) {
   const sum = (side) => pc.filter((x) => x.side === side && x.weight !== "veto").length;
   const chain = r.chain || [];
   return `<article class="an-doc">
-    <div class="dk-th-head"><span class="dk-pair">${esc(a.instrument ? pairTxt(a.instrument) : "Daily")}</span>${anDir(a.direction)}${anDec(a.decision)}
+    <div class="dk-th-head"><span class="dk-pair">${esc(a.instrument ? pairTxt(a.instrument) : a.subject || "Daily")}</span>${anDir(a.direction)}${anDec(a.decision)}
+      ${a.subject ? `<a class="badge ink" href="#macro/theses/${encodeURIComponent(a.subject)}">${a.kind === "these_macro" ? "fiche de la thèse macro" : `exprime ${esc(a.subject)}`}</a>` : ""}
       <span class="badge">${esc(AN_KIND[a.kind] || a.kind)}</span>${a.conviction ? `<span class="badge">conviction ${esc(a.conviction)}</span>` : ""}
       ${a.review ? `<span class="badge ${a.review === "acceptee" ? "ink" : a.review === "rejetee" ? "neg" : "warn"}">contradicteur : ${esc(a.review.replace("_", " "))}</span>` : ""}</div>
     ${a.verdict ? `<p class="an-verdict">${mdInline(a.verdict)}</p>` : ""}
@@ -1926,15 +1928,21 @@ const MACRO_NOTE = {
 const longDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) : "—");
 
 function macroPosition(p) {
-  const today = p.today, th = p.theses || [];
-  return `${card(`Position du jour`, th.length ? table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], th.map((a) => `
+  const today = p.today, th = p.theses || [], mt = p.macro_theses || [];
+  return `${card("Thèses macro", mt.length ? table(["Thèse", "Statut", ">Mesure", "Échéance"], mt.map((t) => {
+      const m = t.macro || {}, me = m.measure || {};
+      return `<tr class="an-row" data-href="#macro/theses/${encodeURIComponent(t.subject)}"><td>${esc(m.question || t.subject)}<div class="meta">${esc([m.domain, m.form, (m.zones || []).join(" ")].filter(Boolean).join(" · "))}</div></td>
+        <td>${mtStatus(m)}</td><td class="r nowrap">${me.now != null ? `${num(me.now, 1)}${esc(me.unit || "")}` : "—"}${me.target != null ? `<div class="meta">cible ${num(me.target, 1)}${esc(me.unit || "")}</div>` : ""}</td>
+        <td class="nowrap ${t.horizon_passed ? "warn" : "muted"}">${esc(t.horizon_date || "—")}</td></tr>`; })) : `<div class="empty">Aucune thèse macro ouverte. Les idées du daily deviennent des thèses macro (doctrine §15).</div>`,
+    { tag: `la macro avant le ticker · ${int(mt.filter((t) => (t.macro || {}).status === "ouverte").length)} ouvertes` })}
+    ${card(`Position du jour`, th.length ? table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], th.map((a) => `
       <tr class="an-row" data-href="#macro/analyses/${int(a.id)}"><td class="nowrap"><b>${esc(pairTxt(a.instrument))}</b></td>
       <td>${anDec(a.decision)}</td><td>${anDir(a.direction)}</td><td class="r">${a.grade == null ? "—" : int(a.grade)}</td>
       <td class="r ${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</td><td class="nowrap muted">${esc(a.day)}</td></tr>`))
       : `<div class="empty">Aucune thèse analysée sur ${int(p.days)} jours.</div>`,
     { tag: `dernière analyse de chaque instrument · ${int(p.days)} j · ${int((p.active || []).length)} à prendre ou en attente` })}
     ${card("Points de suivi ouverts", table(["Point de suivi", "Échéance"], (p.watch || []).map((w) => `<tr>
-      <td>${esc(w.text)}<div class="meta">${esc([w.instrument ? pairTxt(w.instrument) : "daily", w.kind].filter(Boolean).join(" · "))}</div></td>
+      <td>${esc(w.text)}<div class="meta">${esc([w.instrument ? pairTxt(w.instrument) : w.subject || "daily", w.kind].filter(Boolean).join(" · "))}</div></td>
       <td class="nowrap ${w.due && w.due <= today ? "warn" : "muted"}">${esc(w.due || "—")}</td></tr>`), "Aucun point de suivi ouvert."),
       { tag: `${int((p.watch || []).length)} ouverts · ${int((p.due || []).length)} échus · à trancher dans Analyses` })}`;
 }
@@ -1979,16 +1987,139 @@ async function macroNoteView(el, nav, kind, selId) {
   body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
 }
 
+// ── thèses macro (doctrine §15) : la macro avant le ticker ; une question, une mesure, une invalidation ──────
+const MT_STATUS = { ouverte: ["ouverte", "ink"], close: ["close", ""], "écartée": ["écartée", ""] };
+const MT_OUTCOME = { "gagnée": ["gagnée", "pos"], perdue: ["perdue", "neg"], "non concluante": ["non concluante", ""] };
+const mtStatus = (m) => (m.status === "close" && m.outcome
+  ? `<span class="badge ${(MT_OUTCOME[m.outcome] || [])[1] || ""}">${esc((MT_OUTCOME[m.outcome] || [m.outcome])[0])}</span>`
+  : `<span class="badge ${(MT_STATUS[m.status] || [])[1] || ""}">${esc((MT_STATUS[m.status] || [m.status || "—"])[0])}</span>`);
+const mtVal = (v, me) => (v == null ? "—" : `${num(v, 1)}${me && me.unit ? `<small>${esc(me.unit)}</small>` : ""}`);
+const mtHead = (t) => {
+  const m = t.macro || {};
+  return `<div class="mt-kicker">${["thèse macro", m.domain, m.form, m.risk ? `risque ${m.risk}` : ""].filter(Boolean).map(esc).join(" · ")}</div>`;
+};
+function mtMeasure(m, big = false) {
+  const me = m.measure;
+  if (!me) return "";
+  const pr = m.progress;
+  return `<div class="mt-meas ${big ? "big" : ""}">
+    <div class="mt-meas-name">${esc(me.name || "mesure")}<span class="muted">${esc([me.source, me.asof ? `relevé le ${me.asof}` : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))}</span></div>
+    <div class="mt-meas-row"><span><i>Entrée</i><b>${mtVal(me.entry, me)}</b></span><span><i>Dernier relevé</i><b>${mtVal(me.now, me)}</b></span>
+      <span><i>Cible</i><b>${mtVal(me.target, me)}</b></span><span><i>Parcouru</i><b class="${pr == null ? "" : pr >= 0 ? "pos" : "neg"}">${pr == null ? "—" : `${signed(pr, 0)} %`}</b></span></div>
+    ${pr != null ? bar(pr / 100) : ""}</div>`;
+}
+function mtCard(t) {
+  const m = t.macro || {};
+  const ex = (m.expressions || []).map((e) => `${esc(pairTxt(e.instrument))}${e.direction ? ` ${esc(e.direction)}` : ""}`).join(", ");
+  return `<article class="mt-card" data-href="#macro/theses/${encodeURIComponent(t.subject)}">
+    <div class="mt-top">${mtHead(t)}${mtStatus(m)}</div>
+    <div class="mt-q">${esc(m.question || t.subject)}</div>
+    ${mtMeasure(m)}
+    ${t.verdict ? `<p class="th-why">${mdInline(t.verdict)}</p>` : ""}
+    ${m.status === "close" && m.closure ? `<p class="th-why"><span>Clôture</span>${esc(m.closure)}</p>` : ""}
+    <div class="mt-foot"><span>ouverte ${esc(m.opened || t.day)}</span><span class="${t.horizon_passed ? "warn" : ""}">échéance ${esc(t.horizon_date || "—")}${t.horizon_passed ? " dépassée" : ""}</span>
+      ${(m.zones || []).length ? `<span>${esc(m.zones.join(" · "))}</span>` : ""}
+      <span><b class="pos">${int(t.pro_count)}+</b> / <b class="neg">${int(t.con_count)}−</b> preuves</span><span>${int(t.watch_open)} à surveiller</span>
+      <span>${int(t.log_count)} au journal</span>${t.linked_count ? `<span>${int(t.linked_count)} analyse${t.linked_count > 1 ? "s" : ""} par ticker</span>` : ""}
+      ${ex ? `<span>expressions : ${ex}</span>` : ""}</div></article>`;
+}
+function mtLedger(rows) {
+  const col = (side, label) => {
+    const xs = rows.map((x, i) => [x, i + 1]).filter(([x]) => x.side === side);
+    return `<div class="mt-led-col"><div class="mt-led-h ${side === "POUR" ? "pos" : "neg"}">${label}<span>${int(xs.length)}</span></div>
+      ${xs.length ? xs.map(([x, n]) => `<div class="mt-ex"><div class="mt-ex-h"><b>${String(n).padStart(2, "0")}</b>${esc(x.category || "preuve")}${x.date ? ` · ${esc(x.date)}` : ""}
+        <span>${x.weight === "veto" ? '<b class="neg">veto</b>' : `poids ${int(x.weight)}`}${x.priced ? ` · pricé ${esc(x.priced)}` : ""}</span></div>
+        <div>${mdInline(x.reason)}</div>${x.added ? `<div class="meta">ajoutée ${esc(x.added)}${x.ref ? ` · ${esc(x.ref)}` : ""}</div>` : x.ref ? `<div class="meta">${esc(x.ref)}</div>` : ""}</div>`).join("")
+        : '<div class="empty">Rien.</div>'}</div>`;
+  };
+  return `<div class="mt-led">${col("POUR", "Soutient la thèse")}${col("CONTRE", "La contredit")}</div>`;
+}
+function mtDetail(d) {
+  const t = d.thesis, m = t.macro || {};
+  const ex = (m.expressions || []);
+  return `<article class="an-doc mt-doc">
+    <div class="mt-top"><a class="muted" href="#macro/theses">← toutes les thèses</a>${mtHead(t)}${mtStatus(m)}<span class="mono muted">${esc(t.subject)}</span></div>
+    <h2 class="mt-q big">${esc(m.question || t.subject)}</h2>
+    <div class="th-levels dk-levels">
+      <div><span>Ouverte</span><b>${esc(m.opened || "—")}</b><i>${m.closed ? `close ${esc(m.closed)}` : `échéance ${esc(t.horizon_date || "—")}`}</i></div>
+      <div><span>Conviction</span><b>${esc(t.conviction || "—")}</b><i>${m.confidence != null ? `confiance ${int(m.confidence)} % · ${esc(m.confidence_basis || "")}` : ""}</i></div>
+      <div><span>Risque</span><b>${esc(m.risk || "—")}</b><i>${esc((m.zones || []).join(" · "))}</i></div>
+      <div><span>Attendu</span><b>${esc(m.expected || "—")}</b><i>${esc(m.form || "")}</i></div>
+      <div><span>Contradicteur</span><b>${t.grade == null ? "—" : `${int(t.grade)}/100`}</b><i>${esc((t.review || "").replace("_", " "))}</i></div>
+      <div><span>Preuves</span><b>${int((t.pros_cons || []).filter((x) => x.side === "POUR").length)}+ / ${int((t.pros_cons || []).filter((x) => x.side === "CONTRE").length)}−</b><i>registre cumulé, jamais réécrit</i></div>
+    </div>
+    ${m.status === "close" ? `<div class="mt-closure"><span>Note de clôture</span>${mtStatus(m)}<p>${esc(m.closure || "")}</p></div>` : ""}
+    ${mtMeasure(m, true)}
+    ${t.verdict ? `<p class="an-verdict">${mdInline(t.verdict)}</p>` : ""}
+    ${m.invalidation ? `<p class="th-why"><span>Invalidation</span>${esc(m.invalidation)}</p>` : ""}
+    ${ex.length ? `<p class="th-why"><span>Expressions</span>${ex.map((e) => `<b>${esc(pairTxt(e.instrument))}</b>${e.direction ? ` ${esc(e.direction)}` : ""}${e.note ? ` (${esc(e.note)})` : ""}`).join(" · ")} : pistes ; chacune devient une thèse par ticker</p>` : ""}
+    ${(t.warnings || []).map((w) => `<div class="note note-warn">${esc(w)}</div>`).join("")}
+    <h4 class="an-h an-h3">Registre des preuves</h4>${mtLedger(t.pros_cons || [])}
+    <h4 class="an-h an-h3">Ce qui changerait l'avis</h4>${anWatchTable(d.watch || [])}
+    <h4 class="an-h an-h3">Journal</h4>${table(["Date", "Entrée", ">Mesure", ">Note"], (d.log || []).map((l) => `<tr class="an-row" data-href="#macro/analyses/${int(l.id)}">
+      <td class="nowrap muted">${esc(anTime(l.created_at))}</td><td>${anDec(l.decision)} ${esc(l.summary || "")}</td>
+      <td class="r nowrap">${l.measure && l.measure.now != null ? num(l.measure.now, 1) : "—"}${l.progress != null ? `<div class="meta">${signed(l.progress, 0)} %</div>` : ""}</td>
+      <td class="r">${l.grade == null ? "—" : int(l.grade)}</td></tr>`), "Journal vide.")}
+    ${(d.linked || []).length ? `<h4 class="an-h an-h3">Analyses par ticker qui l'expriment</h4>${anList(d.linked, null)}` : ""}
+    ${t.body_md ? `<h4 class="an-h an-h3">Dernière analyse complète</h4><div class="an-body">${mdDoc(t.body_md)}</div>` : ""}
+    ${(t.sources || []).length ? `<h4 class="an-h an-h3">Sources</h4><ol class="an-src">${t.sources.map((x) => `<li>${link(x.url, mdInline(x.title || x.url || "—"))} <span class="muted">${esc([x.origin, x.date].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>` : ""}
+    <div class="dk-th-foot"><span class="muted">dernière entrée ${esc(anTime(t.created_at))} · ${esc([t.model, t.agent].filter(Boolean).join(" · ") || "modèle non précisé")} · doctrine §15</span></div>
+  </article>`;
+}
+
+async function macroThesesView(el, nav, sel) {
+  el.innerHTML = `<div id="v-body">${nav("")}<div class="subtab-body"><div class="skeleton">Lecture des thèses macro…</div></div></div>`;
+  const [reg, one] = await Promise.all([api("/api/theses_macro?status=all"), sel ? api(`/api/theses_macro/${encodeURIComponent(sel)}`) : Promise.resolve(null)]);
+  const body = $("#v-body", el);
+  if (!body) return;
+  const rows = reg.theses || [], c = reg.counts || {};
+  const open = rows.filter((t) => (t.macro || {}).status === "ouverte"), done = rows.filter((t) => !open.includes(t));
+  const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
+  const right = `<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine §15</a>`;
+  const bind = () => {
+    body.querySelectorAll(".mt-card, .an-row").forEach((x) => x.addEventListener("click", () => { location.hash = x.dataset.href; }));
+  };
+  if (sel) {
+    body.innerHTML = `${nav(right)}<div class="subtab-body">${one && one.ok !== false && one.thesis ? mtDetail(one) : `<div class="note note-bad">Thèse macro ${esc(sel)} introuvable. <a href="#macro/theses">Revenir au registre</a></div>`}</div>`;
+    return bind();
+  }
+  body.innerHTML = `${nav(right)}<div class="subtab-body">
+    ${reg.ok === false ? failed(reg, "Thèses macro") : ""}
+    ${kpis([["Ouvertes", int(c.ouverte || 0), `${int(open.filter((t) => t.horizon_passed).length)} échéance dépassée`],
+      ["Closes", int(closed), closed ? `${int(won)} gagnée${won > 1 ? "s" : ""} sur ${int(closed)}` : "aucune encore", won ? "pos" : ""],
+      ["Écartées", int(c["écartée"] || 0), "idées examinées, sans thèse"],
+      ["À surveiller", int(open.reduce((n, t) => n + (t.watch_open || 0), 0)), "points « ce qui changerait l'avis »"]], "kpi-grid-4")}
+    <div class="block-head"><h3>Thèses macro</h3><span class="muted">la macro avant le ticker : une question, une mesure, une invalidation · rédigées par les agents selon la doctrine (§15)</span></div>
+    ${open.length ? `<div class="mt-grid">${open.map(mtCard).join("")}</div>` : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée du daily (« la BCE de mars est surpricée ») devient une thèse macro :
+      <span class="mono">analysis_save</span> avec kind <span class="mono">these_macro</span>, un sujet, une question, une mesure et une invalidation.</div></div>`}
+    ${done.length ? `<div class="block-head"><h3>Closes et écartées</h3><span class="muted">${int(done.length)} · figées, perdues comme gagnées</span></div><div class="mt-grid">${done.map(mtCard).join("")}</div>` : ""}
+    <div class="block-head"><h3>Thèses du Hub</h3><span class="muted">par ticker · mises à jour par le Hub chaque matin</span></div>
+    <div id="mt-hub" class="skeleton">Lecture des thèses du Hub…</div></div>`;
+  bind();
+  const hub = S.hubLast || await api("/api/hub").catch((e) => ({ ok: false, error: e.message }));
+  const box = $("#mt-hub", body);
+  if (!box) return;
+  const th = (hub && hub.theses) || {}, T = th.theses || [];
+  const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
+  box.classList.remove("skeleton");
+  box.innerHTML = hub.ok === false || th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc((th && th.error) || (hub && hub.error) || "indisponibles")}</div>`
+    : `${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="empty">Aucune thèse active dans le Hub.</div>'}
+      ${past.length ? `<div class="card" style="margin-top:20px">${table(["Paire", "Thèse du Hub close", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="nowrap"><b>${esc(t.ticker)}</b></td>
+        <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
+        <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</div>` : ""}`;
+}
+
 VIEWS.hub = async (el, { refresh = false } = {}) => {
   const sub = (location.hash.slice(1).split("/")[1] || "");
   const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
   S.macroTab = tab;
   const onTab = MACRO_HIDDEN[tab] || tab;
-  if (["desk", "analyses", "daily", "weekly"].includes(tab)) {
+  if (["desk", "analyses", "daily", "weekly", "theses"].includes(tab)) {
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === tab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
       <div class="subtabs-right">${rightHtml}</div></div>`;
     const selId = location.hash.slice(1).split("/")[2];
     if (tab === "daily" || tab === "weekly") return macroNoteView(el, nav, tab, selId);
+    if (tab === "theses") return macroThesesView(el, nav, selId && decodeURIComponent(selId));
     return tab === "desk" ? deskView(el, nav) : analysesView(el, nav, selId);
   }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
@@ -1999,11 +2130,9 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     if (!d.ok) { body.outerHTML = `<div id="v-body">${failed(d, "Horacle Hub")}${servicesCard("hub")}</div>`; paintServices(); return; }
     S.hubLast = d;
     S.refOrder = {};
-    const g = d.digest || {}, ef = d.edge_finder, el2 = d.elsm, z = d.zones, th = d.theses || {};
-    const T = th.theses || [];
-    const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
+    const g = d.digest || {}, ef = d.edge_finder, el2 = d.elsm, z = d.zones;
     const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
-    const count = { theses: live.length, scoreboard: z ? z.zones.length : null };
+    const count = { scoreboard: z ? z.zones.length : null };
     const tabs = `<div class="subtabs">
       <nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}${count[k] ? `<span>${int(count[k])}</span>` : ""}</a>`).join("")}</nav>
       <div class="subtabs-right"><span class="macro-sync">${d.models.map(status).join(" ")}<span class="muted">synchronisé avec le Hub · 60 s</span></span>
@@ -2014,14 +2143,6 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
       if (g.ok) {
         content = `<div class="note">Rapport de recherche du Hub (gabarit du Hub, rédigé à part). La note de la doctrine est sous <a href="#macro/daily">Daily macro</a>.</div>${dailyMacro(g)}`;
       } else content = `<div class="note note-bad">Daily macro du Hub indisponible : ${esc(g.error || "—")}</div>`;
-    } else if (tab === "theses") {
-      content = th.ok === false ? `<div class="note note-bad">Thèses du Hub : ${esc(th.error)}</div>` : `
-        <div class="block-head"><h3>Thèses actives</h3><span class="muted">${live.length} active${live.length > 1 ? "s" : ""} · mises à jour par le Hub chaque matin</span></div>
-        ${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="empty">Aucune thèse active.</div>'}
-        ${past.length ? `<div class="block-head"><h3>Thèses closes</h3><span class="muted">${past.length}</span></div>
-          <div class="card">${table(["Paire", "Thèse", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="nowrap"><b>${esc(t.ticker)}</b></td>
-            <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
-            <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</div>` : ""}`;
     } else {
       const zones = z ? z.zones : [];
       const maxEr = Math.max(1, ...zones.map((x) => Math.abs(x.expected_return_21j || 0)));
@@ -3448,6 +3569,8 @@ function renderNav() {
 }
 
 async function render(opts = {}) {
+  const gen = S.renderGen = (S.renderGen || 0) + 1;  // une vue quittée ne peint plus son erreur sur la suivante
+  const fail = (box, e) => { if (gen === S.renderGen && box) box.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; };
   S.timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
   S.timers = [];
   let [id, part] = (location.hash.slice(1) || "overview").split("/");
@@ -3461,7 +3584,7 @@ async function render(opts = {}) {
   void el.offsetWidth; // relance l'animation de fondu
   el.className = "view";
   if (!sec.parts && !sec.tabs) {
-    try { await VIEWS.overview(el, opts); } catch (e) { el.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
+    try { await VIEWS.overview(el, opts); } catch (e) { fail(el, e); }
     return;
   }
   if (sec.tabs) {
@@ -3473,7 +3596,7 @@ async function render(opts = {}) {
       <div class="subtab-body" id="sec-tab-body"></div>`;
     window.scrollTo(0, 0);
     const body = $("#sec-tab-body", el);
-    try { await VIEWS[active](body, opts); } catch (e) { body.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
+    try { await VIEWS[active](body, opts); } catch (e) { fail(body, e); }
     return;
   }
   const many = sec.parts.length > 1;
@@ -3485,7 +3608,7 @@ async function render(opts = {}) {
   else window.scrollTo(0, 0);
   await Promise.all(sec.parts.map(async (x) => {
     const body = $(`#part-${x} .part-body`, el);
-    try { await VIEWS[x](body, opts); } catch (e) { body.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; }
+    try { await VIEWS[x](body, opts); } catch (e) { fail(body, e); }
   }));
   if (part && sec.parts.includes(part) && many) $(`#part-${part}`)?.scrollIntoView({ block: "start" });
 }
