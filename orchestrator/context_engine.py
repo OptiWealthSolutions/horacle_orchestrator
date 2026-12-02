@@ -1,0 +1,426 @@
+"""Moteur d'attribution contextuelle & sujets de travail (« Sur quoi j'ai travaillé »).
+
+Croise en lecture seule :
+- Les sessions Claude (`~/.claude/projects/*/*.jsonl`)
+- Les fenêtres de commits Git (`orchestrator/github_tracker.py`)
+- Les domaines visités dans Zen Browser (`places.sqlite`, copie temporaire RO) — sans JAMAIS
+  stocker ni afficher d'URL brute ou de titre personnel.
+"""
+
+from __future__ import annotations
+
+import bisect
+import json
+import re
+import shutil
+import sqlite3
+import tempfile
+import time
+from collections import Counter
+from datetime import datetime
+from pathlib import Path
+from urllib.parse import urlparse
+
+from . import github_tracker
+
+CLAUDE_PROJECTS_DIR = Path("~/.claude/projects").expanduser()
+ZEN_PROFILES_DIR = Path("~/Library/Application Support/zen/Profiles").expanduser()
+
+BROWSER_BUNDLES = frozenset({
+    "app.zen-browser.zen",
+    "com.apple.Safari",
+    "com.google.Chrome",
+    "company.thebrowser.Browser",
+})
+
+IDE_BUNDLES = frozenset({
+    "com.google.antigravity",
+    "com.anthropic.claudefordesktop",
+    "com.apple.Terminal",
+    "com.googlecode.iterm2",
+    "com.microsoft.VSCode",
+    "com.todesktop.230313mzl4w4u92",
+    "com.exafunction.windsurf",
+})
+
+MULTI_PROJECT_BUNDLES = BROWSER_BUNDLES | IDE_BUNDLES
+
+_LOCAL_PORT_PROJECT: dict[int, tuple[str, str]] = {
+    8050: ("thanos", "Thanos UI (:8050)"),
+    8830: ("proplab", "PropFirm Lab (:8830)"),
+    8000: ("hub", "Horacle Hub (:8000)"),
+    8700: ("orchestrator", "Orchestrator (:8700)"),
+    3001: ("research", "Research Platform (:3001)"),
+    8001: ("research", "Research API (:8001)"),
+    8003: ("capitalis", "Capitalis API (:8003)"),
+    3002: ("capitalis", "Capitalis UI (:3002)"),
+    8002: ("apply", "Apply Tracker (:8002)"),
+    5173: ("apply", "Apply Tracker UI (:5173)"),
+    8840: ("track", "Track Record (:8840)"),
+}
+
+_TRADING_DOMAINS = (
+    "tradingview.com", "forexfactory.com", "ftmo.com", "mql5.com", "bloomberg.com",
+    "reuters.com", "investing.com", "interactivebrokers", "myfxbook.com", "cftc.gov",
+)
+_EDHEC_DOMAINS = (
+    "edhec.edu", "blackboard", "instructure.com", "ankiweb.net", "scholar.google",
+    "wikipedia.org", "overleaf.com", "coursera.org", "khanacademy.org",
+)
+_RESEARCH_DOMAINS = (
+    "arxiv.org", "bis.org", "ecb.europa.eu", "federalreserve.gov", "imf.org",
+    "fred.stlouisfed.org", "ssrn.com", "nber.org", "bankofengland.co.uk", "boj.or.jp",
+)
+_CAPITALIS_DOMAINS = (
+    "finance.yahoo.com", "sec.gov", "seekingalpha.com", "macrotrends.net", "finviz.com",
+)
+_APPLY_DOMAINS = (
+    "linkedin.com", "welcometothejungle.com", "efinancialcareers", "indeed.com", "glassdoor.",
+)
+_DEV_AI_DOMAINS = (
+    "claude.ai", "chatgpt.com", "openai.com", "gemini.google.com", "aistudio.google.com",
+    "github.com", "stackoverflow.com", "docs.python.org", "developer.apple.com", "pypi.org",
+)
+
+
+def _slug_to_project(slug: str) -> str:
+    s = slug.lower()
+    if "horacle-orchestrator" in s or "horacle_orchestrator" in s:
+        return "orchestrator"
+    if "horacle-hub" in s or "horacle_hub" in s or "models-macro" in s:
+        return "hub"
+    if "propfirm" in s:
+        return "proplab"
+    if "research-platform" in s or "research_platform" in s:
+        return "research"
+    if "thanos" in s:
+        return "thanos"
+    if "horacle-ecosystem" in s or "horacle_ecosystem" in s:
+        return "os"
+    if "capitalis" in s:
+        return "capitalis"
+    if "apply" in s:
+        return "apply"
+    if "track-record" in s or "horacle-track" in s:
+        return "track"
+    if "edhec" in s or "econometrics" in s:
+        return "edhec"
+    if "polymarket" in s or "halff" in s or "money-mission" in s:
+        return "research"
+    return "perso"
+
+
+def _parse_iso_ts(val: str | None) -> float | None:
+    if not val or not isinstance(val, str):
+        return None
+    try:
+        return datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _clean_prompt(raw: object) -> str:
+    if isinstance(raw, list):
+        raw = " ".join(
+            str(x.get("text") or "") for x in raw if isinstance(x, dict) and x.get("type") == "text"
+        )
+    if not isinstance(raw, str):
+        return ""
+    txt = re.sub(r"<[^>]+>", " ", raw)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    if not txt or txt.startswith("{"):
+        return ""
+    return txt[:88] + ("…" if len(txt) > 88 else "")
+
+
+def claude_sessions(days: int = 30, root: Path | None = None) -> dict:
+    """Lit les sessions `~/.claude/projects/*/*.jsonl` en lecture seule."""
+    root = root or CLAUDE_PROJECTS_DIR
+    if not root.is_dir():
+        return {"intervals": [], "topics_by_project": {}}
+
+    cutoff = time.time() - days * 86400
+    intervals: list[tuple[float, float, str, str]] = []
+    topics_by_project: dict[str, list[str]] = {}
+    seen_topics: dict[str, set[str]] = {}
+
+    try:
+        proj_dirs = [d for d in root.iterdir() if d.is_dir()]
+    except OSError:
+        return {"intervals": [], "topics_by_project": {}}
+
+    for pdir in proj_dirs:
+        pid = _slug_to_project(pdir.name)
+        try:
+            files = sorted(pdir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+        except OSError:
+            continue
+        for f in files[:30]:
+            try:
+                if f.stat().st_mtime < cutoff:
+                    continue
+                lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
+            except OSError:
+                continue
+            t_min: float | None = None
+            t_max: float | None = None
+            topic = ""
+            for ln in lines[:250]:
+                if not ln.strip():
+                    continue
+                try:
+                    obj = json.loads(ln)
+                except json.JSONDecodeError:
+                    continue
+                ts = _parse_iso_ts(obj.get("timestamp"))
+                if ts is not None:
+                    t_min = ts if t_min is None else min(t_min, ts)
+                    t_max = ts if t_max is None else max(t_max, ts)
+                if not topic and obj.get("type") == "user":
+                    msg = obj.get("message")
+                    content = msg.get("content") if isinstance(msg, dict) else msg
+                    topic = _clean_prompt(content)
+            if t_min is None or t_max is None:
+                continue
+            label = f"Claude : {topic}" if topic else "Session Claude"
+            intervals.append((t_min - 300, t_max + 300, pid, label))
+            if topic:
+                st = seen_topics.setdefault(pid, set())
+                if topic not in st and len(st) < 4:
+                    st.add(topic)
+                    topics_by_project.setdefault(pid, []).append(f"Session Claude : {topic}")
+
+    intervals.sort(key=lambda x: x[0])
+    return {"intervals": intervals, "topics_by_project": topics_by_project}
+
+
+def git_context(commits: list[dict]) -> dict:
+    """Construit les fenêtres d'activité autour des commits Git et les sujets par projet."""
+    windows: list[tuple[float, float, str, str, str]] = []
+    topics_by_project: dict[str, list[str]] = {}
+    seen: dict[str, set[str]] = {}
+
+    for c in commits:
+        ts = float(c.get("at") or 0.0)
+        pid = str(c.get("project") or "")
+        agent = str(c.get("agent") or "humain")
+        subj = str(c.get("subject") or "").strip()
+        branch = str(c.get("branch") or "").strip()
+        if not pid or ts <= 0:
+            continue
+        label = f"{branch} · {subj[:60]}" if branch and branch not in ("main", "master") else subj[:70]
+        windows.append((ts - 35 * 60, ts + 10 * 60, pid, agent, label))
+        if label:
+            st = seen.setdefault(pid, set())
+            if label not in st and len(st) < 5:
+                st.add(label)
+                topics_by_project.setdefault(pid, []).append(label)
+
+    windows.sort(key=lambda x: x[0])
+    return {"windows": windows, "topics_by_project": topics_by_project}
+
+
+def classify_url_safe(url: str) -> tuple[str, str, str]:
+    """Classe une URL par host/port/repo GitHub uniquement — ne conserve JAMAIS l'URL brute."""
+    try:
+        u = urlparse(url or "")
+    except ValueError:
+        return "waste", "WASTE", "Navigation distraction"
+    host = (u.hostname or "").lower()
+    if not host:
+        return "waste", "WASTE", "Navigation distraction"
+
+    if host in ("127.0.0.1", "localhost"):
+        port = u.port or 80
+        if port in _LOCAL_PORT_PROJECT:
+            pid, lbl = _LOCAL_PORT_PROJECT[port]
+            return pid, "VALUE", lbl
+        return "orchestrator", "VALUE", "Dev local"
+
+    if host == "github.com" or host.endswith(".github.com"):
+        parts = [p for p in (u.path or "").split("/") if p]
+        if len(parts) >= 2 and parts[0].lower() == "optiwealthsolutions":
+            pid = github_tracker._map_repo_project(parts[1])
+            return pid, "VALUE", f"GitHub · {parts[1]}"
+        return "dev_ai", "VALUE", "Docs / GitHub"
+
+    if any(d in host for d in _TRADING_DOMAINS):
+        return "trading", "VALUE", "Trading / Marchés"
+    if any(d in host for d in _EDHEC_DOMAINS):
+        return "edhec", "VALUE", "EDHEC / Études"
+    if any(d in host for d in _RESEARCH_DOMAINS):
+        return "research", "VALUE", "Recherche / Macro"
+    if any(d in host for d in _CAPITALIS_DOMAINS):
+        return "capitalis", "VALUE", "Analyse Actions"
+    if any(d in host for d in _APPLY_DOMAINS):
+        return "apply", "VALUE", "Candidatures / Stages"
+    if any(d in host for d in _DEV_AI_DOMAINS):
+        return "dev_ai", "VALUE", "Docs / IA"
+
+    return "waste", "WASTE", "Navigation distraction"
+
+
+def _find_zen_places(profiles_dir: Path) -> Path | None:
+    if not profiles_dir.is_dir():
+        return None
+    candidates: list[Path] = []
+    try:
+        for d in profiles_dir.iterdir():
+            p = d / "places.sqlite"
+            if d.is_dir() and p.is_file():
+                candidates.append(p)
+    except OSError:
+        return None
+    if not candidates:
+        return None
+    return max(candidates, key=lambda p: p.stat().st_mtime)
+
+
+def zen_context(days: int = 30, profiles_dir: Path | None = None) -> dict:
+    """Lit les horodatages + domaines classifiés de Zen Browser sans jamais exposer les URLs privées."""
+    profiles_dir = profiles_dir or ZEN_PROFILES_DIR
+    src = _find_zen_places(profiles_dir)
+    if not src:
+        return {"visits": [], "visit_ts": [], "topics_by_project": {}}
+
+    cutoff = time.time() - days * 86400
+    visits: list[tuple[float, str, str, str]] = []
+    topics_by_project: dict[str, list[str]] = {}
+    seen_labels: dict[str, set[str]] = {}
+
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            dst = Path(td) / "places.sqlite"
+            shutil.copy2(src, dst)
+            for ext in ("-wal", "-shm"):
+                side = Path(str(src) + ext)
+                if side.is_file():
+                    shutil.copy2(side, Path(str(dst) + ext))
+            con = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, timeout=3)
+            rows = con.execute(
+                """SELECT v.visit_date / 1000000.0 AS ts, p.url
+                   FROM moz_historyvisits v
+                   JOIN moz_places p ON p.id = v.place_id
+                   WHERE (v.visit_date / 1000000.0) >= ?
+                   ORDER BY ts ASC""",
+                (cutoff,),
+            ).fetchall()
+            con.close()
+    except (OSError, sqlite3.Error):
+        return {"visits": [], "visit_ts": [], "topics_by_project": {}}
+
+    for ts, url in rows:
+        if not ts or not url:
+            continue
+        pid, kind, safe_lbl = classify_url_safe(str(url))
+        visits.append((float(ts), pid, kind, safe_lbl))
+        if pid not in ("waste", "dev_ai") and safe_lbl:
+            st = seen_labels.setdefault(pid, set())
+            if safe_lbl not in st and len(st) < 4:
+                st.add(safe_lbl)
+                topics_by_project.setdefault(pid, []).append(safe_lbl)
+
+    return {
+        "visits": visits,
+        "visit_ts": [v[0] for v in visits],
+        "topics_by_project": topics_by_project,
+    }
+
+
+def build_context(commits: list[dict], days: int = 30) -> dict:
+    """Assemble le contexte multi-sources (Git + Claude + Zen Browser) pour l'attribution."""
+    return {
+        "git": git_context(commits),
+        "claude": claude_sessions(days=days),
+        "zen": zen_context(days=days),
+    }
+
+
+def _match_git_window(
+    start_ts: float,
+    end_ts: float,
+    windows: list[tuple[float, float, str, str, str]],
+    prefer_agent: str = "",
+) -> tuple[str, str] | None:
+    mid = 0.5 * (start_ts + end_ts)
+    best: tuple[int, float, str, str] | None = None
+    for w_start, w_end, pid, agent, label in windows:
+        if w_end < start_ts or w_start > end_ts:
+            continue
+        prio = 0 if (prefer_agent and agent == prefer_agent) else 1
+        dist = abs(mid - 0.5 * (w_start + w_end))
+        cand = (prio, dist, pid, label)
+        if best is None or cand < best:
+            best = cand
+    if best is None:
+        return None
+    return best[2], best[3]
+
+
+def _match_claude_interval(
+    start_ts: float,
+    end_ts: float,
+    intervals: list[tuple[float, float, str, str]],
+) -> tuple[str, str] | None:
+    for c_start, c_end, pid, label in intervals:
+        if c_end >= start_ts and c_start <= end_ts:
+            return pid, label
+    return None
+
+
+def attribute_segment(
+    bundle_id: str,
+    window_title: str,
+    start_ts: float,
+    end_ts: float,
+    ctx: dict,
+) -> tuple[str, str, str] | None:
+    """Attribue un segment d'app multi-projets (IDE, Claude, Navigateur) au vrai projet."""
+    bid = (bundle_id or "").strip()
+    if bid not in MULTI_PROJECT_BUNDLES:
+        return None
+
+    git_wins = (ctx.get("git") or {}).get("windows") or []
+    cl_ints = (ctx.get("claude") or {}).get("intervals") or []
+
+    if bid in BROWSER_BUNDLES:
+        zen = ctx.get("zen") or {}
+        visits = zen.get("visits") or []
+        vts = zen.get("visit_ts") or []
+        lo = bisect.bisect_left(vts, start_ts - 300)
+        hi = bisect.bisect_right(vts, end_ts + 120)
+        if lo < hi:
+            counts: Counter[tuple[str, str, str]] = Counter()
+            for _, pid, kind, lbl in visits[lo:hi]:
+                counts[(pid, kind, lbl)] += 1
+            # Privilégie un projet métier réel si co-présent avec du waste bref, sinon le dominant
+            (dom_pid, dom_kind, dom_lbl), _ = counts.most_common(1)[0]
+            if dom_pid == "dev_ai":
+                g = _match_git_window(start_ts, end_ts, git_wins)
+                if g:
+                    return g[0], "VALUE", f"Docs/IA ({g[1]})"
+                c = _match_claude_interval(start_ts, end_ts, cl_ints)
+                if c:
+                    return c[0], "VALUE", f"Docs/IA ({c[1]})"
+                return "research", "VALUE", dom_lbl
+            return dom_pid, dom_kind, dom_lbl
+        return None
+
+    if bid == "com.anthropic.claudefordesktop":
+        c = _match_claude_interval(start_ts, end_ts, cl_ints)
+        if c:
+            return c[0], "VALUE", c[1]
+        g = _match_git_window(start_ts, end_ts, git_wins, prefer_agent="claude")
+        if g:
+            return g[0], "VALUE", g[1]
+        return None
+
+    # Antigravity / Terminal / VSCode / Cursor / Windsurf
+    prefer = "gemini" if bid == "com.google.antigravity" else ""
+    g = _match_git_window(start_ts, end_ts, git_wins, prefer_agent=prefer)
+    if g:
+        return g[0], "VALUE", g[1]
+    c = _match_claude_interval(start_ts, end_ts, cl_ints)
+    if c:
+        return c[0], "VALUE", c[1]
+    return None

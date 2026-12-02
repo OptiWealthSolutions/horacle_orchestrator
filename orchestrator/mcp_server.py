@@ -374,6 +374,66 @@ def vps_bootstrap() -> dict:
     return _post("/api/vps/bootstrap")
 
 
+@mcp.tool()
+def activity_summary(period: str = "today", day: str = "", refresh: bool = False) -> dict:
+    """Temps alloué par projet (Mac, Temps d'écran iPhone/Mac, hors-Mac) croisé avec GitHub et livrables.
+    period ∈ {today, 7d, 30d}. day optionnel (AAAA-MM-JJ)."""
+    params = {"period": period}
+    if day:
+        params["day"] = day
+    if refresh:
+        params["refresh"] = "1"
+    return _get("/api/activity", **params)
+
+
+@mcp.tool()
+def activity_github(days: int = 30, refresh: bool = False) -> dict:
+    """Avancement Git & GitHub (commits, lignes, PRs, streak) sur les dépôts OptiWealthSolutions."""
+    params = {"days": days}
+    if refresh:
+        params["refresh"] = "1"
+    return _get("/api/activity/github", **params)
+
+
+@mcp.tool()
+def activity_resolve_gap(gap_id: int, project: str, kind: str = "VALUE", note: str = "") -> dict:
+    """Qualifie une absence détectée (retour d'inactivité Mac) vers un projet (edhec, trading, perso, waste, neutral)."""
+    r = httpx.post(
+        f"{BASE}/api/activity/gaps/{int(gap_id)}/resolve",
+        json={"project": project, "kind": kind, "note": note, "status": "resolved"},
+        timeout=30,
+    )
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+@mcp.tool()
+def activity_add_rule(
+    match_type: str,
+    pattern: str,
+    project: str,
+    bundle_id: str = "",
+    kind: str = "VALUE",
+) -> dict:
+    """Ajoute une règle de classement d'app/fenêtre vers un projet (match_type ∈ {title_contains, bundle_id, bundle_title, app_name})."""
+    r = httpx.post(
+        f"{BASE}/api/activity/rules",
+        json={
+            "match_type": match_type,
+            "bundle_id": bundle_id,
+            "pattern": pattern,
+            "project": project,
+            "kind": kind,
+            "reclassify": True,
+        },
+        timeout=30,
+    )
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
 def main() -> None:
     mcp.run()
 

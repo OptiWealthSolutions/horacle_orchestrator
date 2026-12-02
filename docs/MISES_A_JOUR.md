@@ -6,6 +6,14 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-02
 
+- **G** — **Suivi automatique d'activité, Temps d'écran Mac/iPhone (Biome), attribution contextuelle & Rendement** :
+  capteur continu Mac (`lsappinfo` + `ioreg` + retour d'absence avec suggestion agenda `horacle.db` RO), lecteur
+  lecture seule Temps d'écran Mac (`knowledgeC.db`) et iPhone/Watch (Biome `App.InFocus/remote` SEGB v2,
+  `orchestrator/screentime.py`), suivi Git + GitHub (`orchestrator/github_tracker.py`), moteur d'attribution
+  contextuelle Git + Claude JSONL + domaines sûrs Zen Browser (`orchestrator/context_engine.py`), corrélateur
+  Temps × Sujets × Livrables (`orchestrator/activity.py`, `bridges/activity.py`), routes `/api/activity*`,
+  outils MCP `activity_*`, onglet **Perso › Productivité & Rendement** (`web/app.js`, `web/style.css`),
+  brief `docs/briefs/OS_disable_popups.md` et `tests/test_activity.py`. Orchestrator · `feature/vps-bridge` · Gemini.
 - **A / B / G** — **Explorateur de fichiers VPS & transfert Mac ↔ VPS via SSH/SCP** : navigation distante (`GET /api/vps/fs`),
   aperçu et téléchargement, upload direct Mac → VPS par SCP (drag-and-drop navigateur ou chemin local, `POST /api/vps/fs/upload`),
   import direct de rapports distants (`POST /api/vps/fs/import`), initialisation workspace & MT5 (`POST /api/vps/bootstrap`),

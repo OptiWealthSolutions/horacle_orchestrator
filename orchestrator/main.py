@@ -15,7 +15,24 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from . import analyses, backups, changes, control, digest, drift, freshness, health, refresh, registry, store, vps
+from . import (
+    activity,
+    analyses,
+    backups,
+    changes,
+    control,
+    digest,
+    drift,
+    freshness,
+    github_tracker,
+    health,
+    refresh,
+    registry,
+    screentime,
+    store,
+    vps,
+)
+from .bridges import activity as activity_bridge
 from .bridges import applytracker, capitalis, desk, facts, horacle_os, hub, proplab, research, thanos, track
 from .bridges import vps as vps_bridge
 
@@ -146,10 +163,25 @@ async def _freshness_loop():
         await asyncio.sleep(freshness.EVERY_S)
 
 
+async def _activity_loop():
+    """Échantillonnage continu de l'activité Mac (60 s) + détection des retours d'absence."""
+    while True:
+        try:
+            if not PREVIEW:
+                await asyncio.to_thread(activity.sample_once, REG)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("activity")
+        await asyncio.sleep(60)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     store.init()
-    tasks = [asyncio.create_task(_sampler()), asyncio.create_task(_freshness_loop())]
+    tasks = [
+        asyncio.create_task(_sampler()),
+        asyncio.create_task(_freshness_loop()),
+        asyncio.create_task(_activity_loop()),
+    ]
     try:
         yield
     finally:
@@ -661,6 +693,163 @@ def facts_view():
 @app.get("/api/os")
 def os_view(refresh: bool = False):
     return horacle_os.overview(refresh=refresh)
+
+
+# ── productivité, Temps d'écran Mac/iPhone, GitHub & rendement ──────────────
+
+ALLOWED_SETTINGS_URLS = {
+    "full_disk": "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles",
+    "accessibility": "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+}
+
+
+@app.get("/api/activity")
+def activity_view(period: str = "today", day: str = "", refresh: bool = False):
+    if period not in ("today", "7d", "30d"):
+        raise HTTPException(400, "period : today | 7d | 30d")
+    if day and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day):
+        raise HTTPException(400, "day attendu au format AAAA-MM-JJ")
+    if refresh:
+        activity_bridge.invalidate()
+        return activity.dashboard(REG, period=period, day=day, refresh=True)
+    return activity_bridge.overview(REG, period=period, day=day)
+
+
+@app.get("/api/activity/github")
+def activity_github(days: int = 30, refresh: bool = False):
+    d = max(1, min(days, 90))
+    if refresh:
+        activity_bridge.invalidate()
+        return github_tracker.summary(REG, days=d, refresh=True)
+    return activity_bridge.github(REG, days=d)
+
+
+@app.post("/api/activity/sync")
+async def activity_sync():
+    activity.ensure_default_rules()
+    rules = store.activity_rules()
+    st_res = await asyncio.to_thread(
+        screentime.sync_to_store,
+        30,
+        lambda b, a, t: activity.classify_activity(b, a, t, rules=rules),
+    )
+    gh_res = await asyncio.to_thread(github_tracker.summary, REG, 30, True)
+    activity_bridge.invalidate()
+    store.log_event(
+        "activity",
+        "sync",
+        bool(st_res.get("ok") or gh_res.get("ok")),
+        f"ScreenTime={st_res.get('ok')} · GitHub={gh_res.get('remote_ok')}",
+    )
+    return {"ok": True, "screentime": st_res, "github_ok": gh_res.get("remote_ok", False)}
+
+
+@app.post("/api/activity/gaps/{gap_id}/resolve")
+async def activity_gap_resolve(gap_id: int, request: Request):
+    b = await _json(request)
+    status = str(b.get("status") or "resolved").strip()
+    project = str(b.get("project") or "perso").strip()
+    kind = str(b.get("kind") or activity.project_meta(project)["kind"]).strip().upper()
+    if kind not in ("VALUE", "WASTE", "NEUTRAL"):
+        raise HTTPException(400, "kind : VALUE | WASTE | NEUTRAL")
+    note = str(b.get("note") or "").strip()
+    try:
+        gap = store.resolve_activity_gap(gap_id, project=project, kind=kind, note=note, status=status)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not gap:
+        raise HTTPException(404, "absence introuvable")
+    activity_bridge.invalidate()
+    return {"ok": True, "gap": gap}
+
+
+@app.post("/api/activity/manual")
+async def activity_manual(request: Request):
+    b = await _json(request)
+    day_s = str(b.get("day") or date.today().isoformat()).strip()
+    start_s = str(b.get("start_time") or "09:00").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day_s) or not re.fullmatch(r"\d{2}:\d{2}", start_s):
+        raise HTTPException(400, "day (AAAA-MM-JJ) et start_time (HH:MM) attendus")
+    try:
+        dur_min = int(b.get("duration_min") or 0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "duration_min entier attendu")
+    if dur_min < 1 or dur_min > 16 * 60:
+        raise HTTPException(400, "duration_min doit être entre 1 et 960")
+    project = str(b.get("project") or "edhec").strip()
+    kind = str(b.get("kind") or activity.project_meta(project)["kind"]).strip().upper()
+    if kind not in ("VALUE", "WASTE", "NEUTRAL"):
+        raise HTTPException(400, "kind : VALUE | WASTE | NEUTRAL")
+    note = str(b.get("note") or "Saisie hors-Mac").strip()
+    ts = datetime.strptime(f"{day_s} {start_s}", "%Y-%m-%d %H:%M").timestamp()
+    sid = store.add_activity_sample(
+        ts=ts,
+        day=day_s,
+        duration_s=dur_min * 60,
+        source="manual",
+        device="Hors-Mac",
+        bundle_id="offmac.manual",
+        app_name=note,
+        window_title="",
+        project=project,
+        kind=kind,
+    )
+    activity_bridge.invalidate()
+    return {"ok": True, "id": sid}
+
+
+@app.post("/api/activity/rules")
+async def activity_rule_add(request: Request):
+    b = await _json(request)
+    match_type = str(b.get("match_type") or "").strip()
+    bundle_id = str(b.get("bundle_id") or "").strip()
+    pattern = str(b.get("pattern") or "").strip()
+    project = str(b.get("project") or "").strip()
+    if not project:
+        raise HTTPException(400, "project requis")
+    kind = str(b.get("kind") or activity.project_meta(project)["kind"]).strip().upper()
+    if kind not in ("VALUE", "WASTE", "NEUTRAL"):
+        raise HTTPException(400, "kind : VALUE | WASTE | NEUTRAL")
+    if match_type in ("title_contains", "app_name") and not pattern:
+        raise HTTPException(400, "pattern requis")
+    if match_type == "bundle_id" and not bundle_id:
+        raise HTTPException(400, "bundle_id requis")
+    if match_type == "bundle_title" and (not bundle_id or not pattern):
+        raise HTTPException(400, "bundle_id et pattern requis")
+    try:
+        prio = int(b.get("priority") or 20)
+        rule = store.upsert_activity_rule(match_type, bundle_id, pattern, project, kind=kind, priority=prio, builtin=0)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    reclassified = 0
+    if b.get("reclassify", True):
+        reclassified = store.reclassify_activity(
+            bundle_id if match_type in ("bundle_id", "bundle_title") else "",
+            pattern if match_type in ("title_contains", "bundle_title", "app_name") else "",
+            project,
+            kind,
+        )
+    activity_bridge.invalidate()
+    return {"ok": True, "rule": rule, "reclassified": reclassified}
+
+
+@app.delete("/api/activity/rules/{rule_id}")
+def activity_rule_delete(rule_id: int):
+    if not store.delete_activity_rule(rule_id):
+        raise HTTPException(404, "règle introuvable ou règle intégrée protégée")
+    activity_bridge.invalidate()
+    return {"ok": True}
+
+
+@app.post("/api/activity/open-settings")
+async def activity_open_settings(request: Request):
+    b = await _json(request)
+    pane = str(b.get("pane") or "").strip()
+    url = ALLOWED_SETTINGS_URLS.get(pane)
+    if not url:
+        raise HTTPException(400, "pane : full_disk | accessibility")
+    await asyncio.create_subprocess_exec("open", url, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL)
+    return {"ok": True, "pane": pane}
 
 
 # ── VPS : pont SSH, backtests MT5, tâches déléguées ────────────────────────

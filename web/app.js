@@ -12,12 +12,12 @@ const SECTIONS = [
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
   { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, explorateur de fichiers, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
-  { id: "perso", label: "Perso", parts: ["os", "apply"], scene: "apply", sub: "Horacle OS et Apply Tracker" },
+  { id: "perso", label: "Perso", tabs: ["activity", "os", "apply"], scene: "apply", sub: "Productivité & Rendement (temps par projet, Temps d'écran Mac/iPhone, GitHub & livrables), Horacle OS et Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
 const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
   vps_bridge: "Connexion & Tunnels SSH", vps_files: "Explorateur & Transfert SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
-  os: "Horacle OS", apply: "Apply Tracker", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
+  activity: "Productivité & Rendement", os: "Horacle OS", apply: "Apply Tracker", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
 const ALIAS = {};
 for (const sec of SECTIONS) for (const part of (sec.tabs || sec.parts || [])) ALIAS[part] = sec.id;
@@ -42,6 +42,7 @@ const S = {
   capAccount: "IBKR_30k",
   vpsJob: null, vpsProfile: "mt5_compile", vpsFilterKind: "", vpsFilterStatus: "", vpsHealth: null,
   vpsProcs: null, vpsFsPath: "", vpsFsFilter: "", vpsFsPreview: null, vpsBtExpert: "",
+  actPeriod: "today",
 };
 
 // ── utilitaires ─────────────────────────────────────────────────────────────
@@ -2242,6 +2243,342 @@ VIEWS.research = async (el, { refresh = false } = {}) => {
   }, 60000));
 };
 
+function actDur(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  if (s === 0) return "0 min";
+  const h = Math.floor(s / 3600);
+  const m = Math.round((s % 3600) / 60);
+  if (h === 0) return `${Math.max(1, m)} min`;
+  return m ? `${h} h ${String(m).padStart(2, "0")}` : `${h} h`;
+}
+
+VIEWS.activity = async (el, { refresh = false } = {}) => {
+  const gen = S.renderGen;
+  const period = S.actPeriod || "today";
+  el.innerHTML = `<div class="skeleton">Agrégation du temps Mac, Temps d'écran iPhone, GitHub et livrables…</div>`;
+  const d = await api(`/api/activity?period=${encodeURIComponent(period)}${refresh ? "&refresh=1" : ""}`);
+  if (gen !== S.renderGen) return;
+  if (!d.ok) { el.innerHTML = failed(d, "Productivité & Rendement"); return; }
+
+  const k = d.kpis || {};
+  const sn = d.sensors || {};
+  const st = sn.screentime || {};
+  const gh = d.github || {};
+  const cat = d.catalog || [];
+  const projOpts = (selected) => cat.map((p) => `<option value="${esc(p.id)}" ${p.id === selected ? "selected" : ""}>${esc(p.name)}</option>`).join("");
+
+  const sensorDot = (ok, warn = false) => `<i class="act-dot ${ok ? "ok" : warn ? "warn" : "bad"}"></i>`;
+  const macOk = sn.mac_tracker?.active;
+  const axOk = sn.mac_tracker?.accessibility_ok;
+  const stOk = st.ok;
+  const ghOk = sn.github?.ok;
+
+  const permBanner = st.permission_required ? `
+    <div class="act-perm">
+      <div class="act-perm-title">Temps d'écran Mac + iPhone bloqué par macOS (Accès complet au disque requis)</div>
+      <div>Pour importer automatiquement tes usages Mac &amp; iPhone (<code>knowledgeC.db</code>), autorise le binaire Python de l'orchestrateur dans <b>Réglages Système → Confidentialité et sécurité → Accès complet au disque</b> :</div>
+      <code>${esc(st.grant_binary || "")}</code>
+      <div class="vps-actions" style="margin-top:8px">
+        ${btn("Ouvrir Réglages Disque", { act: "act-open-settings", pane: "full_disk" }, "btn btn-sm")}
+        ${btn("Retester la lecture", { act: "act-sync" }, "btn-ghost btn-sm")}
+        ${!axOk ? btn("Ouvrir Accessibilité (titres fenêtres)", { act: "act-open-settings", pane: "accessibility" }, "btn-ghost btn-sm") : ""}
+      </div>
+    </div>` : "";
+
+  const gaps = d.pending_gaps || [];
+  const gapsCard = gaps.length ? card("Absences à qualifier (retour d'inactivité Mac)", gaps.map((g) => `
+    <div class="act-gap">
+      <div>
+        <b>${esc(g.day)} · ${esc(g.start_hm)} → ${esc(g.end_hm)}</b> (${esc(actDur(g.duration_s))})
+        ${g.suggested_label ? `<span class="badge ink" style="margin-left:8px">Agenda : ${esc(g.suggested_label)}</span>` : ""}
+      </div>
+      <div class="act-gap-actions">
+        ${g.suggested_project ? btn(`Valider ${g.suggested_label || g.suggested_project}`, { act: "act-gap", id: g.id, project: g.suggested_project, kind: "VALUE", note: g.suggested_label || "", status: "resolved" }, "btn btn-sm") : ""}
+        ${btn("EDHEC", { act: "act-gap", id: g.id, project: "edhec", kind: "VALUE", note: "Cours / Révisions hors-Mac", status: "resolved" }, "btn-ghost btn-sm")}
+        ${btn("Trading / Desk", { act: "act-gap", id: g.id, project: "trading", kind: "VALUE", note: "Analyse / Marché hors-Mac", status: "resolved" }, "btn-ghost btn-sm")}
+        ${btn("Admin / Perso", { act: "act-gap", id: g.id, project: "perso", kind: "VALUE", note: "Hors-Mac", status: "resolved" }, "btn-ghost btn-sm")}
+        ${btn("Pause / Neutre", { act: "act-gap", id: g.id, project: "neutral", kind: "NEUTRAL", note: "Pause / Repas", status: "resolved" }, "btn-ghost btn-sm")}
+        ${btn("Ignorer", { act: "act-gap", id: g.id, project: "neutral", kind: "NEUTRAL", note: "", status: "ignored" }, "btn-ghost btn-sm")}
+      </div>
+    </div>`).join(""), { tag: `${gaps.length} en attente` }) : "";
+
+  const sigBadge = (s) => {
+    if (s === "high_output") return '<span class="badge pos">Fort rendement</span>';
+    if (s === "low_output") return '<span class="badge warn">Temps sans output</span>';
+    if (s === "waste") return '<span class="badge neg">Waste</span>';
+    return '<span class="badge">Nominal</span>';
+  };
+
+  const projRows = (d.projects || []).map((p) => {
+    const dels = (p.deliverables || []).map((x) => `<span class="act-chip">${esc(x.label)}</span>`).join("") || '<span class="muted">—</span>';
+    const topTopics = (p.topics || []).slice(0, 2).map((t) => esc(t)).join(" · ");
+    const ghCell = p.commits || p.prs
+      ? `${int(p.commits)} commit${p.commits > 1 ? "s" : ""}<div class="muted">+${int(p.insertions)} / -${int(p.deletions)}${p.prs ? ` · ${int(p.prs)} PR` : ""}</div>`
+      : '<span class="muted">—</span>';
+    return `<tr>
+      <td><b>${esc(p.name)}</b><div class="muted">${esc(p.kind)}${topTopics ? ` · ${topTopics}` : ""}</div></td>
+      <td class="r num"><b>${esc(actDur(p.total_s))}</b></td>
+      <td style="min-width:110px">${bar(p.share)}<div class="muted">${pct(p.share, 0)}</div></td>
+      <td class="r num muted">${esc(actDur(p.mac_s))}</td>
+      <td class="r num muted">${esc(actDur(p.ios_s))}</td>
+      <td class="r num muted">${esc(actDur(p.offmac_s))}</td>
+      <td class="r num">${p.deep_work_s ? `${esc(actDur(p.deep_work_s))}<div class="muted">${int(p.deep_blocks)} bloc${p.deep_blocks > 1 ? "s" : ""}</div>` : "—"}</td>
+      <td>${ghCell}</td>
+      <td>${dels}</td>
+      <td>${sigBadge(p.signal)}</td>
+    </tr>`;
+  });
+
+  const workItems = (d.work_summary || []).map((p) => {
+    const subParts = [];
+    if (p.mac_s) subParts.push(`Mac ${actDur(p.mac_s)}`);
+    if (p.ios_s) subParts.push(`iPhone ${actDur(p.ios_s)}`);
+    if (p.offmac_s) subParts.push(`Hors-Mac ${actDur(p.offmac_s)}`);
+    const topicsHtml = (p.topics || []).length
+      ? `<ul class="act-work-topics">${p.topics.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`
+      : '<div class="muted">Activité mesurée sans note/commit rattaché sur cette fenêtre.</div>';
+    const delHtml = (p.deliverables || []).length
+      ? `<div style="margin-top:auto;padding-top:4px">${p.deliverables.map((x) => `<span class="act-chip">${esc(x.label)}</span>`).join("")}</div>`
+      : "";
+    return `<div class="act-work-item">
+      <div class="act-work-head">
+        <div><b>${esc(p.name)}</b> <span class="muted num">(${pct(p.share, 0)})</span></div>
+        <div class="num"><b>${esc(actDur(p.total_s))}</b> ${sigBadge(p.signal)}</div>
+      </div>
+      <div class="muted">${esc(subParts.join(" · ") || "Livrables sans temps capteur")}</div>
+      ${topicsHtml}
+      ${delHtml}
+    </div>`;
+  });
+  const workCard = card(
+    "Sur quoi j'ai travaillé (Chantiers & Projets)",
+    workItems.length ? `<div class="act-work-grid">${workItems.join("")}</div>` : '<div class="empty">Aucun chantier actif sur cette période.</div>',
+    { tag: `${workItems.length} projet(s)` }
+  );
+
+  const hours = d.timeline?.hours || [];
+  const maxHr = Math.max(1800, ...hours.map((h) => h.value_s + h.waste_s + h.neutral_s));
+  const timelineHtml = `
+    <div class="act-timeline">${hours.map((h) => {
+      const tot = h.value_s + h.waste_s + h.neutral_s;
+      const hv = Math.round((h.value_s / maxHr) * 48);
+      const hw = Math.round((h.waste_s / maxHr) * 48);
+      const hn = Math.round((h.neutral_s / maxHr) * 48);
+      const tip = `${String(h.hour).padStart(2, "0")}h · ${actDur(tot)}${h.top_project ? ` (${h.top_project})` : ""}`;
+      return `<div class="act-hr" title="${esc(tip)}">
+        ${hn ? `<div class="act-hr-neu" style="height:${hn}px"></div>` : ""}
+        ${hw ? `<div class="act-hr-wst" style="height:${hw}px"></div>` : ""}
+        ${hv ? `<div class="act-hr-val" style="height:${hv}px"></div>` : ""}
+      </div>`;
+    }).join("")}</div>
+    <div class="act-hr-axis"><span>00h</span><span>04h</span><span>08h</span><span>12h</span><span>16h</span><span>20h</span></div>
+    <div class="section">Derniers blocs (${esc(d.timeline?.day || "")})</div>
+    ${table(["Début", "Durée", "Projet", "Appareil", "Contexte"],
+      (d.timeline?.blocks || []).slice(-12).reverse().map((b) => `<tr>
+        <td class="nowrap mono">${esc(b.start_hm)}–${esc(b.end_hm)}</td>
+        <td class="nowrap num">${esc(actDur(b.duration_s))}</td>
+        <td><b>${esc(b.project_name)}</b> <span class="badge ${b.kind === "WASTE" ? "neg" : b.kind === "VALUE" ? "pos" : ""}">${esc(b.kind)}</span></td>
+        <td class="nowrap muted">${esc(b.device)}</td>
+        <td class="muted">${esc(b.window_title || b.app_name || "—")}</td>
+      </tr>`), "Aucun bloc enregistré sur ce jour.")}`;
+
+  const trend = d.daily_trend || [];
+  const maxDay = Math.max(3600, ...trend.map((x) => x.value_s + x.waste_s + x.neutral_s));
+  const trendSlice = trend.slice(-14);
+  const trendHtml = `
+    <div class="act-trend" style="grid-template-columns:repeat(${Math.max(1, trendSlice.length)}, minmax(0, 1fr))">
+      ${trendSlice.map((x) => {
+        const hv = Math.round((x.value_s / maxDay) * 68);
+        const hw = Math.round((x.waste_s / maxDay) * 68);
+        const hn = Math.round((x.neutral_s / maxDay) * 68);
+        const lb = x.day.slice(5);
+        return `<div class="col" style="text-align:center" title="${esc(`${x.day} · Value ${actDur(x.value_s)} · Waste ${actDur(x.waste_s)} · ${x.commits} commits`)}">
+          <div class="muted" style="font-size:10px;margin-bottom:3px">${x.commits ? `${x.commits}c` : ""}</div>
+          <div class="act-stack">
+            ${hn ? `<div class="act-hr-neu" style="height:${hn}px"></div>` : ""}
+            ${hw ? `<div class="act-hr-wst" style="height:${hw}px"></div>` : ""}
+            ${hv ? `<div class="act-hr-val" style="height:${hv}px"></div>` : ""}
+          </div>
+          <div class="muted" style="font-size:10px;margin-top:4px">${esc(lb)}</div>
+        </div>`;
+      }).join("")}
+    </div>
+    <div class="muted" style="margin-top:10px">Noir = Value · Rouge = Waste · Gris = Neutre · Label haut = commits Git</div>`;
+
+  const devCards = (d.devices || []).map((dev) => `
+    <div style="margin-bottom:14px">
+      <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:6px">
+        <b>${esc(dev.device)}</b>
+        <span class="num muted">${esc(actDur(dev.total_s))} (Value ${esc(actDur(dev.value_s))} · Waste ${esc(actDur(dev.waste_s))})</span>
+      </div>
+      ${table(["Application", ">Durée", "Projet assigné"], (dev.top_apps || []).slice(0, 8).map((a) => `<tr>
+        <td>${esc(a.app_name)}<div class="muted mono" style="font-size:10.5px">${esc(a.bundle_id)}</div></td>
+        <td class="r num">${esc(actDur(a.seconds))}</td>
+        <td><select class="act-sel" data-act-reclassify="1" data-bundle="${esc(a.bundle_id)}" data-app="${esc(a.app_name)}">${projOpts(a.project)}</select></td>
+      </tr>`), "Aucune app.")}
+    </div>`).join("") || '<div class="empty">Aucune donnée Temps d\'écran ou capteur sur cette période.</div>';
+
+  const hmDays = gh.daily || [];
+  const ghLevel = (c) => (c >= 10 ? "l4" : c >= 5 ? "l3" : c >= 2 ? "l2" : c >= 1 ? "l1" : "");
+  const ghHtml = `
+    <div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:4px">
+      <span class="muted">30 derniers jours (${int(gh.total_commits)} commits · +${int(gh.total_insertions)} / -${int(gh.total_deletions)} lignes)</span>
+      <span class="badge ${gh.streak_days ? "pos" : ""}">Streak ${int(gh.streak_days)} j</span>
+    </div>
+    <div class="act-hm">${hmDays.map((x) => `<div class="act-hm-cell ${ghLevel(x.commits)}" title="${esc(`${x.day} : ${x.commits} commit(s), ${x.pushes} push(s)`)}">${x.commits || ""}</div>`).join("")}</div>
+    ${table(["Dépôt", "Projet", "Dernier push", "Statut"], (gh.repos || []).slice(0, 8).map((r) => `<tr>
+      <td>${link(r.url, esc(r.name))}</td>
+      <td class="muted">${esc(r.project)}</td>
+      <td class="nowrap muted">${esc(ago(r.pushed_at))}</td>
+      <td><span class="badge">${r.is_private ? "privé" : "public"}</span></td>
+    </tr>`), "Aucun dépôt GitHub détecté.")}
+    ${(gh.recent_commits || []).length ? `<div class="section">Derniers commits</div>${table(["Projet", "Branche", "Message", "Agent"], (gh.recent_commits || []).slice(0, 8).map((c) => `<tr>
+      <td class="nowrap"><b>${esc(c.project)}</b></td>
+      <td class="mono muted">${esc(c.branch)}</td>
+      <td>${esc(c.subject)} <span class="muted">(${int(c.files)}f)</span></td>
+      <td class="nowrap muted">${esc(c.agent)} · ${esc(ago(c.at))}</td>
+    </tr>`))}` : ""}`;
+
+  const userRules = (d.rules || []).filter((r) => !r.builtin);
+  const todayIso = d.day_to || new Date().toISOString().slice(0, 10);
+
+  el.innerHTML = `
+    <div class="act-bar">
+      <div class="act-seg">
+        ${btn("Aujourd'hui", { act: "act-period", period: "today" }, period === "today" ? "btn btn-sm" : "btn-ghost btn-sm")}
+        ${btn("7 jours", { act: "act-period", period: "7d" }, period === "7d" ? "btn btn-sm" : "btn-ghost btn-sm")}
+        ${btn("30 jours", { act: "act-period", period: "30d" }, period === "30d" ? "btn btn-sm" : "btn-ghost btn-sm")}
+      </div>
+      <div class="act-sensors">
+        <span class="act-sensor">${sensorDot(macOk)} Capteur Mac</span>
+        <span class="act-sensor">${sensorDot(axOk, macOk)} Titres fenêtres</span>
+        <span class="act-sensor">${sensorDot(stOk, st.permission_required)} Temps d'écran (${stOk ? esc((st.devices || []).join("+") || "Mac") : "bloqué"})</span>
+        <span class="act-sensor">${sensorDot(ghOk, true)} GitHub (${ghOk ? "sync" : "local seul"})</span>
+        ${btn("Synchroniser", { act: "act-sync" }, "btn-ghost btn-sm")}
+      </div>
+    </div>
+    ${permBanner}
+    ${gapsCard}
+    <div class="act-os-hint">
+      Popups 30 min d'Horacle OS : l'orchestrateur ne modifie pas le code d'Horacle OS (règle du dépôt). Pour les couper tout de suite : <b>clic droit sur l'icône Horacle OS (barre des menus) → Pause alertes → Reste de la journée</b> (ou arrêt depuis l'onglet Horacle OS).
+    </div>
+    ${kpis([
+      ["Temps actif", esc(actDur(k.total_s)), `Mac ${actDur(k.mac_s)} · iPhone ${actDur(k.ios_s)} · Hors-Mac ${actDur(k.offmac_s)}`],
+      ["Value ratio", pct(k.value_ratio, 0), `${actDur(k.value_s)} value · ${actDur(k.waste_s)} waste`],
+      ["Deep Work (>=45m)", esc(actDur(k.deep_work_s)), k.deep_work_pct != null ? `${pct(k.deep_work_pct, 0)} du temps Value` : "—"],
+      ["Fragmentation", `${num(k.switches_per_hour, 1)} / h`, "changements de projet / h"],
+      ["GitHub", `${int(k.commits)} commits`, `${int(k.prs)} PRs · streak ${int(k.streak_days)} j`],
+      ["Livrables métier", int(k.deliverables_count), "commits + backtests + analyses + Anki"],
+    ], "kpi-grid-6")}
+    ${workCard}
+    ${card("Allocation & Rendement par projet", table(
+      ["Projet", ">Temps total", "Part", ">Mac", ">iPhone", ">Hors-Mac", ">Deep Work", "GitHub", "Résultats / Livrables", "Signal"],
+      projRows,
+      "Aucune activité mesurée sur cette période."
+    ), { tag: `${esc(d.day_from)} → ${esc(d.day_to)}` })}
+    <div class="grid-2">
+      ${card("Timeline du jour (00h–24h)", timelineHtml, { tag: esc(d.timeline?.day || "") })}
+      ${card("Tendance Value vs Waste & Commits", trendHtml, { tag: `${trendSlice.length} jours` })}
+    </div>
+    <div class="grid-2">
+      ${card("Temps d'écran · Mac & iPhone", devCards, { tag: stOk ? esc((st.devices || []).join(" · ")) : "permission requise" })}
+      ${card("Avancement GitHub", ghHtml, { tag: esc(gh.owner || "OptiWealthSolutions") })}
+    </div>
+    <details class="card" style="padding:14px 18px">
+      <summary style="cursor:pointer;font-size:11.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase">
+        Saisie hors-Mac & Règles de classement (${int(userRules.length)} règle(s) perso · ${int((d.unclassified || []).length)} non classée(s))
+      </summary>
+      <div class="section">Ajouter un bloc hors-Mac (cours, lecture papier, réunion)</div>
+      <form id="act-manual-form" class="act-form">
+        <label>Jour<input class="input" type="date" name="day" value="${esc(todayIso)}" required></label>
+        <label>Début<input class="input" type="time" name="start_time" value="09:00" required></label>
+        <label>Durée (min)<input class="input" type="number" name="duration_min" min="1" max="960" value="60" style="width:90px" required></label>
+        <label>Projet<select class="act-sel" name="project">${projOpts("edhec")}</select></label>
+        <label>Note<input class="input" type="text" name="note" placeholder="Cours EDHEC / Lecture…" style="min-width:180px"></label>
+        <button class="btn btn-sm" type="submit">Ajouter</button>
+      </form>
+      <div class="section">Créer une règle automatique (titre fenêtre / bundle ID → projet)</div>
+      <form id="act-rule-form" class="act-form">
+        <label>Type<select class="act-sel" name="match_type">
+          <option value="title_contains">Titre contient</option>
+          <option value="bundle_id">Bundle ID exact</option>
+          <option value="bundle_title">Bundle + titre contient</option>
+          <option value="app_name">Nom app contient</option>
+        </select></label>
+        <label>Bundle ID (opt.)<input class="input" type="text" name="bundle_id" placeholder="app.zen-browser.zen"></label>
+        <label>Mot-clé<input class="input" type="text" name="pattern" placeholder="thanos, blackboard…"></label>
+        <label>Projet<select class="act-sel" name="project">${projOpts("thanos")}</select></label>
+        <button class="btn btn-sm" type="submit">Enregistrer règle</button>
+      </form>
+      ${userRules.length ? table(["Type", "Bundle", "Mot-clé", "Projet", "Hits", ""], userRules.map((r) => `<tr>
+        <td class="mono">${esc(r.match_type)}</td>
+        <td class="mono muted">${esc(r.bundle_id || "—")}</td>
+        <td>${esc(r.pattern || "—")}</td>
+        <td><b>${esc(r.project)}</b></td>
+        <td class="r num">${int(r.hits)}</td>
+        <td class="r">${btn("Supprimer", { act: "act-rule-del", id: r.id }, "btn-ghost btn-sm")}</td>
+      </tr>`)) : '<div class="muted">Aucune règle personnalisée. Change un projet dans « Temps d\'écran · Mac & iPhone » pour en créer une en 1 clic.</div>'}
+    </details>`;
+
+  // Liaisons formulaires et sélecteurs de reclassement
+  $("#act-manual-form", el)?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    try {
+      await post("/api/activity/manual", {
+        day: fd.get("day"),
+        start_time: fd.get("start_time"),
+        duration_min: Number(fd.get("duration_min")),
+        project: fd.get("project"),
+        note: fd.get("note"),
+      });
+      toast("Bloc hors-Mac enregistré");
+      render();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  $("#act-rule-form", el)?.addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    const fd = new FormData(ev.currentTarget);
+    try {
+      const r = await post("/api/activity/rules", {
+        match_type: fd.get("match_type"),
+        bundle_id: fd.get("bundle_id"),
+        pattern: fd.get("pattern"),
+        project: fd.get("project"),
+        reclassify: true,
+      });
+      toast(`Règle enregistrée (${int(r.reclassified)} reclassé(s))`);
+      render();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  });
+
+  el.querySelectorAll("[data-act-reclassify]").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const bundle = sel.dataset.bundle || "";
+      const appName = sel.dataset.app || "";
+      const project = sel.value;
+      try {
+        const r = await post("/api/activity/rules", {
+          match_type: bundle ? "bundle_id" : "app_name",
+          bundle_id: bundle,
+          pattern: bundle ? "" : appName,
+          project,
+          reclassify: true,
+        });
+        toast(`${appName || bundle} → ${project} (${int(r.reclassified)} mis à jour)`);
+        render();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
+};
+
 VIEWS.os = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("os") + `<div id="v-body" class="skeleton">Lecture de la base Horacle OS…</div>`;
   paintServices();
@@ -3776,6 +4113,30 @@ async function onAction(t) {
       await post(`/api/vps/jobs/${encodeURIComponent(t.dataset.id)}/cancel`);
       toast("Job annulé");
       render({ refresh: true });
+    } else if (a === "act-period") {
+      S.actPeriod = t.dataset.period || "today";
+      render();
+    } else if (a === "act-sync") {
+      const r = await post("/api/activity/sync");
+      const st = r.screentime || {};
+      toast(st.ok ? `Sync OK · ${(st.devices || []).join(", ") || "Mac"}` : `GitHub ${r.github_ok ? "OK" : "local"} · Temps d'écran : accès disque requis`, !st.ok);
+      render({ refresh: true });
+    } else if (a === "act-open-settings") {
+      await post("/api/activity/open-settings", { pane: t.dataset.pane || "full_disk" });
+      toast("Réglages Système ouverts");
+    } else if (a === "act-gap") {
+      await post(`/api/activity/gaps/${encodeURIComponent(t.dataset.id)}/resolve`, {
+        project: t.dataset.project || "perso",
+        kind: t.dataset.kind || "VALUE",
+        note: t.dataset.note || "",
+        status: t.dataset.status || "resolved",
+      });
+      toast(t.dataset.status === "ignored" ? "Absence ignorée" : "Absence qualifiée");
+      render();
+    } else if (a === "act-rule-del") {
+      await api(`/api/activity/rules/${encodeURIComponent(t.dataset.id)}`, { method: "DELETE" });
+      toast("Règle supprimée");
+      render();
     }
   } catch (e) {
     toast(e.message, true);

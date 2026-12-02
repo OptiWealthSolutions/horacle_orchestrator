@@ -183,6 +183,69 @@ CREATE TABLE IF NOT EXISTS vps_tunnels (
     last_error TEXT,
     note TEXT
 );
+CREATE TABLE IF NOT EXISTS activity_samples (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    day TEXT NOT NULL,
+    duration_s INTEGER NOT NULL,
+    source TEXT NOT NULL,
+    device TEXT NOT NULL DEFAULT 'Mac',
+    bundle_id TEXT,
+    app_name TEXT,
+    window_title TEXT,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    rule_id INTEGER
+);
+CREATE INDEX IF NOT EXISTS ix_act_samples_day ON activity_samples(day, project);
+CREATE INDEX IF NOT EXISTS ix_act_samples_ts ON activity_samples(ts);
+CREATE TABLE IF NOT EXISTS activity_gaps (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    start_ts REAL NOT NULL,
+    end_ts REAL NOT NULL,
+    day TEXT NOT NULL,
+    duration_s INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    suggested_project TEXT,
+    suggested_label TEXT,
+    project TEXT,
+    kind TEXT,
+    note TEXT,
+    resolved_at REAL,
+    UNIQUE(start_ts, end_ts)
+);
+CREATE INDEX IF NOT EXISTS ix_act_gaps_day ON activity_gaps(day, status);
+CREATE TABLE IF NOT EXISTS activity_rules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    priority INTEGER NOT NULL DEFAULT 50,
+    match_type TEXT NOT NULL,
+    bundle_id TEXT NOT NULL DEFAULT '',
+    pattern TEXT NOT NULL DEFAULT '',
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'VALUE',
+    builtin INTEGER NOT NULL DEFAULT 0,
+    hits INTEGER NOT NULL DEFAULT 0,
+    created_at REAL NOT NULL,
+    UNIQUE(match_type, bundle_id, pattern)
+);
+CREATE TABLE IF NOT EXISTS screentime_sync (
+    device TEXT NOT NULL,
+    bundle_id TEXT NOT NULL,
+    start_ts REAL NOT NULL,
+    end_ts REAL NOT NULL,
+    day TEXT NOT NULL,
+    duration_s INTEGER NOT NULL,
+    app_name TEXT,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    PRIMARY KEY (device, bundle_id, start_ts)
+);
+CREATE INDEX IF NOT EXISTS ix_st_day ON screentime_sync(day, device);
+CREATE TABLE IF NOT EXISTS github_cache (
+    key TEXT PRIMARY KEY,
+    fetched_at REAL NOT NULL,
+    payload TEXT NOT NULL
+);
 """
 
 
@@ -753,3 +816,277 @@ def delete_vps_tunnel(tid: int) -> bool:
     with _LOCK, _connect() as con:
         cur = con.execute("DELETE FROM vps_tunnels WHERE id=?", (tid,))
         return cur.rowcount > 0
+
+
+# ── suivi d'activité, Temps d'écran (Mac/iPhone) et cache GitHub ──────────────────────────────
+
+
+def add_activity_sample(
+    ts: float,
+    day: str,
+    duration_s: int,
+    source: str,
+    device: str = "Mac",
+    bundle_id: str = "",
+    app_name: str = "",
+    window_title: str = "",
+    project: str = "unclassified",
+    kind: str = "VALUE",
+    rule_id: int | None = None,
+) -> int:
+    with _LOCK, _connect() as con:
+        cur = con.execute(
+            """INSERT INTO activity_samples(ts, day, duration_s, source, device, bundle_id, app_name,
+               window_title, project, kind, rule_id) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                float(ts),
+                day,
+                max(1, int(duration_s)),
+                source,
+                device or "Mac",
+                bundle_id or "",
+                app_name or "",
+                (window_title or "")[:300],
+                project,
+                kind,
+                rule_id,
+            ),
+        )
+        if rule_id is not None:
+            con.execute("UPDATE activity_rules SET hits = hits + 1 WHERE id=?", (rule_id,))
+        return int(cur.lastrowid)
+
+
+def activity_samples(day_from: str, day_to: str) -> list[dict]:
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT * FROM activity_samples WHERE day BETWEEN ? AND ? ORDER BY ts ASC, id ASC",
+            (day_from, day_to),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def latest_activity_sample_ts(source: str = "mac_live") -> float | None:
+    with _connect() as con:
+        row = con.execute(
+            "SELECT MAX(ts) AS mx FROM activity_samples WHERE source=?",
+            (source,),
+        ).fetchone()
+    return float(row["mx"]) if row and row["mx"] is not None else None
+
+
+def upsert_activity_gap(
+    start_ts: float,
+    end_ts: float,
+    day: str,
+    duration_s: int,
+    suggested_project: str = "",
+    suggested_label: str = "",
+) -> int:
+    with _LOCK, _connect() as con:
+        con.execute(
+            """INSERT INTO activity_gaps(start_ts, end_ts, day, duration_s, status, suggested_project, suggested_label)
+               VALUES (?,?,?,?, 'pending', ?, ?)
+               ON CONFLICT(start_ts, end_ts) DO UPDATE SET
+                   duration_s = excluded.duration_s,
+                   suggested_project = COALESCE(NULLIF(excluded.suggested_project, ''), activity_gaps.suggested_project),
+                   suggested_label = COALESCE(NULLIF(excluded.suggested_label, ''), activity_gaps.suggested_label)""",
+            (
+                round(float(start_ts), 1),
+                round(float(end_ts), 1),
+                day,
+                max(1, int(duration_s)),
+                suggested_project or "",
+                (suggested_label or "")[:200],
+            ),
+        )
+        row = con.execute(
+            "SELECT id FROM activity_gaps WHERE start_ts=? AND end_ts=?",
+            (round(float(start_ts), 1), round(float(end_ts), 1)),
+        ).fetchone()
+    return int(row["id"]) if row else 0
+
+
+def activity_gaps(day_from: str, day_to: str, status: str | None = None) -> list[dict]:
+    with _connect() as con:
+        if status:
+            rows = con.execute(
+                "SELECT * FROM activity_gaps WHERE day BETWEEN ? AND ? AND status=? ORDER BY start_ts DESC",
+                (day_from, day_to, status),
+            ).fetchall()
+        else:
+            rows = con.execute(
+                "SELECT * FROM activity_gaps WHERE day BETWEEN ? AND ? ORDER BY start_ts DESC",
+                (day_from, day_to),
+            ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def pending_activity_gaps(days: int = 7) -> list[dict]:
+    cutoff = (datetime.now() - timedelta(days=days)).strftime("%Y-%m-%d")
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT * FROM activity_gaps WHERE status='pending' AND day >= ? ORDER BY start_ts DESC LIMIT 30",
+            (cutoff,),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def resolve_activity_gap(
+    gap_id: int,
+    project: str,
+    kind: str,
+    note: str = "",
+    status: str = "resolved",
+) -> dict | None:
+    if status not in ("resolved", "ignored"):
+        raise ValueError(f"statut gap invalide : {status}")
+    now = datetime.now(UTC).timestamp()
+    with _LOCK, _connect() as con:
+        cur = con.execute(
+            """UPDATE activity_gaps SET status=?, project=?, kind=?, note=?, resolved_at=? WHERE id=?""",
+            (status, project, kind, (note or "")[:300], now, int(gap_id)),
+        )
+        if cur.rowcount == 0:
+            return None
+        row = con.execute("SELECT * FROM activity_gaps WHERE id=?", (int(gap_id),)).fetchone()
+    return dict(row) if row else None
+
+
+def activity_rules() -> list[dict]:
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT * FROM activity_rules ORDER BY builtin ASC, priority ASC, id ASC"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def upsert_activity_rule(
+    match_type: str,
+    bundle_id: str,
+    pattern: str,
+    project: str,
+    kind: str = "VALUE",
+    priority: int = 50,
+    builtin: int = 0,
+) -> dict:
+    if match_type not in ("bundle_id", "title_contains", "bundle_title", "app_name"):
+        raise ValueError(f"match_type invalide : {match_type}")
+    now = datetime.now(UTC).timestamp()
+    b = (bundle_id or "").strip()
+    p = (pattern or "").strip()
+    with _LOCK, _connect() as con:
+        con.execute(
+            """INSERT INTO activity_rules(priority, match_type, bundle_id, pattern, project, kind, builtin, hits, created_at)
+               VALUES (?,?,?,?,?,?,?,0,?)
+               ON CONFLICT(match_type, bundle_id, pattern) DO UPDATE SET
+                   priority = CASE WHEN excluded.builtin = 0 THEN excluded.priority ELSE activity_rules.priority END,
+                   project = CASE WHEN excluded.builtin = 0 OR activity_rules.builtin = 1 THEN excluded.project ELSE activity_rules.project END,
+                   kind = CASE WHEN excluded.builtin = 0 OR activity_rules.builtin = 1 THEN excluded.kind ELSE activity_rules.kind END,
+                   builtin = CASE WHEN excluded.builtin = 0 THEN 0 ELSE activity_rules.builtin END""",
+            (int(priority), match_type, b, p, project, kind, int(builtin), now),
+        )
+        row = con.execute(
+            "SELECT * FROM activity_rules WHERE match_type=? AND bundle_id=? AND pattern=?",
+            (match_type, b, p),
+        ).fetchone()
+    return dict(row)
+
+
+def delete_activity_rule(rule_id: int) -> bool:
+    with _LOCK, _connect() as con:
+        cur = con.execute("DELETE FROM activity_rules WHERE id=? AND builtin=0", (int(rule_id),))
+        return cur.rowcount > 0
+
+
+def reclassify_activity(bundle_id: str, title_substr: str, project: str, kind: str) -> int:
+    """Réapplique un classement projet/kind sur l'historique local (activity_samples + screentime_sync)."""
+    total = 0
+    b = (bundle_id or "").strip()
+    t = (title_substr or "").strip().lower()
+    if not b and not t:
+        return 0
+    with _LOCK, _connect() as con:
+        if b and t:
+            c1 = con.execute(
+                "UPDATE activity_samples SET project=?, kind=? WHERE bundle_id=? AND LOWER(COALESCE(window_title,'')) LIKE ?",
+                (project, kind, b, f"%{t}%"),
+            ).rowcount
+            total += c1
+        elif b:
+            c1 = con.execute(
+                "UPDATE activity_samples SET project=?, kind=? WHERE bundle_id=?",
+                (project, kind, b),
+            ).rowcount
+            c2 = con.execute(
+                "UPDATE screentime_sync SET project=?, kind=? WHERE bundle_id=?",
+                (project, kind, b),
+            ).rowcount
+            total += c1 + c2
+        elif t:
+            c1 = con.execute(
+                "UPDATE activity_samples SET project=?, kind=? WHERE LOWER(COALESCE(window_title,'')) LIKE ? OR LOWER(COALESCE(app_name,'')) LIKE ?",
+                (project, kind, f"%{t}%", f"%{t}%"),
+            ).rowcount
+            c2 = con.execute(
+                "UPDATE screentime_sync SET project=?, kind=? WHERE LOWER(COALESCE(app_name,'')) LIKE ?",
+                (project, kind, f"%{t}%"),
+            ).rowcount
+            total += c1 + c2
+    return total
+
+
+def upsert_screentime_rows(rows: list[dict]) -> int:
+    if not rows:
+        return 0
+    with _LOCK, _connect() as con:
+        before = con.total_changes
+        con.executemany(
+            """INSERT INTO screentime_sync(device, bundle_id, start_ts, end_ts, day, duration_s, app_name, project, kind)
+               VALUES (:device, :bundle_id, :start_ts, :end_ts, :day, :duration_s, :app_name, :project, :kind)
+               ON CONFLICT(device, bundle_id, start_ts) DO UPDATE SET
+                   end_ts = excluded.end_ts,
+                   duration_s = excluded.duration_s,
+                   app_name = COALESCE(NULLIF(excluded.app_name, ''), screentime_sync.app_name)""",
+            rows,
+        )
+        return con.total_changes - before
+
+
+def screentime_rows(day_from: str, day_to: str) -> list[dict]:
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT * FROM screentime_sync WHERE day BETWEEN ? AND ? ORDER BY start_ts ASC",
+            (day_from, day_to),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def prune_activity(keep_days: int = 90) -> int:
+    cutoff = (datetime.now() - timedelta(days=keep_days)).strftime("%Y-%m-%d")
+    with _LOCK, _connect() as con:
+        c1 = con.execute("DELETE FROM activity_samples WHERE day < ?", (cutoff,)).rowcount
+        c2 = con.execute("DELETE FROM screentime_sync WHERE day < ?", (cutoff,)).rowcount
+        c3 = con.execute("DELETE FROM activity_gaps WHERE day < ?", (cutoff,)).rowcount
+    return c1 + c2 + c3
+
+
+def get_github_cache(key: str, max_age_s: float) -> dict | None:
+    now = datetime.now(UTC).timestamp()
+    with _connect() as con:
+        row = con.execute("SELECT fetched_at, payload FROM github_cache WHERE key=?", (key,)).fetchone()
+    if not row or (now - float(row["fetched_at"])) > max_age_s:
+        return None
+    try:
+        return json.loads(row["payload"])
+    except json.JSONDecodeError:
+        return None
+
+
+def set_github_cache(key: str, payload: dict) -> None:
+    now = datetime.now(UTC).timestamp()
+    with _LOCK, _connect() as con:
+        con.execute(
+            "INSERT OR REPLACE INTO github_cache(key, fetched_at, payload) VALUES (?,?,?)",
+            (key, now, json.dumps(payload, ensure_ascii=False, default=str)),
+        )
