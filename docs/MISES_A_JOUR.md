@@ -4,6 +4,19 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-02
+
+- **D** — **Thèses macro sans ticker** (doctrine 0.6, §15) : la macro avant le ticker. Kind `these_macro` dans la
+  mémoire des analyses : un sujet stable, une question fermée et datée, trois formes (résolution, convergence,
+  maintien), une mesure relevée (entrée, dernier relevé, cible, chemin parcouru), une invalidation, un registre des
+  preuves POUR / CONTRE cumulatif (jamais réécrit), « ce qui changerait l'avis », un journal, une clôture motivée,
+  des expressions par ticker (une thèse par ticker peut s'y rattacher par `subject`). Routes `/api/theses_macro`,
+  `/api/theses_macro/{subject}`, mémoire `?subject=` ; outil MCP `macro_theses`. Onglet **Thèses macro** : registre
+  des thèses de la doctrine puis thèses du Hub ; carte « Thèses macro » sous le daily. Daily et weekly les revoient
+  et en ouvrent (runbook §3 bis). Structure inspirée de registres de thèses publics (question, mémo, preuves des
+  deux côtés, journal, note de clôture). Correctif : une vue quittée ne peint plus son erreur sur la suivante.
+  Orchestrator · `feature/theses-macro` · Claude.
+
 ## 2026-12-01
 
 - **F / G** — **Fonds propres & onglet Investissement (Capitalis)** : vue `Live › Fonds propres` (pont `proplab.py`,

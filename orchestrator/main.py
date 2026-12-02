@@ -461,8 +461,31 @@ def macro_note(kind: str, id: int | None = None):
 
 
 @app.get("/api/analyses/memory")
-def analyses_memory(instrument: str | None = None, days: int = 30):
-    return analyses.memory(_instr(instrument), max(1, min(days, 365)))
+def analyses_memory(instrument: str | None = None, days: int = 30, subject: str | None = None):
+    try:
+        return analyses.memory(_instr(instrument), max(1, min(days, 365)), analyses.subject(subject))
+    except analyses.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+# ── thèses macro sans ticker (doctrine §15) : registre et fiche complète ─────────────────────────────────
+@app.get("/api/theses_macro")
+def theses_macro(status: str | None = None):
+    st = {"open": "ouverte", "ouverte": "ouverte", "closed": "close", "close": "close", "ecartee": "écartée",
+          "écartée": "écartée", "all": None, "": None, None: None}
+    if status not in st:
+        raise HTTPException(400, "status : ouverte, close, écartée ou all")
+    rows = analyses.macro_theses(st[status])
+    return {"ok": True, "theses": rows, "counts": {k: sum((r.get("macro") or {}).get("status") == k for r in rows)
+                                                   for k in ("ouverte", "close", "écartée")}}
+
+
+@app.get("/api/theses_macro/{subj}")
+def theses_macro_one(subj: str):
+    try:
+        return analyses.macro_thesis(analyses.subject(subj))
+    except analyses.Invalid as e:
+        raise HTTPException(404, str(e))
 
 
 @app.get("/api/analyses/{aid}")

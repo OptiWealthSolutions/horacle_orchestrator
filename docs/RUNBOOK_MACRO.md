@@ -3,7 +3,7 @@
 Procédure suivie par un agent (tâche planifiée de Claude ou session à la main) pour produire le daily ou le weekly
 de la doctrine (`docs/DOCTRINE_ANALYSE.md` §14). Tout est local : orchestrateur `http://127.0.0.1:8700`, Hub
 `http://127.0.0.1:8000`, Research Platform `http://127.0.0.1:8001`. Outils MCP équivalents : `horacle-orchestrator`
-(`freshness_status`, `macro_note`, `analysis_memory`, `articles_catalog`, `analysis_save`), `research-platform`
+(`freshness_status`, `macro_note`, `analysis_memory`, `macro_theses`, `articles_catalog`, `analysis_save`), `research-platform`
 (`paper_fulltext`). Aucune écriture hors de `POST /api/analyses` et des fichiers de travail du scratchpad.
 
 ## 1. État avant d'écrire
@@ -14,7 +14,9 @@ de la doctrine (`docs/DOCTRINE_ANALYSE.md` §14). Tout est local : orchestrateur
    périmée et rafraîchissable, `POST :8000/api/admin/data/refresh/{famille}` (famille lue dans `fix`) ou
    `POST :8000/api/refresh/{modèle}`, attendre, revérifier ; sinon la note le dit.
 3. `GET :8700/api/macro/daily` (ou `weekly`) : dernière note, `late_days`, position du jour (thèses et analyses en
-   cours), points de suivi ouverts et échus. `GET :8700/api/analyses/memory` : rappel du dernier daily et du weekly.
+   cours), points de suivi ouverts et échus, thèses macro (`position.macro_theses`). `GET :8700/api/analyses/memory` :
+   rappel du dernier daily et du weekly. Pour chaque thèse macro ouverte : `GET :8700/api/theses_macro/{subject}`
+   (fiche, registre des preuves, journal, « ce qui changerait l'avis »).
 4. Si la note du jour existe déjà (`note.day` = date UTC du jour), ne rien refaire, sauf demande explicite.
 
 ## 2. Collecte
@@ -35,6 +37,37 @@ Gabarit §14 (daily : sections 0 à 10 ; weekly : 0 à 10). Section 0 : chaque p
 fermé dans l'envoi (`resolve`). La section « Position du jour » (daily) ou « Thèses et analyses » (weekly) reprend
 chaque ligne de la position du jour renvoyée par `/api/macro/*`. Une idée qui émerge est nommée comme candidate ;
 elle n'est pas un trade tant qu'elle n'a pas sa thèse (gabarit §6, tableau §8, contradicteur §10).
+
+## 3 bis. Thèses macro (doctrine §15)
+
+1. **Revoir** chaque thèse macro ouverte : relever sa mesure (valeur, source, date), ajouter les preuves nouvelles
+   des deux côtés, trancher ses points échus. Si le jour lui a fait quelque chose, une entrée de journal :
+
+   ```json
+   {"kind": "these_macro", "subject": "BCE-HAUSSE-MARS-2027", "summary": "…ce qui a changé, ce que cela fait…",
+    "macro": {"measure": {"now": 49.5, "asof": "AAAA-MM-JJ"}},
+    "pros_cons": [{"reason": "…", "side": "CONTRE", "weight": 2, "category": "données", "date": "AAAA-MM-JJ"}],
+    "resolve": [{"id": 31, "status": "confirmé", "resolution": "…"}], "agent": "tâche planifiée"}
+   ```
+
+   Clore (`"decision": "CLOSE"`, `macro.outcome`, `macro.closure`) si la cible est atteinte, l'invalidation touchée,
+   les piliers tombés, ou l'échéance passée (§15 F).
+2. **Ouvrir** au plus deux thèses macro par jour parmi les idées de la section 6, celles qui ont leur minimum
+   (§15 A : question fermée et datée, mesure, invalidation, preuves des deux côtés, échéance). Chacune passe par le
+   contradicteur (§4) avant l'envoi :
+
+   ```json
+   {"kind": "these_macro", "subject": "BCE-HAUSSE-MARS-2027", "decision": "OUVERTE", "horizon_date": "AAAA-MM-JJ",
+    "conviction": "faible", "verdict": "…mémo en une phrase…", "summary": "Ouverture : …", "body_md": "…mémo…",
+    "macro": {"question": "La BCE relèvera-t-elle … alors que … ?", "domain": "banques centrales",
+              "form": "convergence", "zones": ["EUR"], "risk": "moyen", "invalidation": "…",
+              "measure": {"name": "…", "source": "…", "unit": "%", "entry": 54.7, "target": 45, "asof": "AAAA-MM-JJ"},
+              "expressions": [{"instrument": "EURGBP", "direction": "short", "note": "…"}]},
+    "pros_cons": [ … ], "watch": [ … ], "sources": [ … ], "grade": 78, "review": "acceptee", "agent": "tâche planifiée"}
+   ```
+
+   Une idée sans ce minimum reste candidate dans la section 6 du daily.
+3. Les valeurs de l'exemple sont des gabarits : chaque chiffre enregistré vient d'une source datée.
 
 ## 4. Contradicteur
 
@@ -57,7 +90,8 @@ Vérifier la réponse (`ok`, `id`), puis `GET :8700/api/macro/daily` : la note a
 
 ## 6. Rendre compte
 
-Trois lignes : note enregistrée (id, date), sources périmées ou manquantes, idées candidates à analyser. En cas
+Quatre lignes : note enregistrée (id, date), thèses macro revues, ouvertes ou closes (sujets), sources périmées ou
+manquantes, idées candidates à analyser. En cas
 d'échec (service arrêté, source muette), le dire et ne rien enregistrer de partiel.
 
 ## Planification
