@@ -275,7 +275,7 @@ health = "/"
 open = "http://127.0.0.1:3002"
 control = "process"
 cwd = "/Users/leolombardini/Projets/capitalis_terminal/frontend"
-cmd = ["npm", "run", "dev"]
+cmd = ["node_modules/.bin/next", "dev", "--port", "3002"]
 match = "next dev --port 3002"
 
 # ───────────────────── Bases sauvegardées chaque jour ─────────────────────
