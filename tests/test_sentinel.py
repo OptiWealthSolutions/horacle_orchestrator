@@ -83,6 +83,8 @@ def test_mobile_data_flattens_accounts_and_brief(monkeypatch):
     assert d["totals"] == {"equity": 95.0, "balance": 100.0, "floating": -5.0, "n_positions": 1}
     assert d["accounts"][0]["autotrading"] is False and d["positions"][0]["login"] == 7
     assert d["offline"] == [{"label": "OVH", "error": "injoignable"}] and d["brief"]["today"][0]["title"] == "x"
+    assert d["by_type"] == [{"type": "Démo", "equity": 95.0, "balance": 100.0, "floating": -5.0, "realized_today": 2.0,
+                             "n_accounts": 1, "n_positions": 1}]
 
 
 def test_mobile_url_carries_view_token():
