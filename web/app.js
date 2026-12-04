@@ -6,16 +6,16 @@
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
   { id: "overview", label: "Dashboard" },
-  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "plan du jour, thèses, daily et weekly macro, scoreboard" },
-  { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
+  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk du jour avec les zones, thèses, daily et weekly macro" },
+  { id: "recherche", label: "Recherche", tabs: ["veille", "research"], scene: "research", sub: "annonces et calendrier en temps réel, Research Platform : articles, banques centrales, arXiv" },
   { id: "trading", label: "Trading", tabs: ["track", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
-  { id: "investissement", label: "Investissement", tabs: ["capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "portefeuilles Capitalis, notes de recherche actions, doctrine d'analyse d'entreprise" },
+  { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["activity", "apply"], scene: "apply", sub: "productivité (temps par projet, écran, livrables) et candidatures" },
   { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "PolyGlot FR→EN/ES et futurs modules" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
-const PART_TITLE = { edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
+const PART_TITLE = { veille: "Temps réel", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
   activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
@@ -1308,9 +1308,10 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["desk", "Desk"], ["theses", "Thèses"], ["daily", "Daily macro"], ["weekly", "Weekly macro"], ["scoreboard", "Scoreboard"]];
+const MACRO_TABS = [["desk", "Desk"], ["theses", "Thèses"], ["daily", "Daily macro"], ["weekly", "Weekly macro"]];
 // rapport du Hub rangé sous Daily macro ; fil des analyses et guide de lecture rangés sous Thèses (vue unique)
-const MACRO_HIDDEN = { hubdaily: "daily", analyses: "theses", guide: "theses" };
+// le scoreboard vit dans le desk (rail « Zones monétaires ») ; le détail des modèles reste sous #macro/modeles
+const MACRO_HIDDEN = { hubdaily: "daily", analyses: "theses", guide: "theses", modeles: "desk", scoreboard: "desk" };
 
 function efTable(ef) {
   const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
@@ -1773,34 +1774,36 @@ function liveQuality(d) {
 
 function deskHtml(d) {
   const errs = Object.entries(d.errors || {});
+  const nPub = d.publications.length, nNews = d.news.length;
   return `
     ${d.plan_error ? `<div class="note note-bad">Plan : ${esc(d.plan_error)} (valeurs par défaut appliquées)</div>` : ""}
     ${errs.length ? `<div class="note note-warn">Sources indisponibles : ${errs.map(([k, v]) => `${esc(k)} (${esc(v)})`).join(" · ")}</div>` : ""}
-    ${deskFresh(d)}
     ${deskAccount(d)}
     ${d.alerts.length ? d.alerts.map((a) => `<div class="note note-warn"><b>${esc(pairTxt(a.ticker))}</b> · ${esc(a.message)}</div>`).join("") : ""}
-
-    <div class="block-head"><h3>1 · Analyse</h3><span class="muted">paires FX à |score Edge Finder| ≥ ${num(d.plan.score_min, 0)} · ${int(d.n_candidates)} aujourd'hui · régime ${esc(d.regime || "—")}</span></div>
-    <div class="dk-grid">
-      ${card("Candidats", candTable(d), { tag: "Edge Finder · tel quel" })}
-      <div>${card("Agenda 48 h", agendaList(d.agenda), { tag: d.focus.length ? esc(d.focus.join(" · ")) : "toutes devises" })}
-        ${d.consensus ? card("Consensus des zones", consensusLine(d.consensus)) : ""}</div>
+    <div class="dk-layout">
+      <div class="dk-main">
+        <div class="dk-sec"><h3>Thèses et checklist</h3><span class="muted">niveaux de l'analyse · taille pour ${num(d.account.risk_eur, 0)} € de risque · une condition vide = pas de trade</span>
+          <span class="dk-head-act">${btn("Saisir une position", { act: "desk-open", plan: 0 }, "btn-ghost btn-sm")}</span></div>
+        ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse : elles naissent des analyses ex ante (décision PRENDRE ou ATTENDRE avec niveaux, <a href="#macro/analyses">vue Analyses</a>).</div>`}
+        <div class="dk-sec"><h3>Positions ouvertes</h3><span class="muted">${int(d.positions.length)}/${int(d.plan.positions_max)} · R sur le stop initial · stop au prix d'entrée après l'objectif 1</span></div>
+        ${d.positions.length ? card("Positions", positionsTable(d)) : `<div class="empty">Aucune position ouverte.</div>`}
+        <div class="dk-sec"><h3>Candidats</h3><span class="muted">paires FX à |score Edge Finder| ≥ ${num(d.plan.score_min, 0)} · ${int(d.n_candidates)} aujourd'hui · régime ${esc(d.regime || "—")}</span></div>
+        ${card("Edge Finder", candTable(d), { tag: "tel quel" })}
+      </div>
+      ${deskRailHtml()}
     </div>
-    <div class="grid-2">
-      ${card("Banques centrales et desks", d.publications.length ? paperList(d.publications, { showImpact: false }) : `<div class="empty">Aucune publication sur ces devises depuis 7 jours.</div>`, { tag: "Research Platform · 7 j" })}
-      ${card("Fil macro", d.news.length ? paperList(d.news, { showImpact: true }) : `<div class="empty">Rien sur ces devises depuis 2 jours.</div>`, { tag: "Research Platform · 2 j · par impact" })}
+    <div class="tp-folds">
+      <details class="tp-fold"><summary><b>Fraîcheur des sources</b><span class="muted">${int(d.freshness.filter((f) => f.stale).length)} périmée(s) sur ${int(d.freshness.length)}</span></summary>
+        <div class="tp-fold-body">${deskFresh(d)}</div></details>
+      <details class="tp-fold"><summary><b>Banques centrales et fil macro</b><span class="muted">Research Platform · ${int(nPub)} publication(s) sur 7 j · ${int(nNews)} article(s) sur 2 j</span></summary>
+        <div class="tp-fold-body grid-2">
+          ${card("Banques centrales et desks", nPub ? paperList(d.publications, { showImpact: false }) : `<div class="empty">Aucune publication sur ces devises depuis 7 jours.</div>`, { tag: "7 j" })}
+          ${card("Fil macro", nNews ? paperList(d.news, { showImpact: true }) : `<div class="empty">Rien sur ces devises depuis 2 jours.</div>`, { tag: "2 j · par impact" })}</div></details>
+      <details class="tp-fold"><summary><b>Journal et mesure live</b><span class="muted">${int(d.stats.n)} trade(s) clos · R × risque engagé = P&L</span></summary>
+        <div class="tp-fold-body">${card("Trades clos", journalBlock(d))}${card("Mesure live", liveQuality(d), { tag: "thèses closes et journal de ce compte" })}</div></details>
+      <details class="tp-fold"><summary><b>Modèles détaillés</b><span class="muted">scoreboard complet des zones, Edge Finder, ELSM</span></summary>
+        <div class="tp-fold-body"><a class="btn btn-ghost btn-sm" href="#macro/modeles">Ouvrir les modèles du Hub</a></div></details>
     </div>
-
-    <div class="block-head"><h3>2 · 3 · 4 · Thèses, niveaux et checklist</h3><span class="muted">thèses nées des analyses (doctrine) · niveaux de l'analyse · taille par le Hub pour ${num(d.account.risk_eur, 0)} € de risque · une condition vide ou un filtre déclenché = pas de trade</span>
-      <span class="dk-head-act">${btn("Saisir une position", { act: "desk-open", plan: 0 }, "btn-ghost btn-sm")}</span></div>
-    ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse : elles naissent des analyses ex ante (décision PRENDRE ou ATTENDRE avec niveaux, <a href="#macro/analyses">vue Analyses</a>).</div>`}
-
-    <div class="block-head"><h3>5 · Positions</h3><span class="muted">R sur le stop initial · cours de la barre 1d du Hub · stop au prix d'entrée seulement après l'objectif 1</span></div>
-    ${card("Positions ouvertes", positionsTable(d), { tag: `${int(d.positions.length)}/${int(d.plan.positions_max)}` })}
-
-    <div class="block-head"><h3>6 · Journal</h3><span class="muted">R × risque engagé = P&L · plan respecté ou non</span></div>
-    ${card("Trades clos", journalBlock(d))}
-    ${card("Mesure live", liveQuality(d), { tag: "thèses closes et journal de ce compte" })}
     <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/PLAN_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}
       · doctrine d'analyse <a href="/api/desk/doctrine" target="_blank" rel="noopener">docs/DOCTRINE_ANALYSE.md</a></div>`;
 }
@@ -1896,6 +1899,7 @@ async function deskView(el, nav) {
     body.innerHTML = `${nav(right())}<div class="subtab-body">${d.ok === false ? failed(d, "Desk") : deskHtml(d)}</div>`;
     paintServices();
     window.scrollTo(0, y);
+    if (d.ok !== false) deskRailFill(el, d).catch(() => {});
   };
   d = await load(); stamp = deskStamp(d.ok === false ? { plan: 0, account: 0, candidates: [], theses: [], positions: [], journal: [], agenda: [], freshness: [], alerts: [] } : d);
   paint();
@@ -1911,6 +1915,7 @@ async function deskView(el, nav) {
     } catch { /* source injoignable : on garde l'affichage */ }
   }, 60000));
   S.timers.push(setInterval(() => { const r = $(".dk-read", el); if (r && d) r.textContent = `lu ${ago(d.read_at)} · relu toutes les 60 s`; }, 10000));
+  S.timers.push(setInterval(() => { if (!document.hidden && d && d.ok !== false) deskRailFill(el, d).catch(() => {}); }, 30000));
 }
 
 
@@ -2355,9 +2360,10 @@ async function macroGuideView(el, nav) {
 }
 
 VIEWS.hub = async (el, { refresh = false } = {}) => {
-  const sub = (location.hash.slice(1).split("/")[1] || "");
+  let sub = (location.hash.slice(1).split("/")[1] || "");
+  if (sub === "scoreboard") sub = "desk";  // ancienne adresse
   const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
-  S.macroTab = tab;
+  S.macroTab = tab === "modeles" ? "desk" : tab;
   const onTab = MACRO_HIDDEN[tab] || tab;
   if (["desk", "analyses", "daily", "weekly", "theses", "guide"].includes(tab)) {
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
@@ -2378,7 +2384,7 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     S.refOrder = {};
     const g = d.digest || {}, ef = d.edge_finder, el2 = d.elsm, z = d.zones;
     const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
-    const count = { scoreboard: z ? z.zones.length : null };
+    const count = {};
     const tabs = `<div class="subtabs">
       <nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}${count[k] ? `<span>${int(count[k])}</span>` : ""}</a>`).join("")}</nav>
       <div class="subtabs-right"><span class="macro-sync">${d.models.map(status).join(" ")}<span class="muted">synchronisé avec le Hub · 60 s</span></span>
@@ -2394,6 +2400,7 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
       const maxEr = Math.max(1, ...zones.map((x) => Math.abs(x.expected_return_21j || 0)));
       const zk = (z && z.kpis) || {};
       const zoneBlock = z ? `
+        <div class="note">Détail des modèles du Hub. L'essentiel (zones, candidats, publications) est sur le <a href="#macro/desk">Desk</a>.</div>
         <div class="block-head"><h3>Scoreboard des ${int(zones.length)} zones monétaires</h3><span class="muted">rendement attendu 21 j (pb) · piliers inflation, croissance, emploi (score et percentile) · santé · au ${esc(z.as_of || "—")}</span></div>
         ${kpis([["Régime", esc(zk["Regime Label"] || "—"), `probabilité ${esc(zk["Regime Prob"] || "—")} · ${esc(zk["Regime Zones On"] || "")} zones actives`],
           ["Plus haussière", esc(zk["Top Bull Zone"] || "—"), esc(zk["Top Bull Val"] || ""), "pos"], ["Plus baissière", esc(zk["Top Bear Zone"] || "—"), esc(zk["Top Bear Val"] || ""), "neg"],
@@ -4118,7 +4125,7 @@ VIEWS.equity = async (el) => {
   else if (EQ.mode === "pdf") main = n.has_pdf ? eqPdf(n) : `<div class="note note-warn">PDF absent de data/investment/notes/.</div>`;
   else if (EQ.mode === "split") main = `<div class="eq-split"><div class="eq-split-l">${eqInteractive(n, c)}</div><div class="eq-split-r">${n.has_pdf ? eqPdf(n, "calc(100vh - 120px)") : ""}</div></div>`;
   else main = eqInteractive(n, c);
-  el.innerHTML = `${bar}<div class="eq-body">${main}</div>`;
+  el.innerHTML = `${bar}<div class="eq-body${n.structured && EQ.mode !== "pdf" && EQ.mode !== "split" ? " eq-cards" : ""}">${main}</div>`;
   eqBindHovers(el);
   eqBind(el, n, c);
 };
@@ -4252,54 +4259,9 @@ VIEWS.capitalis = async (el, { refresh = false } = {}) => {
   const domains = pk.domains || [];
   const picks = pk.picks || [];
   const mdFiles = pk.md_files || [];
-  const domainPills = domains.map((dom) => `<span class="badge">${esc(dom)}</span>`).join(" ");
 
-  const mdCards = mdFiles.map((f) => `<article style="border:1px solid var(--line);padding:12px 14px;margin-top:10px">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:6px">
-      <div>
-        <b style="font-size:14px">${esc(f.title)}</b>
-        ${f.is_test ? '<span class="badge warn" style="margin-left:6px">TEST</span>' : ""}
-      </div>
-      <span class="mono muted" style="font-size:11.5px">${esc(f.filename)} · ${esc(ago(f.mtime))}</span>
-    </div>
-    ${capRenderMd(f.content)}
-  </article>`).join("");
-
-  const pickCard = (p) => {
-    const finEntries = Object.entries(p.financials || {}).filter(([, v]) => v != null && v !== "");
-    const finHtml = finEntries.length
-      ? `<div style="display:flex;flex-wrap:wrap;gap:12px;margin:8px 0;padding:8px 10px;border:1px solid var(--line2);background:#fafafa;font-size:12px">
-          ${finEntries.map(([k, v]) => `<div><span class="muted">${esc(PICK_FIN_LABEL[k] || k)} :</span> <b class="mono">${esc(v)}</b></div>`).join("")}
-        </div>` : "";
-    const srcHtml = (p.sources || []).length
-      ? `<div class="muted" style="margin-top:8px;font-size:12px">Sources : ${p.sources.map((s) =>
-          `${link(s.url, esc(s.title || s.url))}${s.date ? ` (${esc(s.date)})` : ""}`
-        ).join(" · ")}</div>` : "";
-    const statusBtns = Object.entries(PICK_STATUS_LABEL).map(([st, lab]) =>
-      btn(lab, { act: "pick-status", id: p.id, status: st }, p.status === st ? "btn btn-sm" : "btn-ghost btn-sm")
-    ).join("");
-    return `<article style="border:1px solid var(--line);padding:12px 14px;margin-top:10px">
-      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
-        <div>
-          <span class="mono" style="font-weight:700;font-size:14px">${esc(p.ticker)}</span>
-          <b style="margin-left:6px">${esc(p.company)}</b>
-          <span class="badge ink" style="margin-left:6px">${esc(p.domain)}</span>
-          ${p.conviction ? `<span class="badge ${p.conviction === "forte" ? "pos" : ""}" style="margin-left:6px">conviction ${esc(p.conviction)}</span>` : ""}
-        </div>
-        <div class="svc-actions">${statusBtns}</div>
-      </div>
-      ${finHtml}
-      ${p.macro_context ? `<div style="margin-top:6px;font-size:13px"><b>Macro :</b> ${esc(p.macro_context)}</div>` : ""}
-      <div style="margin-top:6px;font-size:13px"><b>Justification :</b> ${esc(p.thesis)}</div>
-      ${p.catalysts ? `<div style="margin-top:6px;font-size:12.5px"><b>Catalyseurs :</b> <span class="muted">${esc(p.catalysts)}</span></div>` : ""}
-      ${p.risks ? `<div style="margin-top:4px;font-size:12.5px"><b>Risques :</b> <span class="muted">${esc(p.risks)}</span></div>` : ""}
-      ${srcHtml}
-    </article>`;
-  };
-
-  const picksBody = (mdCards || picks.length)
-    ? `${mdCards}${picks.map(pickCard).join("")}`
-    : '<div class="empty">Aucune proposition pour le moment. Le cron hebdomadaire (dimanche 10h00) publiera ici 2 à 3 entreprises avec appui macro, chiffres financiers et liens.</div>';
+  const weekList = [...mdFiles.map(wpFromMd), ...picks.map(wpFromPick)];
+  const picksBody = wpWeek(weekList, domains);
 
   $("#v-body", el).outerHTML = `
     <div class="card-head" style="margin:-4px 0 14px">
@@ -4313,6 +4275,9 @@ VIEWS.capitalis = async (el, { refresh = false } = {}) => {
       ["Sharpe (GBM / BL)", gbm.sharpe != null ? num(gbm.sharpe, 2) : "—", `BL : ${bl.sharpe != null ? num(bl.sharpe, 2) : "—"}`],
       ["Monte Carlo 5 ans", mc5.mediane != null ? pct(mc5.mediane, 0) : "—", `prob. perte ${mc5.prob_perte != null ? pct(mc5.prob_perte, 1) : "—"} · P5 ${mc5.p05 != null ? pct(mc5.p05, 0) : "—"}`],
     ], "kpi-grid-5")}
+    <div class="dk-sec"><h3>Proposition de la semaine</h3><span class="muted">${int(mdFiles.length)} fiche(s) .md · ${int(picks.length)} en base · publiée le dimanche à 10 h</span></div>
+    ${picksBody}
+    <div class="dk-sec"><h3>Portefeuille suivi dans Capitalis</h3><span class="muted">tracker ${esc(selPf ? selPf.name : "—")} · le plan du socle est sous <a href="#investissement/portefeuille">Portefeuille</a></span></div>
     ${card(`Allocation — ${selPf ? selPf.name : "Portefeuille"}`,
       `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px">
         ${capDonut("Secteurs GICS", accStats.secteur_gics)}
@@ -4329,10 +4294,392 @@ VIEWS.capitalis = async (el, { refresh = false } = {}) => {
     ${card(`Positions actuelles — ${selPf ? selPf.name : "Portefeuille"}`,
       table(["Ticker", ">Poids cible", ">Actions", ">Prix d'entrée", "Statut", "Notes"], posRows, "Aucune position."),
       { tag: `${int((selPf && selPf.entered_positions) || 0)}/${int((selPf && selPf.n_positions) || 0)} entrées` })}
-    ${card("Propositions hebdomadaires (fiches .md & veille)",
-      `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px">${domainPills}</div>${picksBody}`,
-      { tag: `${int(mdFiles.length)} fiche(s) .md · ${int(picks.length)} en base · Cron dimanche 10h00` })}`;
+    `;
 };
+
+// ── Veille temps réel : fil d'annonces (squawk + presse du Hub), calendrier économique, alertes ──────────────
+// Sources lues par bridges/live.py ; ici seulement l'affichage, les filtres et la détection des nouveautés.
+const LV = {
+  filter: "tout", q: "", seen: null, calImp: 0, calCcy: "", feed: null, cal: null,
+  notify: (() => { try { return localStorage.getItem("horacle.lvNotify") === "1"; } catch { return false; } })(),
+};
+const LV_FILTERS = [["tout", "Tout"], ["alertes", "Alertes"], ["squawk", "Squawk"], ["donnees", "Chiffres publiés"], ["news", "Presse"]];
+const LV_CCY = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "NZD", "CHF", "CNY"];
+const lvTime = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "—");
+const lvDayKey = (ts) => new Date(ts * 1000).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
+const lvVal = (v, unit = "") => (v == null ? "—" : `${(+v).toLocaleString("fr-FR", { maximumFractionDigits: 2 })}${unit ? ` ${esc(unit)}` : ""}`);
+const lvIn = (h) => {
+  if (h == null) return "—";
+  const a = Math.abs(h), txt = a < 1 ? `${Math.max(1, Math.round(a * 60))} min` : a < 48 ? `${Math.floor(a)} h ${String(Math.round((a % 1) * 60)).padStart(2, "0")}` : `${Math.round(a / 24)} j`;
+  return h >= 0 ? `dans ${txt}` : `il y a ${txt}`;
+};
+const lvSurp = (s, unit = "") => (s == null ? "" : `<span class="lv-surp" title="écart au consensus">${s > 0 ? "▲" : s < 0 ? "▼" : "="} ${s > 0 ? "+" : ""}${lvVal(s, unit)}</span>`);
+const lvImp = (i) => `<span class="lv-imp i${i == null ? -1 : i}" title="importance ${esc(CAL_IMP_TXT[i] || "—")}"><i></i><i></i><i></i></span>`;
+const CAL_IMP_TXT = { "-1": "faible", 0: "moyenne", 1: "forte" };
+
+function lvMatch(x) {
+  if (LV.filter === "alertes" && !x.alert) return false;
+  if (LV.filter === "squawk" && x.kind !== "squawk") return false;
+  if (LV.filter === "donnees" && !x.data) return false;
+  if (LV.filter === "news" && x.kind !== "news") return false;
+  return !LV.q || (x.title || "").toLowerCase().includes(LV.q);
+}
+function lvItem(x, fresh = false) {
+  const dt = x.data;
+  const data = dt ? `<span class="lv-data">publié <b>${lvVal(dt.actual, dt.unit)}</b>${dt.forecast != null ? ` · consensus ${lvVal(dt.forecast, dt.unit)}` : ""}${dt.previous != null ? ` · précédent ${lvVal(dt.previous, dt.unit)}` : ""} ${lvSurp(dt.surprise, dt.unit)}</span>` : "";
+  return `<li class="lv-it${x.alert ? " alert" : ""}${fresh ? " fresh" : ""}">
+    <span class="lv-t" title="${esc(x.ts ? new Date(x.ts * 1000).toLocaleString("fr-FR") : "")}">${lvTime(x.ts)}</span>
+    <div class="lv-main"><div class="lv-title">${link(x.url, esc(x.title))}</div>
+      <div class="lv-meta"><span class="lv-src ${x.kind === "squawk" ? "sq" : ""}">${esc(x.source || "")}</span>${(x.tags || []).map((t) => `<span class="lv-tag">${esc(t)}</span>`).join("")}${data}</div></div></li>`;
+}
+function lvList(items, fresh = new Set(), limit = 200) {
+  const rows = items.filter(lvMatch).slice(0, limit);
+  return rows.length ? rows.map((x) => lvItem(x, fresh.has(x.id))).join("") : `<li class="empty">Rien pour ce filtre.</li>`;
+}
+
+// Calendrier : lignes groupées par jour ; un filet « maintenant » sépare le publié de l'attendu.
+function calTable(events, { ccys = null, minImp = -1, from = null, to = null, compact = false } = {}) {
+  const now = Date.now() / 1000;
+  const evs = events.filter((e) => e.ts && (e.importance ?? -1) >= minImp && (!ccys || ccys.includes(e.ccy))
+    && (from == null || e.ts >= now + from * 3600) && (to == null || e.ts <= now + to * 3600));
+  if (!evs.length) return `<div class="empty">Aucune publication dans cette fenêtre.</div>`;
+  let out = "", lastDay = "", nowDone = false;
+  const nextHigh = evs.find((e) => e.importance === 1 && !e.released && e.ts > now - 900);
+  for (const e of evs) {
+    const dk = lvDayKey(e.ts);
+    if (dk !== lastDay) { out += `<tr class="cal-day"><td colspan="${compact ? 4 : 7}">${esc(dk)}</td></tr>`; lastDay = dk; }
+    if (!nowDone && e.ts > now) { out += `<tr class="cal-now"><td colspan="${compact ? 4 : 7}"><span>maintenant · ${lvTime(now)}</span></td></tr>`; nowDone = true; }
+    const cls = [e.released ? "done" : "", e === nextHigh ? "next" : "", e.importance === 1 ? "hi" : ""].join(" ");
+    const res = e.released ? `<b>${lvVal(e.actual, e.unit)}</b> ${lvSurp(e.surprise, e.unit)}` : e === nextHigh ? `<span class="cal-cd" data-ts="${e.ts}">${lvIn((e.ts - now) / 3600)}</span>` : `<span class="faint">${lvIn((e.ts - now) / 3600)}</span>`;
+    out += compact
+      ? `<tr class="${cls}"><td class="nowrap cal-h">${lvTime(e.ts)}</td><td class="nowrap"><b class="mono">${esc(e.ccy || e.country)}</b> ${lvImp(e.importance)}</td>
+          <td>${esc(e.title)}${e.forecast != null || e.previous != null ? `<div class="meta">cons. ${lvVal(e.forecast, e.unit)} · préc. ${lvVal(e.previous, e.unit)}</div>` : ""}</td><td class="r nowrap">${res}</td></tr>`
+      : `<tr class="${cls}"><td class="nowrap cal-h">${lvTime(e.ts)}</td><td class="nowrap"><b class="mono">${esc(e.ccy || e.country)}</b></td><td>${lvImp(e.importance)}</td>
+          <td>${esc(e.title)} <span class="muted">${esc(e.period || "")}</span></td><td class="r nowrap">${res}</td>
+          <td class="r nowrap">${lvVal(e.forecast, e.unit)}</td><td class="r nowrap muted">${lvVal(e.previous, e.unit)}</td></tr>`;
+  }
+  const head = compact ? "" : `<thead><tr><th>Heure</th><th>Devise</th><th>Imp.</th><th>Publication</th><th class="r">Publié</th><th class="r">Consensus</th><th class="r">Précédent</th></tr></thead>`;
+  return `<div class="tbl-wrap"><table class="tbl cal-tbl${compact ? " compact" : ""}">${head}<tbody>${out}</tbody></table></div>`;
+}
+
+function lvNotify(items) {
+  if (!items.length) return;
+  const x = items[0];
+  toast(`${items.length > 1 ? `${items.length} alertes · ` : "Alerte · "}${x.title.slice(0, 120)}`);
+  if (LV.notify && "Notification" in window && Notification.permission === "granted") {
+    try { new Notification(`Horacle · ${(x.tags || [])[0] || "alerte"}`, { body: x.title, tag: x.id, silent: false }); } catch { /* navigateur sans notifications */ }
+  }
+}
+// Nouveautés depuis la dernière lecture (la première lecture ne sonne pas).
+function lvDiff(items) {
+  const fresh = new Set();
+  if (LV.seen) for (const x of items) if (!LV.seen.has(x.id)) fresh.add(x.id);
+  LV.seen = new Set(items.map((x) => x.id));
+  return fresh;
+}
+// Hors de la vue Temps réel : sondage léger toutes les 30 s, seulement si les alertes partout sont activées.
+setInterval(async () => {
+  if (!LV.notify || document.hidden || (S.tab === "recherche" && (S.secTab.recherche || "veille") === "veille")) return;
+  try {
+    const d = await apiFetch("/api/live/feed?limit=80");
+    const fresh = lvDiff(d.items || []);
+    lvNotify((d.items || []).filter((x) => fresh.has(x.id) && x.alert));
+  } catch { /* source injoignable : rien à signaler */ }
+}, 30000);
+
+VIEWS.veille = async (el) => {
+  el.innerHTML = `<div id="lv-top"></div>
+    <div class="lv-grid">
+      <section class="lv-col">
+        <div class="lv-head"><h3>Fil d'annonces</h3><span class="muted" id="lv-src"></span>
+          <div class="lv-ctrl"><div class="seg" id="lv-f">${LV_FILTERS.map(([k, l]) => `<button data-lv="${k}" class="${LV.filter === k ? "on" : ""}">${l}</button>`).join("")}</div>
+            <input class="input lv-q" id="lv-q" placeholder="Filtrer (Fed, oil, JPY…)" value="${esc(LV.q)}">
+            <button class="btn ${LV.notify ? "" : "btn-ghost"} btn-sm" id="lv-notify" title="toast et notification macOS à chaque alerte, quelle que soit la vue">${LV.notify ? "Alertes partout : oui" : "Alertes partout : non"}</button></div></div>
+        <ul class="lv-list" id="lv-list"><li class="skeleton">Lecture du squawk et du flux du Hub…</li></ul>
+      </section>
+      <section class="lv-col">
+        <div class="lv-head"><h3>Calendrier économique</h3><span class="muted" id="lv-cal-src"></span>
+          <div class="lv-ctrl"><div class="seg" id="lv-imp">${[[-1, "Tout"], [0, "Moyen et fort"], [1, "Fort"]].map(([k, l]) => `<button data-imp="${k}" class="${LV.calImp === k ? "on" : ""}">${l}</button>`).join("")}</div>
+            <select class="input" id="lv-ccy"><option value="">Toutes devises</option>${LV_CCY.map((c) => `<option ${LV.calCcy === c ? "selected" : ""}>${c}</option>`).join("")}</select></div></div>
+        <div id="lv-cal" class="skeleton">Lecture du calendrier…</div>
+      </section>
+    </div>`;
+  let freshIds = new Set();
+  const paintTop = () => {
+    const top = $("#lv-top", el);
+    if (!top) return;
+    const f = LV.feed || {}, c = LV.cal || {}, items = f.items || [], now = Date.now() / 1000;
+    const last = items[0], nh = c.next_high;
+    const day = items.filter((x) => x.ts && now - x.ts < 86400);
+    const released = (c.events || []).filter((e) => e.released && e.ts && now - e.ts < 86400 && e.importance === 1);
+    top.innerHTML = kpis([
+      ["Dernière annonce", last ? lvTime(last.ts) : "—", last ? esc(ago(last.ts)) + ` · ${esc(last.source || "")}` : ""],
+      ["Alertes 24 h", int(day.filter((x) => x.alert).length), `${int(day.length)} annonces lues sur 24 h`, day.some((x) => x.alert) ? "warn" : ""],
+      ["Prochaine publication forte", nh ? `<span class="mono">${esc(nh.ccy)}</span> ${esc(nh.title)}` : "—", nh ? `<span class="cal-cd" data-ts="${nh.ts}">${lvIn((nh.ts - now) / 3600)}</span> · ${lvTime(nh.ts)}` : ""],
+      ["Publiées 24 h (fortes)", int(released.length), released.slice(-2).map((e) => `${esc(e.ccy)} ${esc(e.title)} ${lvVal(e.actual, e.unit)}`).join(" · ")],
+    ], "kpi-grid-4");
+  };
+  const paintFeed = () => {
+    const ul = $("#lv-list", el);
+    if (!ul || !LV.feed) return;
+    ul.innerHTML = lvList(LV.feed.items || [], freshIds);
+    const s = LV.feed.sources || {};
+    $("#lv-src", el).innerHTML = `${s.squawk?.ok ? "squawk relu toutes les 20 s" : `<span class="neg">squawk : ${esc(s.squawk?.error || "injoignable")}</span>`} · ${s.hub?.ok ? (s.hub.asof ? `presse du Hub au ${esc(String(s.hub.asof).slice(11, 16))} UTC` : `presse du Hub : ${esc(s.hub.status || "collecte en cours")}`) : `<span class="warn">Hub : ${esc(s.hub?.error || "injoignable")}</span>`}`;
+  };
+  const paintCal = () => {
+    const box = $("#lv-cal", el);
+    if (!box || !LV.cal) return;
+    box.classList.remove("skeleton");
+    if (!LV.cal.ok) { box.innerHTML = failed(LV.cal, "Calendrier"); return; }
+    box.innerHTML = calTable(LV.cal.events, { minImp: LV.calImp, ccys: LV.calCcy ? [LV.calCcy] : null });
+    $("#lv-cal-src", el).textContent = `${LV.cal.source} · relu toutes les 60 s`;
+    const nowRow = $(".cal-now", box);
+    if (nowRow && !box.dataset.scrolled) { box.dataset.scrolled = "1"; box.scrollTop += nowRow.getBoundingClientRect().top - box.getBoundingClientRect().top - 140; }
+  };
+  const loadFeed = async () => {
+    const d = await apiFetch("/api/live/feed?limit=200");
+    const fresh = lvDiff(d.items || []);
+    freshIds = fresh;
+    lvNotify((d.items || []).filter((x) => fresh.has(x.id) && x.alert));
+    LV.feed = d; paintFeed(); paintTop();
+  };
+  const loadCal = async () => { LV.cal = await apiFetch("/api/live/calendar?days_back=1&days_ahead=7"); paintCal(); paintTop(); };
+  el.onclick = async (e) => {
+    const f = e.target.closest("[data-lv]"), imp = e.target.closest("[data-imp]");
+    if (f) { LV.filter = f.dataset.lv; $("#lv-f", el).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === f)); paintFeed(); }
+    if (imp) { LV.calImp = +imp.dataset.imp; $("#lv-imp", el).querySelectorAll("button").forEach((b) => b.classList.toggle("on", b === imp)); paintCal(); }
+    if (e.target.id === "lv-notify") {
+      LV.notify = !LV.notify;
+      if (LV.notify && "Notification" in window && Notification.permission === "default") { try { await Notification.requestPermission(); } catch { /* refusé */ } }
+      try { localStorage.setItem("horacle.lvNotify", LV.notify ? "1" : "0"); } catch { /* stockage indisponible */ }
+      e.target.textContent = LV.notify ? "Alertes partout : oui" : "Alertes partout : non";
+      e.target.classList.toggle("btn-ghost", !LV.notify);
+    }
+  };
+  $("#lv-q", el).oninput = (e) => { LV.q = e.target.value.trim().toLowerCase(); paintFeed(); };
+  $("#lv-ccy", el).onchange = (e) => { LV.calCcy = e.target.value; paintCal(); };
+  await Promise.all([loadFeed().catch((err) => { $("#lv-list", el).innerHTML = `<li class="note note-bad">${esc(err.message)}</li>`; }),
+    loadCal().catch((err) => { const b = $("#lv-cal", el); if (b) b.innerHTML = `<div class="note note-bad">${esc(err.message)}</div>`; })]);
+  S.timers.push(setInterval(() => { if (!document.hidden) loadFeed().catch(() => {}); }, 15000));
+  S.timers.push(setInterval(() => { if (!document.hidden) loadCal().catch(() => {}); }, 60000));
+  S.timers.push(setInterval(() => { document.querySelectorAll(".cal-cd").forEach((n) => { n.textContent = lvIn((+n.dataset.ts - Date.now() / 1000) / 3600); }); }, 20000));
+};
+
+// ── Desk : rail de droite (publications, zones, squawk), relu à part toutes les 30 s ────────────────────────
+function zonesMini(z, cons) {
+  if (!z || !(z.zones || []).length) return `<div class="empty">Zones monétaires non prêtes.</div>`;
+  const zs = z.zones.slice().sort((a, b) => (a.rang ?? 99) - (b.rang ?? 99));
+  const max = Math.max(1, ...zs.map((x) => Math.abs(x.expected_return_21j || 0)));
+  const consBy = Object.fromEntries(((cons || {}).zones || []).map((c) => [c.zone, c]));
+  return `<div class="zm">${zs.map((x) => {
+    const er = x.expected_return_21j || 0, w = (Math.abs(er) / max) * 50;
+    const c = consBy[x.zone], s = c ? (c.dirs || []).reduce((a, b) => a + (b || 0), 0) : null;
+    return `<div class="zm-row" title="${esc(x.name || "")} · santé ${esc(x.health_status || "—")}${c ? ` · consensus ${pct(c.agreement, 0)}` : ""}">
+      <span class="zm-rk">${int(x.rang)}</span><b class="mono">${esc(x.zone)}</b>
+      <span class="zm-bias ${BIAS_CLS(x.bias)}">${esc(x.bias || "—")}</span>
+      <span class="zm-bar"><i class="${er >= 0 ? "pos" : "neg"}" style="${er >= 0 ? "left:50%" : "right:50%"};width:${w.toFixed(1)}%"></i></span>
+      <span class="zm-er ${sign(er)}">${signed(er, 0)}</span>
+      <span class="zm-cons ${s > 0 ? "pos" : s < 0 ? "neg" : "faint"}">${s == null ? "" : s > 0 ? "▲" : s < 0 ? "▼" : "·"}</span></div>`;
+  }).join("")}</div>
+  <div class="muted zm-foot">rendement attendu 21 j (pb) · ▲▼ consensus des modèles · au ${esc(z.as_of || "—")} · <a href="#macro/modeles">modèles détaillés</a></div>`;
+}
+function deskRailHtml() {
+  return `<aside class="dk-rail">
+    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Publications</div><div class="card-actions"><a class="card-tag" href="#recherche/veille">calendrier complet</a></div></div><div id="dk-cal">${S.dkRail?.cal || `<div class="skeleton">Lecture…</div>`}</div></section>
+    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Zones monétaires</div></div><div id="dk-zones">${S.dkRail?.zones || `<div class="skeleton">Lecture du Hub…</div>`}</div></section>
+    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Alertes squawk</div><div class="card-actions"><a class="card-tag" href="#recherche/veille">fil complet</a></div></div><ul class="lv-list compact" id="dk-sq">${S.dkRail?.sq || `<li class="skeleton">Lecture…</li>`}</ul></section>
+  </aside>`;
+}
+async function deskRailFill(el, d) {
+  S.dkRail = S.dkRail || {};
+  const ccys = (d && d.focus && d.focus.length) ? d.focus : null;
+  const put = (id, k, html) => { S.dkRail[k] = html; const n = $(`#${id}`, el); if (n) n.innerHTML = html; };
+  await Promise.all([
+    apiFetch("/api/live/calendar?days_back=0&days_ahead=3").then((c) => put("dk-cal", "cal", c.ok
+      ? calTable(c.events, { ccys, minImp: 0, from: -6, to: 48, compact: true }) + (ccys ? `<div class="muted zm-foot">devises du desk : ${esc(ccys.join(" · "))}</div>` : "")
+      : `${failed(c, "Calendrier")}${agendaList(d.agenda || [])}`)).catch(() => put("dk-cal", "cal", agendaList(d.agenda || []))),
+    api("/api/hub").then((h) => put("dk-zones", "zones", zonesMini(h.zones, d.consensus))).catch((e) => put("dk-zones", "zones", `<div class="note note-bad">${esc(e.message)}</div>`)),
+    apiFetch("/api/live/feed?limit=150").then((f) => {
+      const al = (f.items || []).filter((x) => x.alert || x.data).slice(0, 8);
+      put("dk-sq", "sq", al.length ? al.map((x) => lvItem(x)).join("") : `<li class="empty">Aucune alerte récente.</li>`);
+    }).catch((e) => put("dk-sq", "sq", `<li class="note note-bad">${esc(e.message)}</li>`)),
+  ]);
+}
+
+// ── Investissement › Portefeuille : plan du socle Capitalis face au détenu ─────────────────────────────────
+const PF = { acc: "tous" };
+const eur = (v, d = 0) => (v == null ? "—" : `${num(v, d)} €`);
+const PF_STATUS = { "en place": "pos", partiel: "warn", "à acheter": "", suspendu: "neg" };
+const PF_LEVEL = { ACTION: "ink", ALERTE: "warn", INFO: "" };
+function pfAggregate(accs) {
+  const lines = new Map(), pockets = new Map();
+  for (const a of accs) {
+    for (const l of a.lines) {
+      const k = `${l.block}|${l.role}|${l.symbol}`;
+      const x = lines.get(k) || { ...l, target_eur: 0, held_eur: 0, gap_eur: 0, statuses: new Set() };
+      x.target_eur += l.target_eur; x.held_eur += l.held_eur; x.gap_eur += l.gap_eur; x.statuses.add(l.status);
+      lines.set(k, x);
+    }
+    for (const p of a.pockets) {
+      const x = pockets.get(p.pocket) || { ...p, target_eur: 0, held_eur: 0, gap_eur: 0, n_done: 0 };
+      x.target_eur += p.target_eur; x.held_eur += p.held_eur; x.gap_eur += p.gap_eur; x.n_done += p.n_done;
+      pockets.set(p.pocket, x);
+    }
+  }
+  const cap = accs.reduce((s, a) => s + a.capital_eur, 0);
+  const ls = [...lines.values()].map((l) => ({ ...l, progress: l.target_eur ? l.held_eur / l.target_eur : null,
+    status: l.statuses.size === 1 ? [...l.statuses][0] : l.statuses.has("en place") || l.statuses.has("partiel") ? "partiel" : [...l.statuses][0] }));
+  const ps = [...pockets.values()].map((p) => ({ ...p, progress: p.target_eur ? p.held_eur / p.target_eur : null, weight: cap ? p.target_eur / cap : null }));
+  return { name: "tous", capital_eur: cap, target_eur: ls.reduce((s, l) => s + l.target_eur, 0), held_eur: ls.reduce((s, l) => s + Math.min(l.held_eur, l.target_eur * 1.5), 0),
+    extra_eur: accs.reduce((s, a) => s + a.extra_eur, 0), lines: ls, pockets: ps, extra: accs.flatMap((a) => a.extra.map((x) => ({ ...x, account: a.name }))),
+    holdings_asof: accs.map((a) => a.holdings_asof).filter(Boolean).sort().pop() || null };
+}
+function pfPocketBar(p, cap) {
+  const share = cap ? p.target_eur / cap : 0, prog = Math.max(0, Math.min(1, p.progress || 0));
+  return `<div class="pf-pk">
+    <div class="pf-pk-name"><b>${esc(p.label)}</b><span>${esc((p.roles || []).join(" · "))}</span></div>
+    <div class="pf-pk-w">${pct(share, 0)}<i>du capital</i></div>
+    <div class="pf-pk-track" title="${pct(prog, 0)} détenu"><i style="width:${(prog * 100).toFixed(1)}%"></i><span>${pct(prog, 0)}</span></div>
+    <div class="pf-pk-num"><b>${eur(p.held_eur)}</b> / ${eur(p.target_eur)}<i>${int(p.n_done)}/${int(p.n)} lignes en place</i></div>
+    <div class="pf-pk-gap ${p.gap_eur > 1 ? "" : "pos"}">${p.gap_eur > 1 ? `reste ${eur(p.gap_eur)}` : "complète"}</div>
+    ${PF.acc !== "tous" && p.gap_eur > 1 ? `<div>${btn("Déclarer achetée", { act: "pf-pocket", pocket: p.pocket }, "btn-ghost btn-xs")}</div>` : "<div></div>"}
+  </div>`;
+}
+function pfActions(d, a) {
+  const out = [];
+  if (d.plan.stale) out.push(["ACTION", "Plan du mois", `Le dernier plan date du ${esc(d.plan.date)} (clôtures de ${esc(d.plan.month)}). Le plan du mois en cours, sur les clôtures de fin de mois, n'est pas encore produit par Capitalis : à lancer avant tout achat (quadrant et cibles peuvent changer).`]);
+  for (const p of a.pockets) {
+    if (p.gap_eur <= 1) continue;
+    const todo = a.lines.filter((l) => l.pocket === p.pocket && l.gap_eur > 1);
+    const susp = todo.filter((l) => l.status === "suspendu");
+    const buy = todo.filter((l) => l.status !== "suspendu");
+    if (buy.length) out.push(["ACTION", p.label, `${buy.length > 4 ? `${int(buy.length)} lignes` : buy.map((l) => `<b class="mono">${esc(l.symbol)}</b> ${eur(l.gap_eur)}`).join(" · ")} : ${eur(buy.reduce((s, l) => s + l.gap_eur, 0))} à placer selon le plan${p.pocket === "satellites" ? `, en tranches (${esc((d.plan.tranche_dates || []).join(", "))})` : ""}.`]);
+    if (susp.length) out.push(["ALERTE", p.label, `${susp.map((l) => `<b class="mono">${esc(l.symbol)}</b>`).join(" · ")} : tranches suspendues par la veille (${eur(susp.reduce((s, l) => s + l.gap_eur, 0))} en attente).`]);
+  }
+  if (a.extra.length) out.push(["INFO", "Hors plan", `${a.extra.map((x) => `<b class="mono">${esc(x.symbol)}</b> ${eur(x.held_eur)}`).join(" · ")} : détenu sans cible dans le plan du mois.`]);
+  for (const it of (d.veille || {}).items || []) out.push([it.level, `Veille · ${esc(it.subject)}`, `${esc(it.text)}${it.rule ? ` <span class="muted">${esc(it.rule)}</span>` : ""}`]);
+  return out;
+}
+VIEWS.portefeuille = async (el, { refresh = false } = {}) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Lecture du plan Capitalis et du détenu…</div>`;
+  const d = await apiFetch(`/api/portfolio${refresh ? "?refresh=1" : ""}`).catch((e) => ({ ok: false, error: e.message }));
+  if (!d.ok) { $("#v-body", el).outerHTML = `<div id="v-body">${failed(d, "Portefeuille")}</div>`; return; }
+  const accs = d.accounts;
+  if (PF.acc !== "tous" && !accs.some((a) => a.name === PF.acc)) PF.acc = "tous";
+  const a = PF.acc === "tous" ? pfAggregate(accs) : accs.find((x) => x.name === PF.acc);
+  S.pf = { d, a };
+  const p = d.plan, held = a.held_eur, tgt = a.target_eur, cap = a.capital_eur;
+  const noHold = accs.every((x) => !x.holdings_asof);
+  const acts = pfActions(d, a);
+  const pockOrder = ["croissance", "antifragile", "cash", "satellites"];
+  const byPocket = pockOrder.map((k) => [k, a.lines.filter((l) => l.pocket === k)]).filter(([, ls]) => ls.length);
+  const lineRow = (l) => `<tr>
+    <td class="nowrap"><b class="mono">${esc(l.symbol)}</b></td><td class="muted">${esc(l.role_label)}</td>
+    <td class="r">${eur(l.target_eur)}</td><td class="r">${l.held_eur ? eur(l.held_eur) : '<span class="faint">0 €</span>'}</td>
+    <td class="pf-prog"><span class="pf-mini"><i style="width:${Math.min(100, (l.progress || 0) * 100).toFixed(0)}%"></i></span></td>
+    <td class="r">${l.gap_eur > 1 ? eur(l.gap_eur) : '<span class="faint">—</span>'}</td>
+    <td><span class="badge ${PF_STATUS[l.status] || ""}">${esc(l.status)}</span></td>
+    <td class="r nowrap muted">${l.price != null ? `${num(l.price, 2)} ${esc(l.currency || "")}` : "—"}${l.max_price ? `<div class="meta">prix max ${num(l.max_price, 0)}</div>` : ""}</td>
+    <td class="muted">${esc(l.source || "")}</td>
+    <td class="nowrap r">${PF.acc !== "tous" ? btn("Déclarer", { act: "pf-line", symbol: l.symbol, target: l.target_eur }, "btn-ghost btn-xs") : ""}</td></tr>`;
+  $("#v-body", el).outerHTML = `<div id="v-body">
+    <div class="pf-plan">
+      <div><span>Quadrant</span><b>${esc(p.quadrant_label || "—")}</b><i>plan du ${esc(p.date || "—")} · clôtures ${esc(p.month || "—")}</i></div>
+      <div><span>Antifragile</span><b>${esc(p.antifragile === "gold" ? "Or" : p.antifragile === "bonds" ? "Obligations" : p.antifragile || "—")}</b><i>règle R4</i></div>
+      <div><span>Poche satellite active</span><b>${esc(ROLE_TXT[p.pocket] || p.pocket || "—")}</b><i>selon le quadrant (R6)</i></div>
+      <div><span>Tranches satellites</span><b>${int((p.tranche_dates || []).length)}</b><i>${esc((p.tranche_dates || []).map((x) => x.slice(5)).join(" · "))}</i></div>
+      <div><span>Veille</span><b>${esc((d.veille || {}).date || "—")}</b><i>${int(((d.veille || {}).items || []).length)} constats</i></div>
+    </div>
+    ${p.stale ? `<div class="note note-warn">Plan de ${esc(p.month)} : le plan mensuel suivant n'est pas encore produit dans Capitalis. Les cibles ci-dessous sont celles du ${esc(p.date)}.</div>` : ""}
+    ${noHold ? `<div class="note note-info">Aucun détenu enregistré. Déclarez une poche achetée (bouton par poche, compte choisi) ou faites relever le compte par un agent : connecteur IBKR puis outil MCP <span class="mono">portfolio_holdings_save</span>.</div>` : ""}
+    <div class="pf-bar"><div class="seg">${[["tous", `Tous · ${num(accs.reduce((s, x) => s + x.capital_eur, 0), 0)} €`], ...accs.map((x) => [x.name, `${x.name} · ${num(x.capital_eur, 0)} €`])].map(([k, l]) => `<button data-act="pf-acc" data-acc="${esc(k)}" class="${PF.acc === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+      <span class="muted">détenu ${a.holdings_asof ? `au ${esc(a.holdings_asof)}` : "non relevé"}</span></div>
+    ${kpis([["Capital", eur(cap), PF.acc === "tous" ? `${int(accs.length)} comptes` : esc(PF.acc)],
+      ["Cible investie", eur(tgt), `${pct(cap ? tgt / cap : null, 0)} du capital · le reste en tampon cash`],
+      ["Détenu dans le plan", eur(held), `${pct(tgt ? held / tgt : null, 0)} de la cible${a.extra_eur ? ` · ${eur(a.extra_eur)} hors plan` : ""}`, held ? "pos" : ""],
+      ["Reste à placer", eur(Math.max(0, tgt - held)), `${int(a.lines.filter((l) => l.gap_eur > 1).length)} lignes ouvertes`, tgt - held > 1 ? "warn" : ""]], "kpi-grid-4")}
+    <div class="pf-grid">
+      <section class="card"><div class="card-head"><div class="card-title">Poches du plan</div><div class="card-actions"><span class="card-tag">cible et détenu par poche</span></div></div>
+        <div class="pf-alloc">${a.pockets.map((x) => `<i class="pf-a-${esc(x.pocket)}" style="width:${(cap ? (x.target_eur / cap) * 100 : 0).toFixed(1)}%" title="${esc(x.label)} ${pct(cap ? x.target_eur / cap : 0, 0)}"><b style="width:${Math.min(100, (x.progress || 0) * 100).toFixed(0)}%"></b></i>`).join("")}<i class="pf-a-rest" style="width:${(cap ? Math.max(0, 1 - tgt / cap) * 100 : 0).toFixed(1)}%" title="tampon cash"></i></div>
+        <div class="pf-legend">${a.pockets.map((x) => `<span><i class="pf-a-${esc(x.pocket)}"></i>${esc(x.label)} ${pct(cap ? x.target_eur / cap : 0, 0)}</span>`).join("")}<span><i class="pf-a-rest"></i>tampon ${pct(cap ? Math.max(0, 1 - tgt / cap) : 0, 0)}</span><span><i class="pf-a-held"></i>détenu</span></div>
+        <div class="pf-pks">${a.pockets.map((x) => pfPocketBar(x, cap)).join("")}</div></section>
+      <section class="card"><div class="card-head"><div class="card-title">Ce qu'il reste à faire</div><div class="card-actions"><span class="card-tag">plan et veille Capitalis</span></div></div>
+        <ul class="pf-acts">${acts.map(([lv, subj, txt]) => `<li class="pf-act ${esc(lv.toLowerCase())}"><span class="badge ${PF_LEVEL[lv] || ""}">${esc(lv.toLowerCase())}</span><div><b>${subj}</b><p>${txt}</p></div></li>`).join("") || `<li class="empty">Rien d'ouvert.</li>`}</ul></section>
+    </div>
+    <div class="tp-folds">${byPocket.map(([k, ls]) => `<details class="tp-fold" ${k === "croissance" ? "" : "open"}><summary><b>${esc(POCKET_TXT[k] || k)}</b><span class="muted">${int(ls.length)} lignes · cible ${eur(ls.reduce((s, l) => s + l.target_eur, 0))} · détenu ${eur(ls.reduce((s, l) => s + l.held_eur, 0))}</span></summary>
+      <div class="tp-fold-body">${table(["Titre", "Rôle", ">Cible", ">Détenu", "Avancement", ">Reste", "Statut", ">Cours du plan", "Source", ""], ls.map(lineRow))}</div></details>`).join("")}</div>
+    <div class="muted dk-plan">Cibles reprises du socle par régimes de Capitalis (<span class="mono">${esc(p.dir || "")}</span>), outil de décision : aucun ordre n'est envoyé d'ici. Ce tableau applique le plan, il ne constitue pas un conseil en investissement.</div>
+  </div>`;
+};
+const ROLE_TXT = { defense: "Défense", qualite_croissance: "Qualité-croissance", actifs_reels: "Actifs réels", defensif: "Défensif" };
+const POCKET_TXT = { croissance: "Croissance (monde et énergie)", antifragile: "Antifragile", cash: "Cash monétaire", satellites: "Satellites" };
+
+// ── Capitalis › proposition hebdomadaire : fiche visuelle (fichiers .md et propositions en base) ────────────
+const WP_CONV = { faible: 1, moyenne: 2, moyen: 2, forte: 3, fort: 3 };
+// « Moyenne / Forte » : niveau le plus haut cité
+const wpLvl = (c) => Math.max(0, ...String(c || "").toLowerCase().split(/[^a-zà-ÿ]+/).map((w) => WP_CONV[w] || 0));
+function wpFromMd(f) {
+  const md = String(f.content || "").replace(/\r\n/g, "\n");
+  const title = (md.match(/^#\s+(.*)$/m) || [, ""])[1];
+  const t = title.replace(/^\[TEST\]\s*/i, "").match(/^([A-Z0-9.\-]+)\s+[—–-]\s+(.*?)(?:\s*\(([^)]*)\))?$/) || [];
+  const meta = (md.match(/^>\s*(.*)$/m) || [, ""])[1];
+  const pick = (rx) => ((meta.match(rx) || [])[1] || "").replace(/[*`]/g, "").trim();
+  const secs = {};
+  let cur = null;
+  for (const raw of md.split("\n")) {
+    const h = raw.match(/^##\s+(.*)$/);
+    if (h) { cur = h[1].trim(); secs[cur] = []; continue; }
+    if (cur) secs[cur].push(raw);
+  }
+  const find = (rx) => Object.entries(secs).find(([k]) => rx.test(k))?.[1] || [];
+  const bullets = (ls) => ls.filter((l) => /^\s*[-*]\s+/.test(l)).map((l) => l.replace(/^\s*[-*]\s+/, ""));
+  const these = bullets(find(/justif|thèse|these/i));
+  const tag = (rx) => these.filter((b) => rx.test(b)).map((b) => b.replace(rx, "").replace(/^\s*:\s*/, ""));
+  const catRx = /^\*\*Catalyseurs?\*\*\s*/i, riskRx = /^\*\*Risques?\*\*\s*/i;
+  const kv = find(/données|chiffres|clés/i).filter((l) => l.trim().startsWith("|")).map((l) => l.replace(/^\||\|$/g, "").split("|").map((c) => c.trim()))
+    .filter((r) => !r.every((c) => /^:?-{2,}:?$/.test(c))).slice(1).map(([k, v, n]) => ({ k, v, n }));
+  const links = [...find(/source/i).join("\n").matchAll(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g)].map((m) => ({ title: m[1], url: m[2] }));
+  return { ticker: t[1] || f.filename, company: t[2] || "", domain: pick(/Domaine\s*:\s*([^·]+)/i) || t[3] || "", week: pick(/Semaine\s*([^·]+)/i),
+    conviction: pick(/Conviction\s*:\s*([^·]+)/i), horizon: pick(/Horizon\s*:\s*([^·]+)/i), test: /\[TEST\]/i.test(title) || f.is_test,
+    kv, macro: bullets(find(/macro/i)), these: these.filter((b) => !catRx.test(b) && !riskRx.test(b)), cat: tag(catRx), risk: tag(riskRx),
+    sources: links, file: f.filename, mtime: f.mtime };
+}
+function wpFromPick(p) {
+  const split = (s) => String(s || "").split(/\n|;\s+(?=[A-ZÀ-Ý])/).map((x) => x.replace(/^\s*[-•]\s*/, "").trim()).filter(Boolean);
+  return { ticker: p.ticker, company: p.company, domain: p.domain, week: p.week, conviction: p.conviction || "", horizon: p.horizon || "",
+    kv: Object.entries(p.financials || {}).filter(([, v]) => v != null && v !== "").map(([k, v]) => ({ k: PICK_FIN_LABEL[k] || k, v: String(v) })),
+    macro: split(p.macro_context), these: split(p.thesis), cat: split(p.catalysts), risk: split(p.risks), sources: p.sources || [], pick: p };
+}
+function wpCard(w) {
+  const lv = wpLvl(w.conviction);
+  const sec = (cls, title, items) => items.length ? `<section class="wp-sec ${cls}"><h5>${title}</h5><ul>${items.map((b) => `<li>${capMdInline(b)}</li>`).join("")}</ul></section>` : "";
+  const p = w.pick;
+  return `<article class="wp">
+    <header class="wp-head">
+      <span class="wp-tk">${esc(w.ticker)}</span>
+      <div class="wp-id"><b>${esc(w.company)}</b><span>${esc([w.domain, w.horizon && `horizon ${w.horizon}`].filter(Boolean).join(" · "))}</span></div>
+      ${w.test ? '<span class="badge warn">fiche de test</span>' : ""}
+      <div class="wp-conv c${lv}"><span>conviction</span><span class="wp-meter"><i></i><i></i><i></i></span><b>${esc(w.conviction || "—")}</b></div>
+    </header>
+    ${w.kv.length ? `<div class="wp-kv">${w.kv.map((x) => `<div><span>${esc(x.k)}</span><b>${capMdInline(x.v)}</b>${x.n ? `<i>${capMdInline(x.n)}</i>` : ""}</div>`).join("")}</div>` : ""}
+    <div class="wp-cols">${sec("macro", "Contexte macro", w.macro)}${sec("these", "Thèse", w.these)}${sec("cat", "Catalyseurs", w.cat)}${sec("risk", "Risques", w.risk)}</div>
+    <footer class="wp-foot">${w.sources.length ? `<span class="muted">Sources</span>${w.sources.map((s) => link(s.url, esc(s.title || s.url))).join("")}` : '<span class="faint">aucune source</span>'}
+      ${p ? `<span class="wp-st">${Object.entries(PICK_STATUS_LABEL).map(([st, lab]) => btn(lab, { act: "pick-status", id: p.id, status: st }, p.status === st ? "btn btn-xs" : "btn-ghost btn-xs")).join("")}</span>` : w.file ? `<span class="wp-st muted mono">${esc(w.file)}</span>` : ""}</footer>
+  </article>`;
+}
+function wpWeek(list, domains) {
+  if (!list.length) return `<div class="empty">Aucune proposition pour le moment. Le cron hebdomadaire (dimanche 10 h) publiera ici 2 à 3 entreprises avec appui macro, chiffres et liens.</div>`;
+  const weeks = [...new Set(list.map((w) => w.week).filter(Boolean))].sort().reverse();
+  const cover = Object.fromEntries(domains.map((d) => [d, list.filter((w) => (w.domain || "").toLowerCase() === d.toLowerCase())]));
+  return `<div class="wp-sum">
+      <div class="wp-sum-head"><b>${esc(weeks[0] || "semaine en cours")}</b><span class="muted">${int(list.length)} proposition${list.length > 1 ? "s" : ""} · ${int(Object.values(cover).filter((x) => x.length).length)}/${int(domains.length)} domaines couverts</span></div>
+      <div class="wp-dom">${domains.map((d) => `<div class="${cover[d].length ? "on" : ""}"><span>${esc(d)}</span><b>${cover[d].map((w) => esc(w.ticker)).join(" · ") || "—"}</b></div>`).join("")}</div>
+      <table class="tbl wp-tbl"><tbody>${list.map((w) => `<tr><td><b class="mono">${esc(w.ticker)}</b></td><td>${esc(w.company)}</td><td class="muted">${esc(w.domain)}</td>
+        <td><span class="wp-conv c${wpLvl(w.conviction)}"><span class="wp-meter"><i></i><i></i><i></i></span></span> ${esc(w.conviction || "—")}</td><td class="muted">${esc(w.horizon || "")}</td>
+        <td>${w.pick ? `<span class="badge ${w.pick.status === "bought" ? "pos" : w.pick.status === "passed" ? "" : "ink"}">${esc(PICK_STATUS_LABEL[w.pick.status] || w.pick.status || "")}</span>` : w.test ? '<span class="badge warn">test</span>' : ""}</td></tr>`).join("")}</tbody></table>
+    </div>
+    <div class="wp-grid">${list.map(wpCard).join("")}</div>`;
+}
 
 // ── VPS : pont SSH sécurisé, backtests MT5, tâches déléguées, résultats ──────
 const VPS_STATE_LABEL = { unconfigured: "non configuré", disabled: "prêt (hors ligne)", ready: "prêt SSH" };
@@ -5614,6 +5961,28 @@ async function onAction(t) {
       if (note === null) return;
       await post(`/api/analyses/watch/${encodeURIComponent(t.dataset.id)}`, { status: t.dataset.status, resolution: note });
       toast(`Point de suivi : ${t.dataset.status}`);
+      render();
+    } else if (a === "pf-acc") {
+      PF.acc = t.dataset.acc;
+      render();
+    } else if (a === "pf-pocket" || a === "pf-line") {
+      const pf = S.pf && S.pf.a;
+      if (!pf || PF.acc === "tous") return;
+      let positions;
+      if (a === "pf-pocket") {
+        const ls = pf.lines.filter((l) => l.pocket === t.dataset.pocket && l.gap_eur > 1);
+        const tot = ls.reduce((x, l) => x + l.target_eur, 0);
+        if (!confirm(`Déclarer achetées les ${ls.length} lignes de cette poche sur ${PF.acc}, au montant cible (${num(tot, 0)} €) ? À remplacer par le relevé IBKR dès qu'il est disponible.`)) return;
+        positions = ls.map((l) => ({ symbol: l.symbol, invested_eur: l.target_eur }));
+      } else {
+        const v = prompt(`Montant investi dans ${t.dataset.symbol} sur ${PF.acc} (€) ; cible ${num(+t.dataset.target, 0)} €`, t.dataset.target);
+        if (v == null) return;
+        const x = +String(v).replace(",", ".").replace(/\s/g, "");
+        if (!(x >= 0)) { toast("Montant invalide", true); return; }
+        positions = [{ symbol: t.dataset.symbol, invested_eur: x }];
+      }
+      await post("/api/portfolio/holdings", { account: PF.acc, positions, source: "déclaré" });
+      toast(`${PF.acc} : ${positions.length} ligne(s) déclarée(s)`);
       render();
     } else if (a === "desk-reload") {
       if (S.deskReload) await S.deskReload();

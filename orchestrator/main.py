@@ -39,7 +39,21 @@ from . import (
     vps_positions,
 )
 from .bridges import activity as activity_bridge
-from .bridges import applytracker, capitalis, desk, equity, facts, horacle_os, hub, proplab, research, thanos, track
+from .bridges import (
+    applytracker,
+    capitalis,
+    desk,
+    equity,
+    facts,
+    horacle_os,
+    hub,
+    live,
+    portfolio,
+    proplab,
+    research,
+    thanos,
+    track,
+)
 from .bridges import vps as vps_bridge
 
 log = logging.getLogger("orchestrator")
@@ -732,6 +746,44 @@ async def track_live_import(request: Request):
 @app.get("/api/track/accounts/{login}")
 def track_account(login: int):
     return track.account(login)
+
+
+# ── portefeuille : plan du socle Capitalis face au détenu (bridges/portfolio.py) ───────────────────────────
+@app.get("/api/portfolio")
+def portfolio_view():
+    return portfolio.overview()
+
+
+@app.post("/api/portfolio/holdings")
+async def portfolio_holdings(request: Request):
+    """Détenu d'un compte : {account, positions: [{symbol, invested_eur | market_value_eur, qty?, avg_price?}],
+    source: "déclaré" | "relevé IBKR", asof?, replace?}."""
+    b = await _json(request)
+    if not isinstance(b, dict) or not isinstance(b.get("positions"), list):
+        raise HTTPException(422, "positions (liste) requis")
+    try:
+        r = portfolio.save_holdings(str(b.get("account") or ""), b["positions"], source=str(b.get("source") or "déclaré"),
+                                    asof=b.get("asof"), replace=bool(b.get("replace")))
+    except (ValueError, TypeError) as e:
+        raise HTTPException(422, str(e))
+    store.log_event("portfolio", "holdings", True, f"{r['account']} · {r['n']} ligne(s) · {b.get('source') or 'déclaré'}")
+    return r
+
+
+@app.post("/api/portfolio/holdings/{account}/{symbol}/delete")
+def portfolio_holding_delete(account: str, symbol: str):
+    return portfolio.clear_holding(account, symbol)
+
+
+# ── veille temps réel : squawk, flux du Hub, calendrier économique (bridges/live.py) ────────────────────────
+@app.get("/api/live/feed")
+def live_feed(limit: int = 120, refresh: bool = False):
+    return live.feed(limit, refresh=refresh)
+
+
+@app.get("/api/live/calendar")
+def live_calendar(days_back: int = 1, days_ahead: int = 7, refresh: bool = False):
+    return live.calendar(max(0, min(days_back, 7)), max(1, min(days_ahead, 21)), refresh=refresh)
 
 
 @app.get("/api/capitalis")

@@ -6,6 +6,22 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **D · B · G** — **Portefeuille, veille temps réel, Desk recomposé** (`orchestrator/bridges/portfolio.py`,
+  `orchestrator/bridges/live.py`, routes `/api/portfolio*` et `/api/live/*`, outils MCP `portfolio_status`,
+  `portfolio_holdings_save`, `live_feed`, `economic_calendar`, `web/app.js`, `web/style.css`, barre 1.5).
+  **Investissement › Portefeuille** : le dernier plan mensuel du socle Capitalis (quadrant, rôles, cibles par compte
+  et par ligne, tranches) face au détenu enregistré (`data/portfolio/holdings.json`, source « relevé IBKR » ou
+  « déclaré ») ; avancement par poche, écart, « ce qu'il reste à faire » et veille hebdomadaire. **Capitalis** : la
+  proposition de la semaine devient des fiches visuelles (couverture des domaines, conviction en jauge, chiffres en
+  tuiles, macro, thèse, catalyseurs en bleu, risques en rouge). **Recherche › Temps réel** : squawk FinancialJuice et
+  Walter Bloomberg relu toutes les 20 s (aperçu Telegram public, la voie du Hub, sans son cache de 10 min) fusionné à
+  la presse du Hub ; alertes par règle de mots-clés fermée, chiffres publiés lus dans le squawk ; calendrier
+  économique TradingView (publié, consensus, précédent, écart) relu toutes les 60 s ; option « alertes partout »
+  (toast et notification macOS). **Macro › Desk** : colonne d'action (thèses, positions, candidats) et rail
+  (publications des devises du desk, zones monétaires, alertes squawk) ; le Scoreboard quitte la barre (son détail reste
+  sous `#macro/modeles`) ; fraîcheur, fil Research, journal repliés. **Grands écrans** : Daily à 124 caractères par
+  ligne et colonne latérale fixe ; Analyses en deux colonnes de cartes au-delà de 1 500 px.
+  Orchestrator · `feature/portefeuille-veille` · Claude.
 - **G** — **Clarté de la plateforme : barre, Réglages, thèmes, vue Thèses** (`design/horacle-ui/horacle.js` 1.4,
   `horacle.css`, `web/app.js`, `web/style.css`, `orchestrator/settings.py`, routes `/api/settings`). La barre passe à
   sept entrées (Dashboard, Macro, Recherche, Trading, Investissement, Perso, Learning) et chaque menu reprend

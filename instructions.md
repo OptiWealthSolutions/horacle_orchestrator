@@ -61,6 +61,12 @@ orchestrator/
                          desk.py : plan de trading (docs/PLAN_TRADING.md) appliqué au Hub et à Research ; journal manuel
                          equity.py : notes de recherche actions (data/investment/notes : PDF + notes.json), séries des
                          graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVEST.md, page Investissement › Analyses, MCP equity_notes
+  bridges/portfolio.py   plan mensuel du socle Capitalis (socle_regimes/reports/<mois>/plan.json, ordres_par_compte.csv,
+                         veille_*.md) face au détenu (data/portfolio/holdings.json : relevé IBKR ou déclaré) ;
+                         /api/portfolio*, MCP portfolio_status / portfolio_holdings_save ; page Investissement › Portefeuille
+  bridges/live.py        veille temps réel : squawk FinancialJuice + Walter Bloomberg (t.me/s, 20 s), presse du Hub,
+                         calendrier économique TradingView (60 s) ; /api/live/feed, /api/live/calendar, MCP live_feed /
+                         economic_calendar ; page Recherche › Temps réel et rail du Desk
   edge.py                moteur Edge (docs/MOTEUR_EDGE.md) : alpha decay des jambes / paniers PropFirm et des stratégies
                          Thanos ; fenêtre OOS vierge (2026-12-07) rejouée chaque samedi dans le Strategy Tester MT5 du
                          VPS ; /api/edge*, MCP edge_status ; page Trading › Alpha & OOS

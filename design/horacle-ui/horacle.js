@@ -1,4 +1,4 @@
-/* Horacle UI 1.4.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.5.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
@@ -8,7 +8,9 @@
    deviennent des menus (Capitalis / Analyses / Doctrine ; PropFirm / Stratégies / Alpha & OOS).
    1.4 : chaque menu reprend exactement les onglets de sa page (même ordre, mêmes noms) ; les applications
    externes sont en pied de menu, marquées ↗. Système devient Réglages, derrière la roue crantée à droite.
-   Thème blanc / gris / noir / auto (html[data-ho-theme]) dans l'orchestrateur ; window.HoracleTheme. */
+   Thème blanc / gris / noir / auto (html[data-ho-theme]) dans l'orchestrateur ; window.HoracleTheme.
+   1.5 : le Scoreboard rejoint le Desk ; Recherche devient un menu (Temps réel, Research Platform) ; Investissement
+   ouvre sur Portefeuille (plan du socle face au détenu). */
 (function () {
   var ORCH = "http://127.0.0.1:8700/";
   var cs = document.currentScript;
@@ -53,13 +55,15 @@
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
     { id: "macro", label: "Macro", ports: ["8000"], children: [
-      { id: "desk", label: "Desk", sub: "plan du jour", hash: "macro/desk" },
+      { id: "desk", label: "Desk", sub: "plan du jour, zones", hash: "macro/desk" },
       { id: "theses", label: "Thèses", sub: "macro et tickers", hash: "macro/theses" },
       { id: "daily", label: "Daily", sub: "note du jour", hash: "macro/daily" },
       { id: "weekly", label: "Weekly", sub: "note de la semaine", hash: "macro/weekly" },
-      { id: "scoreboard", label: "Scoreboard", sub: "thèses jugées", hash: "macro/scoreboard" },
     ], apps: [{ id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] }] },
-    { id: "recherche", label: "Recherche", hash: "recherche", ports: ["3001", "8001"] },
+    { id: "recherche", label: "Recherche", ports: ["3001", "8001"], children: [
+      { id: "veille", label: "Temps réel", sub: "squawk, calendrier", hash: "recherche/veille" },
+      { id: "research", label: "Research Platform", sub: "articles, banques centrales", hash: "recherche/research" },
+    ], apps: [{ id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] }] },
     { id: "trading", label: "Trading", children: [
       { id: "track", label: "Comptes live", sub: "MT5 du VPS", hash: "trading/track" },
       { id: "fonds_propres", label: "Fonds propres", sub: "paniers", hash: "trading/fonds_propres" },
@@ -72,7 +76,8 @@
       { id: "proplab_app", label: "PropFirm Lab", sub: ":8830 ↗", url: "http://127.0.0.1:8830/", ports: ["8830"] },
     ] },
     { id: "investissement", label: "Investissement", children: [
-      { id: "capitalis", label: "Capitalis", sub: "portefeuilles", hash: "investissement/capitalis" },
+      { id: "portefeuille", label: "Portefeuille", sub: "plan et détenu", hash: "investissement/portefeuille" },
+      { id: "capitalis", label: "Capitalis", sub: "proposition, tracker", hash: "investissement/capitalis" },
       { id: "equity", label: "Analyses", sub: "notes société", hash: "investissement/equity" },
       { id: "doctrine_invest", label: "Doctrine", sub: "méthode", hash: "investissement/doctrine_invest" },
     ], apps: [{ id: "capitalis_app", label: "Capitalis", sub: ":3002 ↗", url: "http://127.0.0.1:3002/", ports: ["3002", "8003"] }] },
@@ -84,8 +89,8 @@
   ];
   var GEAR = { id: "reglages", label: "Réglages", hash: "reglages" };
   // Ancres de l'orchestrateur → id d'item ou de sous-item ; les enfants s'ajoutent d'eux-mêmes plus bas.
-  var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "daily", analyses: "theses", guide: "theses",
-    research: "recherche", live: "track", strategies: "edge", polyglot: "learning",
+  var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "daily", analyses: "theses", guide: "theses", scoreboard: "desk", modeles: "desk",
+    live: "track", strategies: "edge", polyglot: "learning",
     vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",
     code: "reglages", journal: "reglages", os: "reglages" };
