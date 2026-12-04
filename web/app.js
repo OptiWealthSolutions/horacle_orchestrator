@@ -6873,7 +6873,7 @@ VIEWS.apprendre = async (el) => {
 // Révision au clavier : espace révèle, 1 à 4 notent, Échap ferme (un seul écouteur, avant les raccourcis de section)
 document.addEventListener("keydown", (e) => {
   const root = LH.root;
-  if (!LH.rv || !root || !root.isConnected || e.target.matches("input, textarea, select")) return;
+  if (!LH.rv || !root || !root.isConnected || e.target.matches?.("input, textarea, select")) return;
   const keys = { 1: "again", 2: "hard", 3: "good", 4: "easy" };
   if (e.key === " " && !LH.rv.shown && LH.rv.cards[LH.rv.i]) { LH.rv.shown = true; $("#lh-main", root).innerHTML = lhReview(); }
   else if (LH.rv.shown && keys[e.key]) LH.grade(keys[e.key]);
