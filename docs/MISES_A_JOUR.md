@@ -6,6 +6,13 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **C · G** — **Veille Telegram sur les VPS** (`scripts/vps_sentinel.py`, `orchestrator/sentinel.py`, routes
+  `/api/vps/sentinel*`, outil MCP `vps_sentinel`, carte dans Trading › VPS › Connexion). Le bot répond même Mac fermé :
+  chaque VPS Windows (Honor, OVH) fait tourner une veille (tâche planifiée `HoracleSentinel`, bibliothèque standard,
+  écoute sur son adresse Tailscale, port 8790, jeton partagé, pare-feu limité à 100.64.0.0/10). Le Mac bat vers elles
+  toutes les 30 s ; sans battement depuis 90 s, Honor prend le bot (puis OVH si Honor se tait), répond à /positions,
+  /status, /vps, /help avec les positions de tous les nœuds, notifie ouvertures et clôtures, et rend la main au retour
+  du Mac. Lecture seule. Orchestrator · `feature/veille-vps` · Claude.
 - **G · B · D** — **Aujourd'hui, boîte d'alertes, bilan des analyses, ligne d'état** (`orchestrator/today.py`,
   `orchestrator/alerts.py`, `orchestrator/scorecard.py`, règles réglables dans `bridges/live.py`, tables `alerts` et
   `price_marks`, routes `/api/today`, `/api/alerts*`, `/api/scorecard`, outils MCP `today_actions`, `alerts_inbox`,

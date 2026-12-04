@@ -526,3 +526,9 @@ def analysis_scorecard(days: int = 365) -> dict:
     """Bilan des analyses : chaque thèse face au cours à son terme (juste, faux, neutre, en cours), taux de réussite
     par instrument, horizon, décision et conviction ; points de suivi par statut ; issues des thèses macro."""
     return _get("/api/scorecard", days=days)
+
+
+@mcp.tool()
+def vps_sentinel() -> dict:
+    """Veille Telegram sur les VPS (Honor, OVH) : qui répond au bot quand le Mac est fermé, battements reçus."""
+    return _get("/api/vps/sentinel")

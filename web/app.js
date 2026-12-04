@@ -4927,12 +4927,14 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
         ${healthBox}
         ${procBox}
         ${card("Alertes Telegram · Multi-comptes (@honorvpsbot)", tgForm, { tag: tg.ready ? "actif" : "à configurer" })}
+        <div id="vps-sentinel">${card("Veille Telegram sur les VPS", `<div class="skeleton">Lecture des veilles…</div>`)}</div>
         ${card("Tunnels Port-Forwarding (ssh -N -L)",
           table(["Tunnel", "Redirection", "État", "PID", ">Actions"], tunRows, "Aucun tunnel configuré.") + tunForm,
           { tag: "127.0.0.1 uniquement" })}
       </div>
     </div>`;
 
+  sentinelPaint();
   $("#vps-cfg-form").onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -5987,6 +5989,24 @@ async function scorecardView(el, nav) {
       <li>Taux de réussite = justes / (justes + fausses). Un comptage, pas une note.</li></ul></details>`;
 }
 
+// ── Veille Telegram sur les VPS : le bot répond quand le Mac est fermé ────────────────────────────────────
+async function sentinelPaint() {
+  const host = $("#vps-sentinel");
+  if (!host) return;
+  const d = await apiFetch("/api/vps/sentinel").catch((e) => ({ ok: false, error: e.message }));
+  if (d.ok === false) { host.innerHTML = card("Veille Telegram sur les VPS", failed(d, "Veille")); return; }
+  const age = (s) => (s == null ? "jamais" : s < 90 ? `il y a ${int(s)} s` : `il y a ${int(s / 60)} min`);
+  const rows = d.nodes.map((n) => `<tr>
+    <td><b>${esc(n.label || n.id)}</b><div class="meta mono">${esc(n.host)}:${int(d.port)} · priorité ${int(n.priority)}</div></td>
+    <td>${n.reachable ? `<span class="badge ${n.leader ? "warn" : "ink"}">${n.leader ? "répond au bot" : "en attente"}</span>` : `<span class="badge neg">non installée</span><div class="meta">${esc(n.error || "")}</div>`}</td>
+    <td class="muted">${n.reachable ? `Mac ${esc(age((n.beats_age_s || {}).mac))}${Object.entries(n.beats_age_s || {}).filter(([k]) => k !== "mac").map(([k, v]) => ` · ${esc(k)} ${esc(age(v))}`).join("")}` : "—"}</td>
+    <td class="muted">${n.reachable ? `${int(n.handled || 0)} réponse(s)${n.last_error ? ` · ${esc(n.last_error)}` : ""}` : ""}</td>
+    <td class="nowrap r">${btn(n.reachable ? "Redéployer" : "Installer", { act: "sentinel-deploy", node: n.id }, "btn-ghost btn-xs")}${n.reachable ? btn("Retirer", { act: "sentinel-remove", node: n.id }, "btn-ghost btn-xs") : ""}</td></tr>`);
+  host.innerHTML = card("Veille Telegram sur les VPS", `
+    <div class="muted" style="font-size:12px;margin-bottom:8px">Le Mac répond au bot tant qu'il est allumé et bat toutes les ${int(d.every_s)} s vers chaque veille (dernier battement ${d.last_beat_at ? esc(ago(d.last_beat_at)) : "jamais"}). Sans battement depuis ${int(d.stale_s)} s, la veille la plus prioritaire prend le bot : /positions, /status, /vps, /help, ouvertures et clôtures. Elle le rend dès que le Mac revient. Liaison Tailscale, jeton partagé, lecture seule.</div>
+    ${table(["Nœud", "Veille", "Battements reçus", "Activité", ">"], rows, "Aucun VPS Windows actif dans le registre.")}`, { tag: "Mac › Honor › OVH" });
+}
+
 // ── routage, actions ──────────────────────────────────────────────────────────
 // La barre est celle de l'écosystème (design/horacle-ui/horacle.js), identique dans toutes les applications.
 // L'orchestrateur n'y ajoute que l'état global, dans son emplacement de droite.
@@ -6179,6 +6199,14 @@ async function onAction(t) {
     } else if (a === "pf-acc") {
       PF.acc = t.dataset.acc;
       render();
+    } else if (a === "sentinel-deploy" || a === "sentinel-remove") {
+      const rm = a === "sentinel-remove";
+      if (!confirm(rm ? `Retirer la veille de ${t.dataset.node} (tâche planifiée, pare-feu, configuration) ?`
+        : `Installer la veille sur ${t.dataset.node} ? La configuration copiée contient le jeton du bot Telegram ; une tâche planifiée HoracleSentinel démarre avec le serveur.`)) return;
+      toast(rm ? "Retrait en cours…" : "Déploiement en cours (jusqu'à une minute)…");
+      const r = await post(`/api/vps/sentinel/${rm ? "uninstall" : "deploy"}/${encodeURIComponent(t.dataset.node)}`);
+      toast(r.ok ? `${t.dataset.node} : ${rm ? "veille retirée" : "veille en place"}` : `${t.dataset.node} : ${r.error || (r.steps || []).filter((x) => !x[1]).map((x) => `${x[0]} ${x[2]}`).join(" · ") || "échec"}`, !r.ok);
+      sentinelPaint();
     } else if (a === "al-mark" || a === "al-mark-all") {
       const r = await post("/api/alerts/mark", a === "al-mark" ? { ids: [t.dataset.ids], status: t.dataset.status }
         : { status: t.dataset.status, where_status: t.dataset.where });

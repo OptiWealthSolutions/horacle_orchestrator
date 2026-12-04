@@ -1,0 +1,393 @@
+"""Veille Horacle sur un VPS Windows (Honor, OVHCloud) : le bot Telegram répond quand le Mac est fermé.
+
+Bibliothèque standard seulement (Python 3.11+ déjà installé pour `mt5_positions.py`). Déployée et configurée par
+l'orchestrateur du Mac (`orchestrator/sentinel.py`) dans `C:\\HoracleVPS\\sentinel\\`, lancée au démarrage par une tâche
+planifiée Windows.
+
+Qui répond au bot ? Un seul lecteur Telegram à la fois (getUpdates refuse deux lecteurs). Priorité : le Mac (0), puis
+Honor (1), puis OVH (2). Chaque membre envoie un battement aux autres toutes les 30 s par Tailscale ; une veille
+prend la main quand aucun membre plus prioritaire n'a battu depuis `stale_s` secondes, et la rend dès qu'il revient.
+
+Liaison entre les nœuds : petit serveur HTTP sur l'adresse Tailscale du VPS (port 8790), jeton partagé obligatoire :
+
+- GET  /health    état de la veille (rôle, battements reçus) ;
+- GET  /snapshot  positions MT5 du nœud (`mt5_positions.py`, cache 20 s) ;
+- POST /heartbeat {"from": "mac" | id, "ts"} battement d'un membre.
+
+En veille active : commandes /positions, /status, /vps, /help ; notification des ouvertures et clôtures de positions
+de tous les nœuds. Lecture seule : aucune commande ne touche MT5.
+"""
+
+from __future__ import annotations
+
+import json
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+from datetime import datetime
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+CONFIG = HERE / "config.json"
+LOG = HERE / "sentinel.log"
+PROBE = Path(r"C:\HoracleVPS\scripts\mt5_positions.py")
+BEAT_S = 30
+SNAP_TTL = 20
+WATCH_S = 60
+MAC_PRIORITY = 0
+
+_lock = threading.Lock()
+_beats: dict[str, float] = {}  # membre → dernier battement reçu (epoch)
+_snap: dict = {"at": 0.0, "data": None}
+_state = {"leader": False, "since": None, "offset": None, "known": None, "started": time.time(), "handled": 0,
+          "last_error": None}
+
+
+def log(msg: str) -> None:
+    line = f"{datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n"
+    try:
+        if LOG.exists() and LOG.stat().st_size > 2_000_000:
+            LOG.replace(LOG.with_suffix(".old.log"))
+        with LOG.open("a", encoding="utf-8") as f:
+            f.write(line)
+    except OSError:
+        pass
+
+
+def load_cfg() -> dict:
+    c = json.loads(CONFIG.read_text(encoding="utf-8"))
+    c.setdefault("stale_s", 150)
+    c.setdefault("listen_port", 8790)
+    c.setdefault("peers", [])
+    c.setdefault("announce", True)
+    return c
+
+
+CFG: dict = load_cfg() if CONFIG.exists() else {}  # vide à l'import des tests
+
+
+# ── HTTP entre nœuds ─────────────────────────────────────────────────────────────────────────────────────
+def _req(url: str, data: dict | None = None, timeout: float = 10.0) -> dict:
+    body = json.dumps(data).encode() if data is not None else None
+    r = urllib.request.Request(url, data=body, method="POST" if body else "GET",
+                               headers={"Content-Type": "application/json", "X-Horacle-Token": CFG["token"]})
+    with urllib.request.urlopen(r, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def local_snapshot() -> dict:
+    with _lock:
+        if _snap["data"] is not None and time.time() - _snap["at"] < SNAP_TTL:
+            return _snap["data"]
+    try:
+        out = subprocess.run([sys.executable, str(PROBE)], capture_output=True, text=True, timeout=60, check=False)
+        data = json.loads((out.stdout or "").strip().splitlines()[-1])
+    except Exception as e:
+        data = {"ok": False, "error": f"sonde MT5 : {type(e).__name__}: {e}", "instances": [], "positions": []}
+    data["node"] = CFG["node_id"]
+    data["label"] = CFG.get("label") or CFG["node_id"]
+    with _lock:
+        _snap.update(at=time.time(), data=data)
+    return data
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):  # pas de journal HTTP sur la console
+        pass
+
+    def _send(self, code: int, obj: dict) -> None:
+        b = json.dumps(obj).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(b)))
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _auth(self) -> bool:
+        if self.headers.get("X-Horacle-Token") != CFG["token"]:
+            self._send(403, {"ok": False, "error": "jeton refusé"})
+            return False
+        return True
+
+    def do_GET(self):
+        if not self._auth():
+            return
+        if self.path == "/health":
+            self._send(200, health())
+        elif self.path == "/snapshot":
+            self._send(200, local_snapshot())
+        else:
+            self._send(404, {"ok": False})
+
+    def do_POST(self):
+        if not self._auth():
+            return
+        if self.path != "/heartbeat":
+            self._send(404, {"ok": False})
+            return
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            d = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+            who = str(d.get("from") or "")[:20]
+        except (ValueError, json.JSONDecodeError):
+            self._send(400, {"ok": False})
+            return
+        if who and who != CFG["node_id"]:
+            with _lock:
+                _beats[who] = time.time()
+        self._send(200, health())
+
+
+def priority(member: str) -> int:
+    if member == "mac":
+        return MAC_PRIORITY
+    for p in CFG["peers"]:
+        if p["id"] == member:
+            return int(p["priority"])
+    return 99
+
+
+def ages() -> dict[str, float | None]:
+    now = time.time()
+    with _lock:
+        b = dict(_beats)
+    members = ["mac", *[p["id"] for p in CFG["peers"]]]
+    return {m: (round(now - b[m], 1) if m in b else None) for m in members}
+
+
+def should_lead() -> bool:
+    """Vrai si aucun membre plus prioritaire n'a battu depuis stale_s."""
+    mine = int(CFG["priority"])
+    for m, age in ages().items():
+        if priority(m) < mine and age is not None and age <= CFG["stale_s"]:
+            return False
+    # au démarrage, laisser aux autres le temps de se manifester
+    return time.time() - _state["started"] > CFG["stale_s"]
+
+
+def health() -> dict:
+    return {"ok": True, "node": CFG["node_id"], "label": CFG.get("label"), "priority": CFG["priority"],
+            "leader": _state["leader"], "leader_since": _state["since"], "beats_age_s": ages(),
+            "handled": _state["handled"], "last_error": _state["last_error"], "version": 1, "now": time.time()}
+
+
+# ── Telegram ─────────────────────────────────────────────────────────────────────────────────────────────
+def tg(method: str, params: dict, timeout: float = 15.0) -> dict:
+    url = f"https://api.telegram.org/bot{CFG['bot_token']}/{method}"
+    r = urllib.request.Request(url, data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(r, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def send(text: str, silent: bool = False) -> None:
+    try:
+        tg("sendMessage", {"chat_id": CFG["chat_id"], "text": text[:4000], "disable_notification": silent})
+    except Exception as e:
+        log(f"envoi Telegram : {e}")
+
+
+def all_snapshots() -> list[dict]:
+    snaps = [local_snapshot()]
+    for p in CFG["peers"]:
+        try:
+            s = _req(f"http://{p['host']}:{p.get('port', CFG['listen_port'])}/snapshot", timeout=70)
+        except Exception as e:
+            s = {"ok": False, "error": f"injoignable ({type(e).__name__})", "instances": [], "positions": []}
+        s.setdefault("node", p["id"])
+        s.setdefault("label", p.get("label") or p["id"])
+        snaps.append(s)
+    return snaps
+
+
+def _money(x) -> str:
+    return f"{float(x or 0):,.2f}".replace(",", " ")
+
+
+def text_positions(snaps: list[dict]) -> str:
+    n = sum(len(s.get("positions") or []) for s in snaps)
+    pnl = sum(float(p.get("profit") or 0) for s in snaps for p in s.get("positions") or [])
+    out = [f"Positions (veille {CFG.get('label')}) · {n} ouverte(s) · PnL {pnl:+.2f} $"]
+    for s in snaps:
+        if not s.get("ok") and not s.get("instances"):
+            out.append(f"\n{s.get('label')} : hors ligne ({str(s.get('error') or '—')[:80]})")
+            continue
+        for inst in s.get("instances") or []:
+            acc = inst.get("account") or {}
+            pos = inst.get("positions") or []
+            out.append(f"\n{s.get('label')} #{acc.get('login', '—')} {acc.get('account_type', '')} · équité {_money(acc.get('equity'))} $")
+            if not inst.get("ok"):
+                out.append(f"  instance en erreur : {str(inst.get('error') or '—')[:80]}")
+            elif not pos:
+                out.append("  aucune position")
+            for p in pos[:10]:
+                out.append(f"  {p['symbol']} {p['type']} {p['volume']} @ {p['price_open']} → {p['price_current']} | "
+                           f"{float(p.get('profit') or 0):+.2f} $ (#{p['ticket']})")
+    return "\n".join(out)
+
+
+def text_status(snaps: list[dict]) -> str:
+    out = [f"Statut (veille {CFG.get('label')}, Mac {mac_txt()})"]
+    for s in snaps:
+        if not s.get("instances"):
+            out.append(f"\n{s.get('label')} : {'hors ligne' if not s.get('ok') else 'aucun MT5'} ({str(s.get('error') or '—')[:80]})")
+            continue
+        for inst in s["instances"]:
+            acc, term = inst.get("account") or {}, inst.get("terminal") or {}
+            today = inst.get("today") or {}
+            out.append(f"\n{s.get('label')} #{acc.get('login', '—')} {acc.get('account_type', '')}\n"
+                       f"  Solde {_money(acc.get('balance'))} $ · Équité {_money(acc.get('equity'))} $ · Flottant {float(acc.get('profit') or 0):+.2f} $\n"
+                       f"  Broker {'OK' if term.get('connected') else 'OFF'} · AutoTrading {'OUI' if term.get('trade_allowed') else 'NON'}"
+                       f" · Jour {today.get('opened_count', 0)}/{today.get('closed_count', 0)} ({float(today.get('realized_pnl') or 0):+.2f} $)")
+    return "\n".join(out)
+
+
+def mac_txt() -> str:
+    a = ages().get("mac")
+    return "jamais vu" if a is None else f"silencieux depuis {int(a // 60)} min" if a > CFG["stale_s"] else "en ligne"
+
+
+def text_vps() -> str:
+    out = [f"Veille {CFG.get('label')} (priorité {CFG['priority']}) · {'active' if _state['leader'] else 'en attente'}",
+           f"Mac : {mac_txt()}"]
+    for p in CFG["peers"]:
+        try:
+            h = _req(f"http://{p['host']}:{p.get('port', CFG['listen_port'])}/health", timeout=8)
+            out.append(f"{p.get('label') or p['id']} : joignable · veille {'active' if h.get('leader') else 'en attente'}")
+        except Exception as e:
+            out.append(f"{p.get('label') or p['id']} : injoignable ({type(e).__name__})")
+    return "\n".join(out)
+
+
+HELP = ("Mode veille : le Mac est fermé, les serveurs répondent.\n"
+        "/positions · positions de tous les comptes\n/status · soldes, broker, AutoTrading\n"
+        "/vps · état de la veille et des nœuds\n/help · cette aide\n"
+        "Les autres commandes (backtests, logs, écosystème, redémarrage MT5) attendent le retour du Mac.")
+
+
+def handle(text: str) -> str | None:
+    cmd = (text or "").strip().split(maxsplit=1)
+    if not cmd:
+        return None
+    c = cmd[0].split("@")[0].lower().lstrip("/")
+    if c in ("positions", "pos", "position"):
+        return text_positions(all_snapshots())
+    if c in ("status", "start", "statut", "ftmo", "trades", "today"):
+        return text_status(all_snapshots())
+    if c == "vps":
+        return text_vps()
+    if c in ("help", "aide"):
+        return HELP
+    if c in ("backtests", "jobs", "logs", "ea", "ecosystem", "services", "apply", "restart_mt5", "mute", "temp"):
+        return f"/{c} indisponible en veille : le Mac est {mac_txt()}. Disponibles : /positions /status /vps /help"
+    return None
+
+
+def poll_once() -> None:
+    params = {"timeout": 20, "allowed_updates": ["message"]}
+    if _state["offset"] is not None:
+        params["offset"] = _state["offset"]
+    d = tg("getUpdates", params, timeout=35)
+    for u in d.get("result") or []:
+        _state["offset"] = int(u["update_id"]) + 1
+        msg = u.get("message") or {}
+        if str((msg.get("chat") or {}).get("id")) != str(CFG["chat_id"]):
+            continue
+        if time.time() - float(msg.get("date") or 0) > 600:
+            continue  # message ancien : laissé sans réponse
+        reply = handle(msg.get("text") or "")
+        if reply:
+            send(reply)
+            _state["handled"] += 1
+
+
+def release() -> None:
+    """Confirme les messages lus avant de rendre la main : le Mac ne les reçoit pas une seconde fois."""
+    if _state["offset"] is not None:
+        try:
+            tg("getUpdates", {"offset": _state["offset"], "timeout": 0}, timeout=10)
+        except Exception as e:
+            log(f"confirmation avant passage de main : {e}")
+    _state.update(leader=False, since=None, known=None)
+    log("veille rendue : un membre prioritaire est revenu")
+
+
+def telegram_loop() -> None:
+    while True:
+        try:
+            lead = should_lead()
+            if lead and not _state["leader"]:
+                _state.update(leader=True, since=time.time(), offset=None, known=None)
+                log("veille prise : aucun membre prioritaire ne bat")
+                if CFG["announce"]:
+                    send(f"Veille {CFG.get('label')} : le Mac est {mac_txt()}, je réponds au bot. /help", silent=True)
+            elif not lead and _state["leader"]:
+                release()
+            if _state["leader"]:
+                poll_once()
+                _state["last_error"] = None
+            else:
+                time.sleep(5)
+        except urllib.error.HTTPError as e:
+            _state["last_error"] = f"Telegram HTTP {e.code}"
+            time.sleep(10 if e.code == 409 else 5)  # 409 : un autre lecteur (le Mac qui se réveille)
+        except Exception as e:
+            _state["last_error"] = f"{type(e).__name__}: {e}"
+            log(f"boucle Telegram : {e}")
+            time.sleep(5)
+
+
+def watch_loop() -> None:
+    """En veille active : notifie ouvertures et clôtures de positions sur tous les nœuds."""
+    while True:
+        time.sleep(WATCH_S)
+        if not _state["leader"]:
+            continue
+        try:
+            snaps = all_snapshots()
+            cur = {}
+            for s in snaps:
+                if not s.get("instances"):
+                    continue  # nœud injoignable : ne pas conclure à des clôtures
+                for p in s.get("positions") or []:
+                    cur[f"{s['node']}:{p.get('account_login')}:{p['ticket']}"] = (s.get("label"), p)
+            known = _state["known"]
+            reachable = {s["node"] for s in snaps if s.get("instances")}
+            if known is not None:
+                for k, (lab, p) in cur.items():
+                    if k not in known:
+                        send(f"Ouverture · {lab} #{p.get('account_login')} : {p['symbol']} {p['type']} {p['volume']} @ {p['price_open']}"
+                             f" · SL {p.get('sl') or '—'} / TP {p.get('tp') or '—'} (veille)")
+                for k, (lab, p) in known.items():
+                    if k not in cur and k.split(":")[0] in reachable:
+                        send(f"Clôture · {lab} #{p.get('account_login')} : {p['symbol']} {p['type']} {p['volume']}"
+                             f" · dernier PnL {float(p.get('profit') or 0):+.2f} $ (veille)")
+            _state["known"] = cur
+        except Exception as e:
+            log(f"surveillance : {e}")
+
+
+def beat_loop() -> None:
+    while True:
+        for p in CFG["peers"]:
+            try:
+                _req(f"http://{p['host']}:{p.get('port', CFG['listen_port'])}/heartbeat",
+                     {"from": CFG["node_id"], "ts": time.time(), "leader": _state["leader"]}, timeout=8)
+            except Exception:  # noqa: S110 - pair éteint : son silence est l'information
+                pass
+        time.sleep(BEAT_S)
+
+
+def main() -> None:
+    log(f"démarrage veille {CFG['node_id']} (priorité {CFG['priority']}, écoute {CFG['bind']}:{CFG['listen_port']})")
+    srv = ThreadingHTTPServer((CFG["bind"], int(CFG["listen_port"])), Handler)
+    for fn in (beat_loop, telegram_loop, watch_loop):
+        threading.Thread(target=fn, daemon=True).start()
+    srv.serve_forever()
+
+
+if __name__ == "__main__":
+    main()

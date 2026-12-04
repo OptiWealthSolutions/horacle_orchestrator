@@ -1456,6 +1456,8 @@ def poll_telegram_commands(long_poll_s: int = 20) -> int:
         updates = r.json().get("result") or []
     except (httpx.HTTPError, ValueError) as e:
         log.debug("poll_telegram_commands : %s", e)
+        # 409 : une veille VPS lit encore le bot (Mac qui se réveille) ; elle le rend en moins de 30 s
+        time.sleep(3)
         return 0
 
     if not updates:
