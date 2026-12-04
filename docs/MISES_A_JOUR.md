@@ -6,6 +6,15 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **D** — **Doctrine 0.8 : le daily et le weekly deviennent des papiers de recherche** (`docs/DOCTRINE_ANALYSE.md`
+  §3 et §14, `docs/RUNBOOK_MACRO.md` §3). La rédaction devient une méthode : chaque chiffre suivi de ce qu'il
+  signifie (attendu, mécanisme, pricing et asymétrie), un pricing lu comme un chemin de taux et un sens du risque, un
+  discours lu comme un changement de fonction de réaction ; titres affirmatifs, prose sans puces, réserves sur les
+  données en annexe, ton du weekly publié d'Horacle Capital, exemple avant / après tiré du daily du 03/12. Gabarits
+  réécrits (daily 1 à 7 + annexes, 900 à 1 500 mots ; weekly 1 à 8 + annexes, 1 800 à 3 000 mots), relecture
+  éditoriale du contradicteur en neuf points, sources listées à la fin sans renvoi `[Sn]` dans le texte. Prompts des
+  tâches planifiées `horacle-daily-macro` et `horacle-weekly-macro` alignés. Typographie des notes : titres en
+  phrase, colonne de lecture de 80 caractères. Orchestrator · `feature/macro-doctrine` · Claude.
 - **B** — **Moteur Edge : alpha decay + fenêtre OOS vierge** (`orchestrator/edge.py`, `docs/MOTEUR_EDGE.md`, page
   **Trading › Alpha & OOS**, routes `/api/edge*`, outil MCP `edge_status`). Usure mesurée pour les 15 jambes des
   paniers actifs du PropFirm Lab (trades en R via le chargeur du laboratoire, lecture seule), les 9 paniers actifs

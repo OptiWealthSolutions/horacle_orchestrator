@@ -195,27 +195,104 @@ bloque pas, mais le tableau final le mentionne.
 
 Voir §8. C'est la **dernière** section de l'analyse : elle ne contient rien qui ne soit déjà argumenté plus haut.
 
-## 3. La rédaction : un rapport, pas une liste
+## 3. La rédaction : un papier de recherche, pas un relevé
 
-L'argumentation (étapes B à F) s'écrit **en paragraphes rédigés, par zone puis par actif**, comme un rapport de
-recherche macro. Les tableaux servent aux chiffres (données publiées et à venir, corrélés, scénarios, POUR /
-CONTRE), jamais à remplacer le raisonnement.
+Le lecteur est un gérant qui dispose de cinq minutes. Il ne cherche pas la liste de ce qui a été publié : il cherche
+ce que cela change, pourquoi, et ce que nous en faisons. Une note Horacle se lit comme une note de recherche macro
+institutionnelle : une thèse, son mécanisme, ses preuves, ce qu'en font les prix, et le risque qui la ferait tomber.
+L'argumentation (étapes B à F) s'écrit **en paragraphes rédigés**, par thème puis par zone et par actif. Les
+tableaux servent aux chiffres que l'on compare, jamais à remplacer le raisonnement.
 
-Règles de rédaction :
+### A. Le geste central : interpréter
 
-1. **Une idée par paragraphe**, annoncée par sa première phrase. Le paragraphe la démontre, puis finit par
-   l'implication pour l'actif (« … ce qui pèse sur l'AUD/JPY tant que … »).
-2. **Chaque affirmation est reliée à un fait daté et sourcé**, par un renvoi à la liste des sources (`[S4]`). Une
-   affirmation sans fait est marquée « hypothèse » ou supprimée.
-3. **Des connecteurs causaux, pas des juxtapositions** : « parce que », « donc », « ce qui implique », « sauf si »,
-   « alors que ». Deux faits côte à côte sans lien explicite sont un empilement (§7).
+Chaque fait chiffré est suivi de ce qu'il signifie. Trois questions, dans cet ordre :
+
+1. **Qu'est-ce qui était attendu ?** Consensus, pricing, discours précédent : on écrit la surprise, pas le niveau.
+2. **Que dit l'écart sur le mécanisme ?** Demande, offre, salaires, fonction de réaction, flux : pourquoi c'est
+   arrivé et ce que cela révèle de l'économie ou de la banque centrale.
+3. **Qu'en a fait le marché, et a-t-il raison ?** Pricing, réaction mesurée, asymétrie : ce qui reste à pricer et
+   dans quel sens le risque penche.
+
+Un chiffre qui ne répond à aucune des trois questions sort du corps du texte (tableau ou annexe).
+
+### B. Lire un pricing
+
+Une probabilité n'est pas une information en soi. On écrit ce qu'elle implique : le chemin de taux qu'elle dessine,
+ce qu'il faudrait pour la faire bouger, et l'asymétrie qui en découle. La variation sur un jour et sur sept jours est
+le flux de l'information : on dit ce qui l'a provoquée. Un écart entre le pricing et les données (ou les discours)
+est le cœur d'une note : il est nommé, expliqué, et relié à un actif.
+
+### C. Lire une conférence ou un discours
+
+On ne résume pas un discours. On dit ce qui a changé dans la fonction de réaction par rapport au discours précédent
+(seuil, horizon, mot nouveau ou abandonné), qui parle (votant ou non, poids dans le comité), et ce que le marché a
+retenu (taux 2 ans, devise, dans l'heure). Une citation courte entre guillemets, seulement quand les mots eux-mêmes
+sont la nouvelle.
+
+### D. Lire une donnée
+
+La surprise est rapportée au bruit habituel de la série (révisions, volatilité). On nomme les composantes qui
+portent le mouvement, puis le lien avec la banque centrale : ce chiffre la rapproche-t-il ou l'éloigne-t-il de son
+prochain geste ?
+
+### E. Construire le texte
+
+1. **Un titre de section est une affirmation** (« La Fed se price au-delà de décembre, le risque porte désormais
+   sur l'emploi »), pas une étiquette (« Fed »).
+2. **Un paragraphe porte une idée** : la première phrase la dit, les suivantes la démontrent, la dernière en tire
+   la conséquence pour un actif ou une thèse (« … ce qui pèse sur l'AUD/JPY tant que … »).
+3. **Des connecteurs causaux, pas des juxtapositions** : parce que, donc, ce qui implique, alors que, sauf si, en
+   effet, toutefois. Deux faits côte à côte sans lien explicite sont un empilement (§7).
 4. **Les liens entre zones et classes d'actifs sont écrits** : le paragraphe sur le CAD parle du pétrole et de la
    Fed ; celui sur le Nikkei parle du JPY et des taux réels US. Le circuit (§2 C) est nommé.
-5. **Les opinions sont attribuées** (« ING estime que … ») et séparées des faits ; elles servent au consensus.
-6. **Variations et surprises, pas niveaux** : « le CPI surprend de +0,3 point pour la troisième fois et le marché
-   n'a ajouté que 5 pb de hausse » plutôt que « le CPI est à 3 % ».
-7. **Chiffres** : unité, date et source pour chacun ; « indisponible » quand la source manque. Aucun chiffre de
-   mémoire.
+5. **Pas de puces dans l'analyse**, et jamais de liste à tête en gras. Les puces sont réservées à l'agenda, aux
+   points de suivi et aux annexes.
+6. **Tableaux légers** : une question par tableau, au plus 8 lignes et 3 à 5 colonnes (pricing par réunion,
+   marchés de la semaine, agenda). Le paragraphe qui suit dit ce qu'il faut y lire.
+7. **Opinions attribuées dans la phrase** (« ING juge que … ») et séparées des faits ; elles situent le consensus,
+   elles ne remplacent jamais notre lecture.
+8. **Prudence causale** : une causalité non démontrée s'écrit « coïncide avec » ou « compatible avec ». Aucune
+   intention prêtée à une banque centrale sans citation.
+9. **Chiffres** : unité et date pour chacun, aucun chiffre de mémoire, « indisponible » quand la source manque.
+
+### F. Le ton
+
+Français clair et posé, phrases courtes mais variées, première personne du pluriel (« nous retenons », « nous
+restons à l'écart »). Le mécanisme avant l'adjectif. Aucun tic de rédaction automatique : pas de tiret long, pas de
+« il est important de noter », pas de triplet d'adjectifs, pas de conclusion qui répète l'introduction. Termes de
+marché anglais admis quand ils sont l'usage (carry, spread, pricing). Le modèle est le weekly publié d'Horacle
+Capital : une prose causale, un mécanisme par paragraphe, un danger nommé en fin de section.
+
+### G. Sources et traçabilité
+
+**Daily et weekly (décision du 2026-12-04) : aucun renvoi `[Sn]` dans le texte.** L'attribution se fait dans la
+phrase quand elle compte (« selon le sondage Reuters du 2/12 ») ; toutes les sources sont listées à la fin, datées,
+dans le champ `sources` de l'enregistrement. Chaque chiffre du texte doit pouvoir être retrouvé dans une source de la
+liste : le contradicteur le vérifie. Les thèses par ticker et les thèses macro gardent leurs renvois `[Sn]` : ce
+sont des documents de décision, audités ligne à ligne.
+
+### H. Ce qui sort du corps du texte
+
+Les réserves sur les données (deux sources qui divergent, une date à vérifier, un marché trop mince pour être lu,
+une source périmée) vont dans l'annexe « Réserves sur les données », une ligne chacune. Le corps ne garde que la
+conclusion qui en découle (« le pricing BoE de février n'est pas exploitable aujourd'hui »).
+
+### I. Avant, après
+
+**Avant (relevé).** « Sondage Reuters : 52 économistes sur 93 attendent une hausse après décembre [S5]. Citi ajoute
+une hausse en janvier [S4]. ADP +76 000 contre 80 000 [S6], JOLTS 7,739 M contre 7,432 M, ISM 55,4 [S50].
+Polymarket : janvier 61,5 % (+4,0 ; +8,0) [S42]. »
+
+**Après (analyse).** « Le marché ne se demande plus si la Fed montera en décembre, mais combien de fois elle
+montera ensuite. Ce glissement ne tient pas à un seul chiffre : les offres d'emploi et l'ISM manufacturier ont
+surpris à la hausse, et une majorité d'économistes interrogés par Reuters attend désormais un geste supplémentaire.
+La probabilité d'une hausse en janvier a ainsi gagné huit points en une semaine, à 61 %. Toutefois, cette avance rend
+le marché vulnérable. L'ADP, plus faible qu'attendu, rappelle que l'emploi ralentit, et un rapport sur l'emploi
+décevant vendredi reprendrait une partie de ce qui vient d'être pricé. Le risque est donc asymétrique pour le dollar
+à court terme, à la baisse, alors que le fond du dossier reste porteur. »
+
+Le second texte contient moins de chiffres et dit davantage : il nomme la question que se pose le marché, le
+mécanisme qui l'a fait évoluer, ce qui est déjà dans les prix, et le sens du risque.
 
 ## 4. Le carry et le différentiel de taux : un facteur principal, conditionné
 
@@ -271,7 +348,8 @@ Chaque section commence par sa réponse en une phrase, puis la justifie.
 9. **Filtres négatifs** (§2 G) : COT, retail, saisonnalité, chacun avec sa valeur et son verdict.
 10. **Falsification** : invalidation et bruit toléré.
 11. **Tableau POUR / CONTRE final et résultat** (§8).
-12. **Sources** : liste numérotée et datée ; chaque renvoi `[Sn]` du texte y correspond.
+12. **Sources** : liste numérotée et datée ; chaque renvoi `[Sn]` du texte y correspond (thèses ; le daily et le
+    weekly n'ont pas de renvoi dans le texte, §3 G).
 13. **Points de suivi** (§11) : trois à six conditions observables, chacune avec son seuil, son échéance et ce
     qu'elle ferait (confirmer, invalider).
 
@@ -474,42 +552,73 @@ weekly, position du jour, points de suivi échus) ; `analysis_memory` sans instr
 (`articles_catalog`, 24 h ou 168 h), puis texte intégral des articles retenus (§2 A) ; Hub : régime, Edge Finder,
 banques centrales, rendements, zones monétaires, matières premières, positionnement, agenda (`/api/events`).
 
-**Gabarit du daily** (chaque section commence par sa réponse en une phrase) :
+**Gabarit du daily** : un papier argumenté de 900 à 1 500 mots hors tableaux et annexes, écrit selon le §3.
+Chaque titre de section est une affirmation.
 
-0. **Depuis le dernier daily** : points de suivi échus, tranchés (confirmé, infirmé, caduc) et fermés par `resolve`.
-1. **En une phrase** : ce qui a changé aujourd'hui et ce que le marché price désormais.
-2. **Régime** (§2 B).
-3. **Les faits du jour**, par importance (fiches §2 A, importance 3 et 2), chiffres datés, renvois `[Sn]`.
-4. **Banques centrales et pricing** : probabilités de la prochaine réunion, écarts entre pricing et données.
-5. **Zones, matières premières, indices** : un paragraphe par zone qui a bougé ; tableau 1 j / 5 j des corrélés.
-6. **Position du jour** : d'abord chaque **thèse macro** ouverte (§15) : ce que le jour fait à sa mesure et à ses
-   preuves, et une entrée à son journal ; puis chaque thèse ou analyse par ticker (renforce, affaiblit, rien). Les
-   idées qui émergent sont formulées en thèses macro (§15) : ouvertes dans la même exécution quand elles ont leur
-   minimum, sinon nommées comme candidates ; « rien à faire » est une réponse.
-7. **Agenda** des 48 heures : événement, consensus, précédent, ce qu'une surprise changerait.
-8. **Risques** : ce qui ferait basculer le régime ou le pricing.
-9. **Sources** : liste numérotée et datée.
-10. **Points de suivi** : trois à six, avec seuil et échéance (§11).
+1. **L'essentiel** (un paragraphe de quatre à six phrases) : la thèse du jour, ce qui a changé dans la lecture du
+   marché depuis hier, et ce que cela fait à nos positions. Une phrase dit ce qui, dans le daily précédent, tient ou
+   tombe (§11).
+2. **Ce qui a changé et pourquoi** : deux à quatre sous-sections thématiques, classées par importance (fiches §2 A,
+   importance 3 puis 2). Chacune suit le geste du §3 A : surprise, mécanisme, pricing, asymétrie, conséquences
+   sur les autres zones et classes d'actifs.
+3. **Ce que le marché price** : tableau des prochaines réunions (issue dominante, probabilité, variation 1 j et
+   7 j), puis un paragraphe qui l'interprète : où le pricing s'écarte des données ou des discours, et dans quel sens
+   le risque penche.
+4. **Régime et transmission** (§2 B, §2 C) : l'état du régime, ce qui le confirme ou le fragilise, les circuits
+   actifs. Tableau 1 j / 5 j des corrélés si utile.
+5. **Nos positions** : d'abord chaque **thèse macro** ouverte (§15) : ce que le jour fait à sa mesure et à ses
+   preuves, en un paragraphe, et une entrée à son journal ; puis chaque thèse ou analyse par ticker (renforce,
+   affaiblit, rien), en une ou deux phrases. Les idées qui émergent sont formulées en thèses macro (§15) : ouvertes
+   dans la même exécution quand elles ont leur minimum, sinon nommées comme candidates ; « rien à faire » est une
+   réponse.
+6. **Les 48 prochaines heures** : tableau de l'agenda (événement, consensus, précédent), puis un paragraphe sur ce
+   qu'une surprise changerait au pricing et à nos positions.
+7. **Ce qui nous ferait changer d'avis** : le risque principal et le signal qui l'annoncerait.
+
+Annexes (puces admises) : **A. Suivi** : points de suivi échus, chacun tranché (confirmé, infirmé, caduc) et fermé
+par `resolve` ; trois à six nouveaux points avec seuil et échéance (§11). **B. Réserves sur les données** (§3 H).
+**C. Sources** : liste datée (§3 G).
 
 Décision enregistrée : `PAS_DE_THESE` si aucune idée ne mérite une thèse, `ATTENDRE` si une idée est à analyser
 ou si une thèse macro est ouverte ou revue ;
 `PRENDRE` n'appartient qu'à une thèse (§8). Rédigé les jours ouvrés, avant 08:00 heure de Paris quand c'est possible.
 
-**Gabarit du weekly** (fenêtre : les sept jours précédents ; rédigé le samedi, le dimanche ou le lundi matin) :
+**Gabarit du weekly** (fenêtre : les sept jours précédents ; rédigé le samedi, le dimanche ou le lundi matin) : un
+papier de 1 800 à 3 000 mots hors tableaux et annexes, écrit selon le §3.
 
-0. **Bilan de la semaine** : points de suivi échus ; chaque analyse de la semaine avec le mouvement signé depuis
-   (vue Analyses), ce qui avait raison et pourquoi.
-1. **La semaine en une phrase**.
-2. **Régime** : où il était lundi, où il est vendredi, ce qui l'a fait bouger.
-3. **Les faits majeurs** (importance 3), cinq à huit, datés et sourcés.
-4. **Banques centrales** : pricing en début et en fin de semaine, ton, réunions passées.
-5. **Tableau de la semaine** : devises, taux 2 et 10 ans, indices, matières premières (variation sur 5 jours).
-6. **Positionnement** : COT de la semaine, foule retail, encombrements.
-7. **Thèses et analyses** : chaque thèse macro (§15) revue (mesure relevée, preuves ajoutées, clôture si son
-   argument est tombé), puis les thèses par ticker ; lesquelles tiennent, lesquelles sont à revoir, idées à
-   analyser lundi.
-8. **Semaine à venir** : agenda clé avec consensus, scénarios, ce qui changerait le régime.
-9. **Sources**. 10. **Points de suivi** (échéances dans la semaine à venir).
+1. **La semaine en une page** : un chapeau de deux paragraphes. Le récit de la semaine en une thèse, ce qui a
+   déplacé le régime et le pricing, ce que nous en retenons pour la semaine qui vient.
+2. **Le récit de la semaine** : trois à cinq sous-sections thématiques titrées par leur affirmation, chacune
+   argumentée selon le §3 A (les faits majeurs, importance 3, y sont interprétés, pas énumérés).
+3. **Banques centrales : ce qui a bougé dans le pricing** : tableau début et fin de semaine par réunion, puis
+   l'interprétation : ton des discours et des réunions passées, changement de fonction de réaction, écart au
+   consensus des économistes.
+4. **Par zone** : un paragraphe dense par zone qui a compté (mécanisme, détail utile, conséquence pour la banque
+   centrale et pour la devise), dans le style du weekly publié d'Horacle Capital.
+5. **Les marchés** : tableau de la semaine (devises, taux 2 et 10 ans, indices, matières premières, variation sur
+   5 jours), puis ce qui est anormal et ce qui ne l'est pas.
+6. **Positionnement** : COT, foule retail, encombrements, et ce qu'ils disent du risque de retournement.
+7. **Nos thèses** : chaque thèse macro (§15) revue (mesure relevée, preuves ajoutées, clôture si son argument est
+   tombé), puis les thèses par ticker : lesquelles tiennent, lesquelles sont à revoir, idées à analyser lundi.
+8. **La semaine qui vient** : agenda clé avec consensus, scénarios central et alternatifs, ce qui changerait le
+   régime.
+
+Annexes : **A. Bilan** : points de suivi échus ; chaque analyse de la semaine avec le mouvement signé depuis (vue
+Analyses), ce qui avait raison et pourquoi ; nouveaux points de suivi (échéances dans la semaine à venir).
+**B. Réserves sur les données**. **C. Sources**.
+
+**Relecture éditoriale (contradicteur, daily et weekly).** Avant l'envoi, le contradicteur relit le texte contre
+cette liste ; un seul manquement suffit à demander la réécriture du passage :
+
+1. un chiffre n'est suivi d'aucune interprétation (§3 A) ;
+2. une probabilité est citée sans ce qu'elle implique ni son asymétrie (§3 B) ;
+3. un discours est résumé au lieu d'être lu comme un changement de fonction de réaction (§3 C) ;
+4. deux faits sont juxtaposés sans lien causal (§3 E.3) ;
+5. une liste à puces ou à tête en gras dans l'analyse (§3 E.5) ;
+6. un renvoi `[Sn]` dans le texte, ou un chiffre introuvable dans les sources (§3 G) ;
+7. une réserve sur les données dans le corps du texte (§3 H) ;
+8. un titre de section qui n'est pas une affirmation (§3 E.1) ;
+9. un tic de rédaction automatique ou un tiret long (§3 F).
 
 **Automatisation.** Une tâche planifiée de Claude (Mac allumé) rédige le daily les jours ouvrés et le weekly le
 samedi, selon `docs/RUNBOOK_MACRO.md` ; un créneau manqué (Mac en veille) se rattrape à la prochaine ouverture.
@@ -666,6 +775,12 @@ niveaux, entre au desk (plan, étape 4).
 
 ## Historique
 
+- **0.8 — 2026-12-04** : la rédaction devient une méthode d'analyse (§3) : interpréter chaque chiffre (attendu,
+  mécanisme, pricing), lire un pricing comme une asymétrie, un discours comme un changement de fonction de réaction ;
+  titres qui affirment, prose sans puces, réserves sur les données en annexe ; ton du weekly publié d'Horacle
+  Capital ; exemple avant / après. Daily et weekly : papiers argumentés aux gabarits réécrits (§14), longueurs
+  cibles, relecture éditoriale du contradicteur en neuf points, sources listées à la fin sans renvoi `[Sn]` dans le
+  texte (décision du 2026-12-04).
 - **0.7 — 2026-12-02** : vue unique des thèses (§16) : thèses macro, tickers désignés, analyses par ticker et
   thèses du Hub sur une page, classées par étape puis par accords entre trois lectures ; expressions par classe
   (EUR/XXX) ; le daily et le weekly analysent les tickers « à analyser » les mieux classés (§15 G).

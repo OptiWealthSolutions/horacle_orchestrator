@@ -33,10 +33,23 @@ de la doctrine (`docs/DOCTRINE_ANALYSE.md` §14). Tout est local : orchestrateur
 
 ## 3. Rédaction
 
-Gabarit §14 (daily : sections 0 à 10 ; weekly : 0 à 10). Section 0 : chaque point de suivi échu est tranché et
-fermé dans l'envoi (`resolve`). La section « Position du jour » (daily) ou « Thèses et analyses » (weekly) reprend
-chaque ligne de la position du jour renvoyée par `/api/macro/*`. Une idée qui émerge est nommée comme candidate ;
-elle n'est pas un trade tant qu'elle n'a pas sa thèse (gabarit §6, tableau §8, contradicteur §10).
+Doctrine §3 (méthode d'écriture) puis gabarit §14 (daily : sections 1 à 7 et annexes A à C ; weekly : 1 à 8 et
+annexes). Avant d'écrire, relire l'exemple « avant, après » du §3 I.
+
+1. **Trouver la thèse du jour avant d'écrire** : en une phrase, ce que le marché se demande aujourd'hui et ce qui a
+   changé dans sa réponse. Elle ouvre « L'essentiel » et commande l'ordre des sections.
+2. **Pour chaque fait retenu**, appliquer le §3 A (attendu, mécanisme, pricing et asymétrie). Un fait qui ne passe
+   pas ce filtre va en tableau ou en annexe, ou n'est pas repris.
+3. **Écrire en prose**, titres affirmatifs, sans puces dans l'analyse, sans renvoi `[Sn]` (§3 E, §3 G). Les sources
+   vont dans le champ `sources` (titre, origine, date, url) et dans l'annexe C.
+4. **Réserves sur les données** (divergences, dates à vérifier, marchés trop minces, sources périmées) : annexe B,
+   une ligne chacune ; le corps ne garde que leur conséquence.
+5. **Annexe A** : chaque point de suivi échu tranché et fermé dans l'envoi (`resolve`) ; nouveaux points (`watch`).
+6. La section « Nos positions » reprend chaque ligne de la position du jour renvoyée par `/api/macro/*`. Une idée
+   qui émerge est nommée comme candidate ; elle n'est pas un trade tant qu'elle n'a pas sa thèse (gabarit §6,
+   tableau §8, contradicteur §10).
+7. **Relecture éditoriale** par le contradicteur (liste en neuf points du §14) en plus de la grille §10 ; une seule
+   reprise.
 
 ## 3 bis. Thèses macro (doctrine §15)
 
