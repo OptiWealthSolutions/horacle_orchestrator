@@ -6,20 +6,24 @@
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
   { id: "overview", label: "Dashboard" },
-  { id: "investissement", label: "Investissement", tabs: ["capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "Capitalis (portefeuilles, mandats, sélections), nos notes de recherche actions et la doctrine d'analyse d'entreprise" },
-  { id: "live", label: "Live", tabs: ["track", "fonds_propres"], scene: "track", sub: "comptes MT5 du VPS (Track Record) et paniers Fonds propres" },
-  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
+  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "plan du jour, thèses, daily et weekly macro, scoreboard" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
-  { id: "strategies", label: "Stratégies", tabs: ["edge", "thanos", "proplab"], scene: "thanos", sub: "usure de l'alpha et fenêtre OOS vierge (moteur Edge), backtests Thanos et banc PropFirm Research Lab" },
-  { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, explorateur de fichiers, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
-  { id: "perso", label: "Perso", tabs: ["activity", "os", "apply"], scene: "apply", sub: "Productivité & Rendement (temps par projet, Temps d'écran Mac/iPhone, GitHub & livrables), Horacle OS et Apply Tracker" },
-  { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "Hub d'apprentissage (PolyGlot FR→EN/ES et futurs modules), conjugué avec Productivité & Apply Tracker" },
-  { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
+  { id: "trading", label: "Trading", tabs: ["track", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
+  { id: "investissement", label: "Investissement", tabs: ["capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "portefeuilles Capitalis, notes de recherche actions, doctrine d'analyse d'entreprise" },
+  { id: "perso", label: "Perso", tabs: ["activity", "apply"], scene: "apply", sub: "productivité (temps par projet, écran, livrables) et candidatures" },
+  { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "PolyGlot FR→EN/ES et futurs modules" },
+  // Réglages : hors de la barre, ouvert par la roue crantée à droite
+  { id: "reglages", label: "Réglages", tabs: ["general", "variables", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
-const PART_TITLE = { edge: "Alpha & OOS vierge", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
-  vps_bridge: "Connexion & Tunnels SSH", vps_files: "Explorateur & Transfert SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
-  activity: "Productivité & Rendement", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
-// Anciennes adresses (#thanos, #journal…) → section/partie
+const PART_TITLE = { edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
+  vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
+  activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot",
+  general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
+const VPS_TABS = ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"];
+// Anciennes adresses (#live, #strategies, #systeme, #vps/vps_results, #journal…) → nouvelle section/onglet
+const SEC_LEGACY = { live: "trading", strategies: "trading", systeme: "reglages", vps: "trading" };
+const PART_LEGACY = { journal: "surveillance" };
+for (const v of VPS_TABS) PART_LEGACY[v] = "vps";
 const ALIAS = {};
 for (const sec of SECTIONS) for (const part of (sec.tabs || sec.parts || [])) ALIAS[part] = sec.id;
 const sectionOf = (pid) => {
@@ -73,7 +77,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // Cache des lectures (GET) côté navigateur : revenir sur une vue est instantané, et deux vues qui lisent la même
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
-const API_TTL_MS = 30000;
+const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
 const API_NOCACHE = /^\/api\/(ecosystem|freshness|vps\/positions|events|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
@@ -91,7 +95,7 @@ async function api(path, opts = {}) {
   }
   if (API_NOCACHE.test(path) || /[?&]refresh=(1|true)/.test(path)) return apiFetch(path, opts);
   const hit = apiCache.get(path);
-  if (hit && Date.now() - hit.at < API_TTL_MS) return hit.p;
+  if (hit && Date.now() - hit.at < API.ttl) return hit.p;
   const p = apiFetch(path, opts);
   apiCache.set(path, { at: Date.now(), p });
   p.catch(() => apiCache.delete(path));
@@ -2197,7 +2201,7 @@ async function macroThesesView(el, nav, sel) {
   const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
   const right = `<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine §15</a>`;
   const bind = () => {
-    body.querySelectorAll(".mt-card, .an-row").forEach((x) => x.addEventListener("click", (e) => {
+    body.querySelectorAll(".mt-card, .an-row, .tp-row[data-href]").forEach((x) => x.addEventListener("click", (e) => {
       if (!e.target.closest("a, button") && x.dataset.href) location.hash = x.dataset.href; })); // un lien dans la ligne garde sa cible
   };
   if (sel) {
@@ -2248,6 +2252,60 @@ const TB_HOWTO = [
   ["4", "Le desk", "Seule une analyse par ticker « prendre », notée 75 ou plus par le contradicteur, avec des niveaux, entre au desk."],
 ];
 
+// Vue Thèses : l'essentiel d'abord. Nos thèses macro, les tickers rattachés à chacune et ce qu'on en fait
+// (niveaux ou phrase d'action). Le classement complet, le Hub, les points échus et les thèses closes sont repliés.
+const tbFirst = (txt, n = 200) => { const t = String(txt || "").replace(/\s+/g, " ").trim(); const i = t.search(/[.;:](\s|$)/); const x = i > 40 ? t.slice(0, i) : t; return x.length > n ? `${x.slice(0, n - 1)}…` : x; };
+function tbLevels(L) {
+  if (!L) return "";
+  const ent = L.entry_low != null && L.entry_high != null ? `${px(L.entry_low)} à ${px(L.entry_high)}` : px(L.entry);
+  return `<div class="tp-lv"><span><i>Entrée</i><b>${ent}</b></span><span><i>Stop</i><b class="neg">${px(L.stop)}</b></span>
+    <span><i>Objectif</i><b class="pos">${px(L.tp1)}${L.tp2 != null ? ` · ${px(L.tp2)}` : ""}</b></span>${L.r1 != null ? `<span><i>Gain / risque</i><b>${num(L.r1, 1)} R</b></span>` : ""}</div>`;
+}
+function tbAction(r) {
+  const a = r.analysis || {};
+  if (r.stage === "PRENDRE") return a.levels ? tbLevels(a.levels) : `<p class="tp-act">Prendre : les niveaux ne sont pas encore posés dans l'analyse.</p>`;
+  if (r.stage === "ATTENDRE") return `<p class="tp-act">${a.levels ? "" : "Attendre : "}${esc(tbFirst(a.verdict || "déclencheur à préciser dans l'analyse"))}</p>${a.levels ? tbLevels(a.levels) : ""}`;
+  if (r.stage === "A_ANALYSER") return `<p class="tp-act">À analyser : la thèse désigne ce ticker, aucune analyse à jour.${r.macro[0] && r.macro[0].note ? ` <span class="faint">${esc(tbFirst(r.macro[0].note, 140))}</span>` : ""}</p>`;
+  if (r.stage === "A_REVOIR") return `<p class="tp-act">À revoir : l'échéance de l'analyse (${esc(a.horizon_date || "—")}) est passée.</p>`;
+  return `<p class="tp-act muted">Écartée : ${esc(tbFirst(a.verdict || "décidée non"))}</p>`;
+}
+function tbTicker(r, sig) {
+  const h = tbHref(r);
+  return `<div class="tp-row tp-${r.stage.toLowerCase()} ${h ? "an-row" : ""}" ${h ? `data-href="${h}"` : ""}>
+    <div class="tp-id"><b class="tb-pair">${esc(pairTxt(r.instrument))}</b>${r.direction ? dirBadge(r.direction) : '<span class="faint">sens ?</span>'}
+      <span class="badge ${TB_STAGE[r.stage] || ""}">${esc(r.stage_label)}</span>${r.analysis && r.analysis.grade != null ? `<span class="faint">note ${int(r.analysis.grade)}</span>` : ""}</div>
+    ${tbAction(r)}
+    ${tbReads(r, sig)}</div>`;
+}
+function tbToday(mine) {
+  const take = mine.filter((r) => r.stage === "PRENDRE"), wait = mine.filter((r) => r.stage === "ATTENDRE"), todo = mine.filter((r) => r.stage === "A_ANALYSER");
+  const names = (xs) => xs.map((r) => pairTxt(r.instrument)).join(", ");
+  if (take.length) return `<b class="pos">À jouer :</b> ${esc(names(take))}, aux niveaux ci-dessous.`;
+  if (wait.length) return `<b class="warn">En attente :</b> ${esc(names(wait))}, le déclencheur n'est pas là.`;
+  if (todo.length) return `<b>À faire :</b> analyser ${esc(names(todo))} avant tout ordre.`;
+  if (mine.length) return `<b>Rien à jouer.</b> Aucun ticker ne passe le filtre ; la thèse se suit par sa mesure.`;
+  return `<b>Aucun ticker désigné.</b> La thèse doit dire par quel instrument elle passerait.`;
+}
+function tbMacroBlock(t, rows, sig) {
+  const m = t.macro || {};
+  const mine = rows.filter((r) => r.macro.some((x) => x.subject === t.subject));
+  return `<article class="tp-block">
+    <div class="tp-left">
+      <div class="mt-top">${mtHead(t)}${mtStatus(m)}<a class="muted tp-more" href="#macro/theses/${encodeURIComponent(t.subject)}">dossier complet →</a></div>
+      <div class="mt-q">${esc(m.question || t.subject)}</div>
+      ${mtMeasure(m)}
+      ${t.verdict ? `<p class="tp-txt"><span>Notre lecture</span>${mdInline(t.verdict)}</p>` : ""}
+      ${m.invalidation ? `<p class="tp-txt"><span>Ce qui l'invalide</span>${esc(m.invalidation)}</p>` : ""}
+      <div class="mt-foot"><span>ouverte ${esc(m.opened || t.day)}</span><span class="${t.horizon_passed ? "warn" : ""}">échéance ${esc(t.horizon_date || "—")}${t.horizon_passed ? " dépassée" : ""}</span>
+        <span>conviction ${esc(t.conviction || "—")}</span><span><b class="pos">${int(t.pro_count)}+</b> / <b class="neg">${int(t.con_count)}−</b> preuves</span></div>
+    </div>
+    <div class="tp-right">
+      <div class="tp-h">Comment en tirer profit</div>
+      <div class="tp-today">${tbToday(mine)}</div>
+      ${mine.map((r) => tbTicker(r, sig)).join("")}
+    </div></article>`;
+}
+
 async function thesesBoard(body, nav, right, macroRows, bind) {
   body.innerHTML = `${nav(right)}<div class="subtab-body"><div class="skeleton">Classement des thèses…</div></div>`;
   const b = await api("/api/theses/board");
@@ -2255,38 +2313,34 @@ async function thesesBoard(body, nav, right, macroRows, bind) {
   const rows = b.rows || [], sig = b.signals || {}, c = b.counts || {}, err = b.errors || {};
   const open = macroRows.filter((t) => (t.macro || {}).status === "ouverte"), done = macroRows.filter((t) => !open.includes(t));
   const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
-  const tickers = rows.filter((r) => r.analysis);
+  const orphans = rows.filter((r) => !r.macro.length);
   const H = b.hub || {}, T = H.theses || [];
   const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
   const due = b.watch_due || [];
-  body.innerHTML = `${nav(`<a class="muted" href="#macro/guide">comment lire</a> ${right} <a class="muted" href="#macro/analyses">fil complet des analyses</a>`)}<div class="subtab-body thx">
+  const fold = (title, sub, inner) => `<details class="tp-fold"><summary><b>${esc(title)}</b><span class="muted">${sub}</span></summary><div class="tp-fold-body">${inner}</div></details>`;
+  body.innerHTML = `${nav(`${right} <a class="muted" href="#macro/analyses">fil des analyses</a>`)}<div class="subtab-body thx">
     ${b.ok === false ? failed(b, "Thèses") : ""}
     ${Object.entries(err).map(([k, v]) => `<div class="note note-warn">${esc({ edge_finder: "Edge Finder", retail: "Foule retail", hub_theses: "Thèses du Hub" }[k] || k)} indisponible : ${esc(v)}. Le classement ignore cette lecture.</div>`).join("")}
-    <div class="tb-howto">${TB_HOWTO.map(([n, h, t]) => `<div><b>${n}</b><span>${esc(h)}</span><p>${esc(t)}</p></div>`).join("")}</div>
     ${kpis([["Thèses macro ouvertes", int(open.length), `${int(closed)} close${closed > 1 ? "s" : ""}${closed ? ` · ${int(won)} gagnée${won > 1 ? "s" : ""}` : ""}`],
-      ["À analyser", int(c.A_ANALYSER || 0), "tickers qu'une thèse macro désigne, sans analyse à jour", c.A_ANALYSER ? "ink" : ""],
-      ["Prendre · attendre", `${int(c.PRENDRE || 0)} · ${int(c.ATTENDRE || 0)}`, "analyses par ticker vivantes", c.PRENDRE ? "pos" : ""],
-      ["À revoir · écartées", `${int(c.A_REVOIR || 0)} · ${int(c.ECARTEE || 0)}`, "horizon passé · décidées non"],
-      ["Points échus", int(due.length), due.length ? "à trancher plus bas" : "rien d'échu", due.length ? "warn" : ""]], "kpi-grid-5")}
-    ${card("Opportunités classées", tbTable(rows, sig), { tag: `une ligne par ticker · lectures du Hub du ${esc((sig.edge_finder_asof || "").slice(0, 16).replace("T", " ") || "—")} · règle de classement : doctrine §16` })}
-    <div class="block-head"><h3>Thèses macro</h3><span class="muted">la question avant le ticker · chaque carte montre les tickers qu'elle désigne et leur rang</span></div>
-    ${open.length ? `<div class="mt-grid">${open.map((t) => mtCard(t, tbExpressions(t, rows))).join("")}</div>` : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée du daily (« la BCE de mars est surpricée ») devient une thèse macro :
+      ["À jouer · en attente", `${int(c.PRENDRE || 0)} · ${int(c.ATTENDRE || 0)}`, "tickers prêts ou guettés", c.PRENDRE ? "pos" : ""],
+      ["À analyser", int(c.A_ANALYSER || 0), "désignés par une thèse, sans analyse", c.A_ANALYSER ? "ink" : ""],
+      ["Points échus", int(due.length), due.length ? "à trancher, en bas de page" : "rien d'échu", due.length ? "warn" : ""]])}
+    <div class="block-head"><h3>Nos thèses et comment en tirer profit</h3><span class="muted">une thèse macro, les tickers qui l'expriment, ce qu'on fait de chacun</span></div>
+    ${open.length ? open.map((t) => tbMacroBlock(t, rows, sig)).join("") : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée du daily (« la BCE de mars est surpricée ») devient une thèse macro :
       <span class="mono">analysis_save</span> avec kind <span class="mono">these_macro</span>, un sujet, une question, une mesure et une invalidation.</div></div>`}
-    <div class="block-head"><h3>Thèses par ticker</h3><span class="muted">dernière analyse de chaque ticker sur ${int(b.days || 30)} jours · le détail s'ouvre au clic</span></div>
-    <div class="card">${table(["Ticker", "Décision", "Sens", ">Note", ">Solde", "Conviction", "Thèse macro", "Échéance", ">Depuis"], tickers.map((r) => { const a = r.analysis; return `
-      <tr class="an-row" data-href="#macro/analyses/${int(a.id)}"><td class="nowrap"><b class="tb-pair">${esc(pairTxt(r.instrument))}</b></td><td>${anDec(a.decision)}</td><td>${anDir(a.direction)}</td>
-      <td class="r">${a.grade == null ? "—" : int(a.grade)}</td><td class="r ${sign(a.balance)}">${a.balance == null ? "—" : signed(a.balance, 1)}${a.veto ? ' <span class="neg">veto</span>' : ""}</td>
-      <td>${esc(a.conviction || "—")}</td><td>${a.subject ? `<a href="#macro/theses/${encodeURIComponent(a.subject)}">${esc(a.subject)}</a>` : '<span class="faint">aucune</span>'}</td>
-      <td class="nowrap ${(a.horizon_date || "9999") < b.today ? "warn" : "muted"}">${esc(a.horizon_date || "—")}</td>
-      <td class="r ${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</td></tr>`; }), "Aucune analyse par ticker sur la période.")}</div>
-    <div class="block-head"><h3>Thèses du Hub</h3><span class="muted">par ticker · rédigées par le Hub chaque matin</span></div>
-    ${H.ok === false ? '<div class="note note-bad">Thèses du Hub indisponibles.</div>'
-      : `${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="card"><div class="empty">Aucune thèse active dans le Hub.</div></div>'}
-      ${past.length ? `<div class="card">${table(["Paire", "Thèse du Hub close", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="nowrap"><b>${esc(t.ticker)}</b></td>
-        <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
-        <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</div>` : ""}`}
-    ${due.length ? `<div class="block-head"><h3>Points échus, à trancher</h3><span class="muted">${int(due.length)} · confirmé, infirmé ou caduc</span></div><div class="card">${anWatchTable(due)}</div>` : ""}
-    ${done.length ? `<div class="block-head"><h3>Thèses macro closes et écartées</h3><span class="muted">${int(done.length)} · figées, perdues comme gagnées</span></div><div class="mt-grid">${done.map((t) => mtCard(t)).join("")}</div>` : ""}
+    ${orphans.length ? `<div class="block-head"><h3>Tickers sans thèse macro</h3><span class="muted">analyses ou thèses du Hub qui ne se rattachent à aucune question macro</span></div>
+      <div class="card tp-orph">${orphans.map((r) => tbTicker(r, sig)).join("")}</div>` : ""}
+    <div class="tp-folds">
+      ${due.length ? fold("Points échus, à trancher", `${int(due.length)} · confirmé, infirmé ou caduc`, `<div class="card">${anWatchTable(due)}</div>`) : ""}
+      ${fold("Classement complet", `${int(rows.length)} tickers · étape, puis accords entre thèse, Edge Finder et foule (doctrine §16)`, card("Opportunités classées", tbTable(rows, sig), { tag: `lectures du Hub du ${esc((sig.edge_finder_asof || "").slice(0, 16).replace("T", " ") || "—")}` }))}
+      ${fold("Thèses du Hub", `${int(live.length)} active${live.length > 1 ? "s" : ""} · ${int(past.length)} close${past.length > 1 ? "s" : ""}`, H.ok === false ? '<div class="note note-bad">Thèses du Hub indisponibles.</div>'
+        : `${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="card"><div class="empty">Aucune thèse active dans le Hub.</div></div>'}
+        ${past.length ? `<div class="card">${table(["Paire", "Thèse du Hub close", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="nowrap"><b>${esc(t.ticker)}</b></td>
+          <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
+          <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</div>` : ""}`)}
+      ${done.length ? fold("Thèses macro closes et écartées", `${int(done.length)} · figées, perdues comme gagnées`, `<div class="mt-grid">${done.map((t) => mtCard(t)).join("")}</div>`) : ""}
+      ${fold("Comment lire cette page", "question, expressions, classement, desk", `<div class="tb-howto">${TB_HOWTO.map(([n, h, t]) => `<div><b>${n}</b><span>${esc(h)}</span><p>${esc(t)}</p></div>`).join("")}</div>`)}
+    </div>
   </div>`;
   bind();
 }
@@ -4904,7 +4958,7 @@ VIEWS.vps_backtest = async (el, { refresh = false } = {}) => {
       const res = await post("/api/vps/jobs", { ...p, dry_run: dryRun });
       S.vpsJob = res.job.job_uid;
       toast(dryRun ? `Backtest préparé (${res.job.job_uid})` : `Backtest mis en file sur le VPS (${res.job.job_uid})`);
-      location.hash = "vps/vps_results";
+      location.hash = "trading/vps/vps_results";
     } catch (err) { toast(err.message, true); }
   };
 
@@ -4995,7 +5049,7 @@ VIEWS.vps_offload = async (el, { refresh = false } = {}) => {
       const res = await post("/api/vps/jobs", { ...p, dry_run: dryRun });
       S.vpsJob = res.job.job_uid;
       toast(dryRun ? `Tâche préparée (${res.job.job_uid})` : `Tâche lancée (${res.job.job_uid})`);
-      location.hash = "vps/vps_results";
+      location.hash = "trading/vps/vps_results";
     } catch (err) { toast(err.message, true); }
   };
 
@@ -5174,7 +5228,7 @@ VIEWS.journal = async (el) => {
   api("/api/backups").then((b) => { const x = $("#j-backups"); if (x) x.innerHTML = backupsCard(b); }).catch(() => {});
   $("#j-events").outerHTML = eventsTable(await api("/api/events?limit=200"));
   const loadLog = async () => {
-    if (!S.logSvc || S.tab !== "journal") return;
+    if (!S.logSvc || S.tab !== "reglages" || S.secTab.reglages !== "surveillance") return;
     const r = await api(`/api/services/${encodeURIComponent(S.logSvc)}/log?lines=300`);
     const pre = $("#j-log");
     if (!pre) return;
@@ -5266,6 +5320,121 @@ VIEWS.code = async (el) => {
   };
 };
 
+// ── Réglages (roue crantée de la barre) : apparence, variables, surveillance ─────────────────────────────────
+const THEMES = [["blanc", "Blanc", "noir sur blanc, la charte d'origine"], ["gris", "Gris", "gris anthracite, contraste doux"],
+  ["noir", "Noir", "fond noir, pour le soir"], ["auto", "Auto", "suit le réglage clair / sombre du Mac"]];
+const START_PAGES = [["overview", "Dashboard"], ["macro/desk", "Macro › Desk"], ["macro/theses", "Macro › Thèses"], ["trading/track", "Trading › Comptes live"],
+  ["investissement/capitalis", "Investissement › Capitalis"], ["perso/activity", "Perso › Productivité"]];
+const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
+const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* navigation privée */ } };
+
+VIEWS.general = async (el) => {
+  const theme = (window.HoracleTheme && window.HoracleTheme.get()) || "blanc";
+  const start = lsGet("horacle.start", "overview");
+  const ttl = +lsGet("horacle.cacheTtl", "30");
+  el.innerHTML = `<div class="grid-2">
+    ${card("Thème", `<div class="theme-pick">${THEMES.map(([k, n, sub]) => `
+      <button class="theme-opt ${k === theme ? "on" : ""}" data-theme="${k}" type="button">
+        <span class="theme-sw theme-sw-${k}"><i></i><i></i><i></i></span><b>${esc(n)}</b><span class="muted">${esc(sub)}</span></button>`).join("")}</div>
+      <div class="muted" style="margin-top:12px">Gardé dans ce navigateur. Les couleurs de signal (bleu positif, rouge négatif, ambre à surveiller) ne changent pas de sens.</div>`, { tag: "apparence" })}
+    ${card("Navigation", `<form id="gen-form" class="set-form">
+      <label class="set-row"><span><b>Page d'accueil</b><span class="muted">ouverte quand l'adresse n'a pas d'ancre</span></span>
+        <select class="input" name="start">${START_PAGES.map(([k, n]) => `<option value="${k}" ${k === start ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>
+      <label class="set-row"><span><b>Cache des lectures</b><span class="muted">une vue relue dans ce délai ne refait pas l'appel ; 0 = toujours relire</span></span>
+        <span class="set-val"><input class="input mono" type="number" name="ttl" min="0" max="300" value="${ttl}"> s</span></label>
+      <div class="set-foot"><button class="btn btn-sm" type="submit">Enregistrer</button></div>
+    </form>
+    <div class="muted" style="margin-top:12px">Raccourcis : chiffres 1 à 7 pour les sections, <span class="mono">,</span> pour les réglages, <span class="mono">r</span> pour relire la vue.</div>`, { tag: "ce navigateur" })}
+  </div>`;
+  el.querySelectorAll(".theme-opt").forEach((b) => b.addEventListener("click", () => {
+    window.HoracleTheme && window.HoracleTheme.set(b.dataset.theme);
+    el.querySelectorAll(".theme-opt").forEach((x) => x.classList.toggle("on", x === b));
+  }));
+  $("#gen-form", el).onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    lsSet("horacle.start", f.get("start") === "overview" ? null : f.get("start"));
+    const t = Math.max(0, Math.min(300, +f.get("ttl") || 0));
+    lsSet("horacle.cacheTtl", t === 30 ? null : String(t));
+    API.ttl = t * 1000;
+    toast("Réglages du navigateur enregistrés");
+  };
+};
+
+VIEWS.variables = async (el) => {
+  el.innerHTML = `<div class="skeleton">Lecture des variables…</div>`;
+  const d = await api("/api/settings?refresh=1");
+  const groups = [...new Set(d.items.map((x) => x.group))];
+  const fmt = (x, v) => (x.kind === "hours" ? (v || []).join(", ") : v);
+  const row = (x) => `<label class="set-row ${x.overridden ? "set-mod" : ""}"><span><b>${esc(x.label)}</b>${x.help ? `<span class="muted">${esc(x.help)}</span>` : ""}
+      <span class="faint">défaut ${esc(fmt(x, x.default))}${x.unit ? " " + esc(x.unit) : ""}${x.kind !== "hours" ? ` · ${x.min} à ${x.max}` : ""}</span></span>
+    <span class="set-val">${x.kind === "hours"
+      ? `<input class="input mono" name="${esc(x.key)}" value="${esc(fmt(x, x.value))}" pattern="[0-9 ,;]+" title="heures séparées par des virgules">`
+      : `<input class="input mono" type="number" name="${esc(x.key)}" min="${x.min}" max="${x.max}" value="${esc(x.value)}">`}
+      ${x.unit ? `<span class="muted">${esc(x.unit)}</span>` : ""}
+      ${x.overridden ? `<button type="button" class="btn btn-ghost btn-sm" data-reset="${esc(x.key)}" title="revenir au défaut">défaut</button>` : ""}</span></label>`;
+  el.innerHTML = `${(d.errors || []).length ? `<div class="note note-bad">Valeurs enregistrées ignorées : ${d.errors.map(esc).join(" ; ")}</div>` : ""}
+    <form id="var-form">${groups.map((g) => card(g, `<div class="set-form">${d.items.filter((x) => x.group === g).map(row).join("")}</div>`)).join("")}
+    <div class="set-foot"><span class="muted">Appliqué tout de suite, sans redémarrage ; écrit dans <span class="mono">${esc(d.path.replace(/^\/Users\/[^/]+/, "~"))}</span>. Les commandes, chemins et seuils de doctrine ne se règlent pas ici.</span>
+      <button class="btn btn-sm" type="submit">Enregistrer</button></div></form>`;
+  const send = async (changes) => {
+    try { await post("/api/settings", changes); toast("Variables enregistrées"); render({ refresh: true }); }
+    catch (err) { toast(err.message, true); }
+  };
+  el.querySelectorAll("[data-reset]").forEach((b) => b.addEventListener("click", () => send({ [b.dataset.reset]: null })));
+  $("#var-form", el).onsubmit = (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target), changes = {};
+    for (const x of d.items) {
+      const raw = String(f.get(x.key) ?? "").trim();
+      if (raw === String(fmt(x, x.value))) continue;
+      changes[x.key] = x.kind === "hours" ? raw : Number(raw);
+    }
+    if (!Object.keys(changes).length) { toast("Rien à enregistrer"); return; }
+    send(changes);
+  };
+};
+
+VIEWS.surveillance = async (el, opts = {}) => {
+  el.innerHTML = `<div id="sv-kpis" class="skeleton">Lecture de l'état…</div><div id="sv-journal"></div>`;
+  const [fr, bk, rf, dr] = await Promise.all([api("/api/freshness").catch(() => null), api("/api/backups").catch(() => null),
+    api("/api/refresh").catch(() => null), api("/api/drift").catch(() => null)]);
+  const c = (S.eco && S.eco.counts) || {};
+  const total = Object.values(c).reduce((a, b) => a + b, 0);
+  const up = (c.up || 0) + (c.idle || 0);
+  const bkLate = bk ? bk.databases.filter((x) => x.exists && (!x.last || x.last.stale)).length : null;
+  const lastRun = rf && rf.runs && rf.runs[0];
+  const cnt = (x) => (Array.isArray(x) ? x.length : +x || 0);
+  const nCrit = fr ? cnt(fr.critical) : 0, nWarn = fr ? cnt(fr.warnings) : 0;
+  const k = [
+    ["Services", `${up}/${total}`, c.down ? `${c.down} arrêté${c.down > 1 ? "s" : ""}${c.degraded ? ` · ${c.degraded} dégradé` : ""}` : c.degraded ? `${c.degraded} dégradé` : "tous en ligne", c.down ? "neg" : c.degraded ? "warn" : ""],
+    ["Fraîcheur des données", fr ? (nCrit ? `${nCrit} critique${nCrit > 1 ? "s" : ""}` : nWarn ? `${nWarn} à surveiller` : "à jour") : "—",
+      fr ? `${fr.n_sources} sources · contrôle toutes les ${Math.round(fr.every_s / 60)} min` : "garde indisponible", nCrit ? "neg" : nWarn ? "warn" : ""],
+    ["Sauvegardes", bk ? (bkLate ? `${bkLate} en retard` : "à jour") : "—", bk ? `${bk.databases.length} bases · ${bytes(bk.total_bytes)}` : "", bkLate ? "warn" : ""],
+    ["Prochaine actualisation", rf ? esc((rf.next || "").slice(11) || "—") : "—", rf ? `créneaux ${rf.hours.map((h) => `${h} h`).join(", ")}${lastRun ? ` · dernier : ${esc(lastRun.detail)}` : ""}` : "", rf && rf.launchd && !rf.launchd.loaded ? "neg" : ""],
+    ["Écarts de code", dr ? (dr.counts.bad ? `${dr.counts.bad} bloquant` : dr.counts.warn ? `${dr.counts.warn} à faire` : "aucun") : "—", "branche servie, serveur à relancer", dr && dr.counts.bad ? "neg" : dr && dr.counts.warn ? "warn" : ""],
+  ];
+  const box = $("#sv-kpis", el);
+  if (!box) return;
+  box.className = "";
+  box.innerHTML = `${kpis(k)}<div class="muted" style="margin:8px 0 18px">Seuils et intervalles dans <a href="#reglages/variables">Variables</a>, branches et écarts dans <a href="#reglages/code">Code</a>.</div>`;
+  await VIEWS.journal($("#sv-journal", el), opts);
+};
+
+// VPS : un seul onglet de Trading, ses cinq vues en sous-navigation (#trading/vps/<vue>)
+VIEWS.vps = async (el, opts = {}) => {
+  const want = location.hash.slice(1).split("/")[2];
+  const sub = VPS_TABS.includes(want) ? want : (VPS_TABS.includes(S.vpsTab) ? S.vpsTab : VPS_TABS[0]);
+  S.vpsTab = sub;
+  let box = $("#vps-sub", el);
+  if (!box || $(".seg-nav", el)?.dataset.on !== sub) {
+    el.innerHTML = `<nav class="seg-nav" data-on="${sub}">${VPS_TABS.map((x) => `<a href="#trading/vps/${x}" class="${x === sub ? "on" : ""}">${esc(PART_TITLE[x])}</a>`).join("")}</nav>
+      <div id="vps-sub"></div>`;
+    box = $("#vps-sub", el);
+  }
+  await VIEWS[sub](box, opts);
+};
+
 // ── routage, actions ──────────────────────────────────────────────────────────
 // La barre est celle de l'écosystème (design/horacle-ui/horacle.js), identique dans toutes les applications.
 // L'orchestrateur n'y ajoute que l'état global, dans son emplacement de droite.
@@ -5309,8 +5478,14 @@ async function render(opts = {}) {
   const fail = (box, e) => { if (gen === S.renderGen && box) box.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; };
   S.timers.forEach((t) => { clearTimeout(t); clearInterval(t); });
   S.timers = [];
-  let [id, part] = (location.hash.slice(1) || "overview").split("/");
-  if (ALIAS[id]) { part = id; id = ALIAS[id]; }
+  let [id, part, sub] = (location.hash.slice(1) || "overview").split("/");
+  if (id === "vps" && !part) part = "vps";
+  if (SEC_LEGACY[id]) { if (!part) part = { live: "track", strategies: "edge" }[id]; id = SEC_LEGACY[id]; }
+  if (PART_LEGACY[part]) { if (part.startsWith("vps_")) S.vpsTab = part; part = PART_LEGACY[part]; }
+  if (PART_LEGACY[id]) { if (id.startsWith("vps_")) S.vpsTab = id; part = PART_LEGACY[id]; id = ALIAS[part]; }
+  else if (ALIAS[id]) { part = id; id = ALIAS[id]; }
+  if (part && ALIAS[part] && ALIAS[part] !== id) id = ALIAS[part];  // #perso/os → Réglages › Horacle OS
+  if (part === "vps" && sub && VPS_TABS.includes(sub)) S.vpsTab = sub;
   const sec = SECTIONS.find((x) => x.id === id) || SECTIONS[0];
   const sameSec = S.tab === sec.id && S.painted === sec.id && !opts.hard;
   S.tab = sec.id;
@@ -5392,7 +5567,7 @@ async function onAction(t) {
   if (a === "goto") { location.hash = t.dataset.tab; return; }
   if (a === "nav") { location.href = t.dataset.url; return; }
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
-  if (a === "log") { S.logSvc = t.dataset.id; location.hash = "systeme/journal"; return; }
+  if (a === "log") { S.logSvc = t.dataset.id; location.hash = "reglages/surveillance"; return; }
   if (a === "track-acc") { trackDetail(t.dataset.login).catch((e) => toast(e.message, true)); return; }
   if (a === "cap-acc") { S.capAccount = t.dataset.name; render(); return; }
   if (a === "fp-select") { S.fpSelected = t.dataset.id; const b = $("#fp-body"); if (b) { fpPaint(b); window.scrollTo({ top: 280, behavior: "smooth" }); } return; }
@@ -5511,12 +5686,12 @@ async function onAction(t) {
       const r = await post("/api/vps/fs/import", { remote_path: t.dataset.path });
       S.vpsJob = r.job.job_uid;
       toast(`Résultat VPS importé (${r.job.job_uid})`);
-      location.hash = "vps/vps_results";
+      location.hash = "trading/vps/vps_results";
     } else if (a === "vps-fs-backtest") {
       const p = String(t.dataset.path || "");
       const idx = p.toLowerCase().indexOf("mql5\\experts\\");
       S.vpsBtExpert = idx >= 0 ? p.slice(idx + "mql5\\experts\\".length) : (t.dataset.name || p);
-      location.hash = "vps/vps_backtest";
+      location.hash = "trading/vps/vps_backtest";
     } else if (a === "vps-fs-del") {
       if (!confirm(`Supprimer le fichier « ${t.dataset.name || t.dataset.path} » sur le VPS ?`)) return;
       await api(`/api/vps/fs?path=${encodeURIComponent(t.dataset.path)}`, { method: "DELETE" });
@@ -5540,7 +5715,7 @@ async function onAction(t) {
       render();
     } else if (a === "vps-select-job") {
       S.vpsJob = t.dataset.id;
-      if (location.hash !== "#vps/vps_results") location.hash = "vps/vps_results";
+      if (location.hash !== "#trading/vps/vps_results") location.hash = "trading/vps/vps_results";
       else render();
     } else if (a === "vps-run-job") {
       await post(`/api/vps/jobs/${encodeURIComponent(t.dataset.id)}/run`);
@@ -5589,10 +5764,13 @@ document.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.target.matches("input, select, textarea") || e.metaKey || e.ctrlKey || e.altKey) return;
   const n = parseInt(e.key, 10);
-  if (n >= 1 && n <= SECTIONS.length) location.hash = SECTIONS[n - 1].id;
+  const vis = SECTIONS.filter((x) => !x.hidden);
+  if (n >= 1 && n <= vis.length) location.hash = vis[n - 1].id;
+  if (e.key === ",") location.hash = "reglages";
   if (e.key === "r") render({ refresh: true });
 });
 window.addEventListener("hashchange", () => render());
+if (!location.hash) { const st = lsGet("horacle.start", ""); if (st) history.replaceState(null, "", `#${st}`); }
 
 // ── garde de fraîcheur : bannière rouge sur toutes les pages dès qu'une source est périmée ──────────────────
 async function pollStale() {

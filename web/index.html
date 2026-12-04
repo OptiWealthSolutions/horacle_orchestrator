@@ -5,6 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Horacle Orchestrator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' fill='%23111'/%3E%3C/svg%3E">
+  <script>/* thème posé avant le premier rendu (Réglages › Général) */
+    try { var t = localStorage.getItem("horacle.theme") || "blanc";
+      if (t === "auto") t = matchMedia("(prefers-color-scheme: dark)").matches ? "noir" : "blanc";
+      if (t !== "blanc") document.documentElement.dataset.hoTheme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="/ui/horacle.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>

@@ -599,7 +599,8 @@ def memory(instr: str | None, days: int = 30, subj: str | None = None) -> dict:
 POSITION_DAYS = 14  # « Position du jour » : dernière analyse de chaque instrument sur deux semaines
 
 
-def position(days: int = POSITION_DAYS) -> dict:
+def position(days: int | None = None) -> dict:
+    days = days or POSITION_DAYS  # lu à l'appel : réglable (Réglages › Variables)
     """Ce que la note du jour doit faire résonner : dernière analyse par instrument, points de suivi ouverts.
 
     Recalculé à chaque lecture : une thèse enregistrée dans la journée apparaît aussitôt sous le daily."""
@@ -706,10 +707,11 @@ def _dir(v: str | None) -> str | None:
 def _slim(a: dict) -> dict:
     keep = ("id", "day", "kind", "decision", "direction", "grade", "review", "conviction", "balance", "veto", "verdict",
             "horizon_date", "subject", "ef_score", "move_pct", "price", "price_now")
-    return {k: a.get(k) for k in keep} | {"has_levels": bool(a.get("levels"))}
+    return {k: a.get(k) for k in keep} | {"has_levels": bool(a.get("levels")), "levels": a.get("levels") or None}
 
 
-def board(days: int = BOARD_DAYS) -> dict:
+def board(days: int | None = None) -> dict:
+    days = days or BOARD_DAYS  # lu à l'appel : réglable (Réglages › Variables)
     """Toutes les thèses sur une seule page (doctrine §15 et §16) : thèses macro ouvertes, leurs expressions (ticker
     ou classe EUR/XXX dépliée), dernière analyse de chaque ticker, thèses du Hub ; une ligne par ticker, classée.
 
