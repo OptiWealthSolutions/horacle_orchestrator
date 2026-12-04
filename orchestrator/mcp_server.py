@@ -108,6 +108,45 @@ def capitalis_overview(refresh: bool = False) -> dict:
 
 
 @mcp.tool()
+def portfolio_status() -> dict:
+    """Portefeuille d'investissement : dernier plan mensuel du socle Capitalis (quadrant, rôles, cibles en euros par
+    compte et par ligne) face au détenu enregistré ; écart et avancement par poche ; dernière veille hebdomadaire."""
+    return _get("/api/portfolio")
+
+
+@mcp.tool()
+def portfolio_holdings_save(account: str, positions: list[dict], source: str = "relevé IBKR", replace: bool = True,
+                            asof: str = "") -> dict:
+    """Enregistre le détenu d'un compte (IBKR_20k, IBKR_10k, IBKR_risk…). À appeler après lecture du connecteur
+    IBKR (get_account_positions) : positions = [{symbol, market_value_eur, qty, avg_price, currency}] ; ou saisie
+    déclarée : [{symbol, invested_eur}] avec source="déclaré". replace=True efface d'abord les lignes du compte."""
+    r = httpx.post(f"{BASE}/api/portfolio/holdings", timeout=30, json={"account": account, "positions": positions,
+                   "source": source, "replace": replace, **({"asof": asof} if asof else {})})
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+@mcp.tool()
+def live_feed(limit: int = 60, alerts_only: bool = False) -> dict:
+    """Fil d'annonces temps réel : squawk FinancialJuice et Walter Bloomberg (relu toutes les 20 s) et flux RSS du
+    Hub, du plus récent au plus ancien ; `alert` et `tags` selon la règle de mots-clés, `data` pour un chiffre publié."""
+    d = _get("/api/live/feed", limit=400 if alerts_only else limit)
+    if alerts_only and isinstance(d.get("items"), list):
+        d["items"] = [x for x in d["items"] if x.get("alert")][:limit]
+    return d
+
+
+@mcp.tool()
+def economic_calendar(days_back: int = 1, days_ahead: int = 7, min_importance: int = 0) -> dict:
+    """Calendrier économique temps réel (TradingView) : publié, consensus, précédent, écart ; importance -1 à 1."""
+    d = _get("/api/live/calendar", days_back=days_back, days_ahead=days_ahead)
+    if isinstance(d.get("events"), list):
+        d["events"] = [e for e in d["events"] if (e.get("importance") if e.get("importance") is not None else -1) >= min_importance]
+    return d
+
+
+@mcp.tool()
 def investment_picks(week: str = "", domain: str = "", status: str = "") -> dict:
     """Liste les propositions hebdomadaires d'entreprises (Photonique, Quantique, IA, Serveurs, Énergie...)
     et la liste officielle des domaines suivis."""
