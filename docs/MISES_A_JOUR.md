@@ -6,6 +6,15 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **B** — **Moteur Edge : alpha decay + fenêtre OOS vierge** (`orchestrator/edge.py`, `docs/MOTEUR_EDGE.md`, page
+  **Trading › Alpha & OOS**, routes `/api/edge*`, outil MCP `edge_status`). Usure mesurée pour les 15 jambes des
+  paniers actifs du PropFirm Lab (trades en R via le chargeur du laboratoire, lecture seule), les 9 paniers actifs
+  (R quotidien pondéré) et les stratégies Thanos (dernier run par version) : IS / OOS / 12 mois, z de l'écart,
+  pente, rupture CUSUM en cours, statut intact / érosion / épuisé / sans avantage, calibré sur tirages simulés.
+  Fenêtre OOS vierge ouverte le 2026-12-07 pour tous : chaque samedi 06:00, la semaine close est rejouée dans le
+  Strategy Tester MT5 du VPS, une jambe à la fois, réglages gelés et hachés, 1 R = 1 % du dépôt, registre en ajout
+  seul `data/edge/oos_ledger.jsonl`. Dépendances ajoutées : pandas, pyarrow, numpy.
+  Orchestrator · `feature/strategy-edge` · Claude.
 - **F** — **Pages sans rechargement & temps de calcul** : une action, un formulaire ou un filtre ne reconstruit plus la
   section. `render()` repeint en place la seule vue concernée (copie inerte de l'ancien contenu pendant le calcul, pas
   de squelette, défilement et `<details>` ouverts conservés) ; changer d'onglet garde bannière et en-tête. Cache des
