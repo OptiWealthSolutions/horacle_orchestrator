@@ -4,6 +4,22 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-04
+
+- **F** — **Pages sans rechargement & temps de calcul** : une action, un formulaire ou un filtre ne reconstruit plus la
+  section. `render()` repeint en place la seule vue concernée (copie inerte de l'ancien contenu pendant le calcul, pas
+  de squelette, défilement et `<details>` ouverts conservés) ; changer d'onglet garde bannière et en-tête. Cache des
+  GET côté navigateur (30 s, vidé à chaque écriture, sondes exclues). Côté serveur : cache des ponts en
+  stale-while-revalidate + calcul unique par clé (`bridges/__init__.py`), `git log` mis en cache par empreinte des
+  refs et lancé en parallèle (`github_tracker.py`), sessions Claude lues tête + queue et mises en cache par fichier
+  (`context_engine.py`), relevé SSH du Track Record hors du chemin de la requête (`track_live.py`). Mesures :
+  `/api/activity` 13 s → 0,1 s (1,3 s à froid), `/api/learning/polyglot` 13 s → 0,35 s, `/api/track/live` 4 s → < 0,1 s.
+- **F** — **Barre d'écosystème 1.3 identique partout** : les copies de `horacle.js` (Thanos, PropFirm, Research,
+  Apply) chargent d'abord la version vivante de l'orchestrateur (`:8700/ui/horacle.js` + `.css`) et ne se dessinent
+  elles-mêmes que s'il ne répond pas : plus de liens qui disparaissent d'une application à l'autre. Menus
+  Investissement (Capitalis, Analyses, Doctrine) et Trading (+ Alpha & OOS).
+  Orchestrator · `feature/ui-perf-nav` · Claude.
+
 ## 2026-12-02
 
 - **F / G** — **URL Swagger `capitalis-api`** : `open` dans `services.toml` corrigé vers `http://127.0.0.1:8003/api/docs`

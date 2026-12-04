@@ -7,7 +7,16 @@ from datetime import datetime
 from orchestrator import apply_reminder, store, vps_positions
 
 
+class _FrozenDateTime(datetime):
+    """Horloge figée au 2026-12-02 : les scénarios sont écrits pour cette journée."""
+
+    @classmethod
+    def now(cls, tz=None):
+        return cls(2026, 12, 2, 18, 15, tzinfo=tz)
+
+
 def _setup(monkeypatch, tmp_path):
+    monkeypatch.setattr(apply_reminder, "datetime", _FrozenDateTime)
     db_path = tmp_path / "orch.db"
     orig_connect = store._connect
     monkeypatch.setattr(store, "DB_PATH", db_path)

@@ -490,9 +490,36 @@ def import_statement(login: str, filename: str, content: str) -> dict:
     return overview(refresh=False)
 
 
+_bg_sync = threading.Event()
+
+
+def _sync_in_background() -> None:
+    """Relève SSH des nœuds hors du chemin de la requête : la page s'affiche avec le dernier relevé connu."""
+    if _bg_sync.is_set():
+        return
+    _bg_sync.set()
+
+    def run() -> None:
+        try:
+            _sync_from_vps(force=False)
+        except Exception as exc:  # un relevé raté n'empêche pas d'afficher le précédent
+            log.warning("relevé VPS en tâche de fond : %s", exc)
+        finally:
+            _bg_sync.clear()
+
+    threading.Thread(target=run, name="track-live-sync", daemon=True).start()
+
+
 def overview(*, refresh: bool = False) -> dict:
-    """Retourne le Track Record complet par compte + agrégé global."""
-    _sync_from_vps(force=refresh)
+    """Retourne le Track Record complet par compte + agrégé global.
+
+    `refresh=True` relève les nœuds avant de répondre. Sinon, si le relevé a plus de CACHE_TTL_S, il est relancé
+    en tâche de fond et la réponse part tout de suite avec le dernier état stocké (horodaté `updated_at`).
+    """
+    if refresh or (_last_fetch_ts == 0.0 and not HISTORY_PATH.exists()):
+        _sync_from_vps(force=refresh)
+    elif time.time() - _last_fetch_ts >= CACHE_TTL_S:
+        _sync_in_background()
     live_state = vps_positions.state()
     live_by_login = {str(a.get("login")): a for a in (live_state.get("accounts") or []) if a.get("login")}
     live_nodes = {n.get("id"): n for n in (live_state.get("nodes") or []) if n.get("id")}

@@ -7,26 +7,71 @@ from __future__ import annotations
 
 import re
 import subprocess
+import threading
 import time
 from functools import wraps
 from pathlib import Path
 
 _CACHE: dict[str, tuple[float, object]] = {}
+_LOCKS: dict[str, threading.Lock] = {}
+_LOCKS_GUARD = threading.Lock()
+_REVALIDATING: set[str] = set()
 
 
-def cached(ttl: float):
-    """Cache mémoire par clé (nom + args). `refresh=True` le contourne."""
+def _lock_for(key: str) -> threading.Lock:
+    with _LOCKS_GUARD:
+        lk = _LOCKS.get(key)
+        if lk is None:
+            lk = _LOCKS[key] = threading.Lock()
+        return lk
+
+
+def _ok(val: object) -> bool:
+    return not (isinstance(val, dict) and val.get("ok") is False)
+
+
+def cached(ttl: float, swr: float = 0.0):
+    """Cache mémoire par clé (nom + args). `refresh=True` le contourne.
+
+    - Un seul calcul à la fois par clé (single-flight) : deux vues qui demandent la même donnée froide
+      attendent le même calcul au lieu de le lancer deux fois.
+    - `swr` (stale-while-revalidate, secondes) : passé `ttl` mais avant `ttl + swr`, la valeur périmée est
+      rendue tout de suite et recalculée en tâche de fond. Une erreur n'est jamais servie périmée.
+    """
 
     def deco(fn):
+        def compute(key, args, kw):
+            val = fn(*args, **kw)
+            _CACHE[key] = (time.monotonic(), val)
+            return val
+
+        def revalidate(key, args, kw):
+            try:
+                with _lock_for(key):
+                    compute(key, args, kw)
+            except Exception:  # noqa: S110 - la valeur périmée reste servie, la prochaine demande retentera
+                pass
+            finally:
+                _REVALIDATING.discard(key)
+
         @wraps(fn)
         def wrapper(*args, refresh: bool = False, **kw):
             key = f"{fn.__module__}.{fn.__name__}:{args}:{sorted(kw.items())}"
             hit = _CACHE.get(key)
-            if hit and not refresh and time.monotonic() - hit[0] < ttl:
-                return hit[1]
-            val = fn(*args, **kw)
-            _CACHE[key] = (time.monotonic(), val)
-            return val
+            if hit and not refresh:
+                age = time.monotonic() - hit[0]
+                if age < ttl:
+                    return hit[1]
+                if swr and age < ttl + swr and _ok(hit[1]):
+                    if key not in _REVALIDATING:
+                        _REVALIDATING.add(key)
+                        threading.Thread(target=revalidate, args=(key, args, kw), daemon=True).start()
+                    return hit[1]
+            with _lock_for(key):
+                hit = _CACHE.get(key)  # calculé pendant l'attente du verrou
+                if hit and not refresh and time.monotonic() - hit[0] < ttl:
+                    return hit[1]
+                return compute(key, args, kw)
 
         return wrapper
 

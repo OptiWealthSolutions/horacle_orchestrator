@@ -15,12 +15,12 @@ def invalidate() -> None:
 
 
 @safe
-@cached(15)
+@cached(60, swr=1800)
 def overview(reg: Registry, period: str = "today", day: str = "") -> dict:
     return activity.dashboard(reg, period=period, day=day, refresh=False)
 
 
 @safe
-@cached(60)
+@cached(120, swr=1800)
 def github(reg: Registry, days: int = 30) -> dict:
     return github_tracker.summary(reg, days=days, refresh=False)

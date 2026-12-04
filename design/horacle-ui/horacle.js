@@ -1,21 +1,51 @@
-/* Horacle UI 1.2.1 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.3.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
-   Aucune requête réseau, pas d'horloge (l'heure est affichée une seule fois, sur le Dashboard).
-   1.2 : le Digest vit dans le Dashboard ; Macro et Recherche côte à côte ; barre plus haute. */
+   1.3 : une copie locale charge d'abord la version vivante servie par l'orchestrateur (:8700/ui/horacle.js et
+   horacle.css) ; elle ne se dessine elle-même que si l'orchestrateur ne répond pas. La barre est donc identique
+   dans toutes les applications, même quand une copie n'a pas été resynchronisée. Investissement et Trading
+   deviennent des menus (Capitalis / Analyses / Doctrine ; PropFirm / Stratégies / Alpha & OOS). */
 (function () {
+  var ORCH = "http://127.0.0.1:8700/";
+  var cs = document.currentScript;
+  var dataApp = cs && cs.dataset ? cs.dataset.app : "";
+  var isLive = !!(cs && cs.src && cs.src.indexOf(ORCH + "ui/horacle.js") === 0);
+  if (!isLive && location.port !== "8700" && dataApp !== "orchestrator" && !window.__horacleEcoTried) {
+    window.__horacleEcoTried = true;
+    var settled = false;
+    var local = function () { if (settled) return; settled = true; boot(dataApp); };
+    var live = document.createElement("script");
+    live.src = ORCH + "ui/horacle.js";
+    if (dataApp) live.setAttribute("data-app", dataApp);
+    live.onload = function () { settled = true; if (!window.__horacleEco) boot(dataApp); };
+    live.onerror = local;
+    setTimeout(local, 1500);
+    var css = document.createElement("link");
+    css.rel = "stylesheet";
+    css.href = ORCH + "ui/horacle.css";
+    (document.head || document.documentElement).appendChild(css);
+    (document.head || document.documentElement).appendChild(live);
+    return;
+  }
+  boot(dataApp);
+
+  function boot(me) {
   if (window.__horacleEco) return;
   window.__horacleEco = true;
-  var ORCH = "http://127.0.0.1:8700/";
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
-    { id: "investissement", label: "Investissement", hash: "investissement", ports: ["3002", "8003"] },
+    { id: "investissement", label: "Investissement", ports: ["3002", "8003"], children: [
+      { id: "capitalis", label: "Capitalis", sub: "portefeuilles", hash: "investissement/capitalis" },
+      { id: "analyses_eq", label: "Analyses", sub: "notes société", hash: "investissement/equity" },
+      { id: "doctrine_inv", label: "Doctrine", sub: "méthode", hash: "investissement/doctrine_invest" },
+    ]},
     { id: "macro", label: "Macro", hash: "macro", ports: ["8000"] },
     { id: "recherche", label: "Recherche", url: "http://127.0.0.1:3001/", ports: ["3001", "8001"] },
     { id: "trading", label: "Trading", children: [
       { id: "propfirm", label: "PropFirm", sub: ":8830 ↗", url: "http://127.0.0.1:8830/", ports: ["8830"] },
       { id: "strategies", label: "Stratégies", sub: ":8050 ↗", url: "http://127.0.0.1:8050/", ports: ["8050"] },
+      { id: "edge", label: "Alpha & OOS", sub: "decay · OOS vierge", hash: "strategies/edge" },
     ]},
     { id: "account", label: "Account", children: [
       { id: "vps", label: "VPS", sub: "Honor & OVH", hash: "vps" },
@@ -26,20 +56,23 @@
     { id: "systeme", label: "Système", hash: "systeme" },
   ];
   // Ancres de l'orchestrateur (anciennes comprises) → id de l'item ou sous-item
-  var ALIAS = { "": "overview", overview: "overview", investissement: "investissement", capitalis: "investissement",
+  var ALIAS = { "": "overview", overview: "overview", investissement: "investissement", capitalis: "capitalis",
+    equity: "analyses_eq", doctrine_invest: "doctrine_inv", edge: "edge",
     macro: "macro", hub: "macro", live: "live", track: "live", fonds_propres: "live",
     strategies: "strategies", thanos: "strategies", proplab: "propfirm", propfirm: "propfirm", recherche: "recherche", research: "recherche",
     vps: "vps", vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     digest: "overview", perso: "perso", os: "perso", apply: "perso", learning: "learning", polyglot: "learning", systeme: "systeme", code: "systeme", journal: "systeme" };
   var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000", capitalis: "3002" };
-  var me = document.currentScript && document.currentScript.dataset.app;
   var port = me && APP_PORT[me] ? APP_PORT[me] : location.port;
   // Sans data-app (Dash charge assets/ tout seul, sans attribut) : l'application se déduit du port, pour que
   // les règles html[data-ho-app="…"] de horacle.css (mise en page, responsive) s'appliquent quand même.
   if (!me) Object.keys(APP_PORT).forEach(function (k) { if (APP_PORT[k] === port) me = k; });
   var inOrch = port === "8700" || me === "orchestrator";
   function current() {
-    if (inOrch) return ALIAS[location.hash.slice(1).split("/")[0]] || "overview";
+    if (inOrch) {
+      var seg = location.hash.slice(1).split("/");
+      return (seg[1] && ALIAS[seg[1]]) || ALIAS[seg[0]] || "overview";
+    }
     var hit = null;
     ITEMS.forEach(function (i) {
       if ((i.ports || []).indexOf(port) >= 0) hit = i.id;
@@ -180,4 +213,5 @@
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", build);
   else build();
+  }
 })();

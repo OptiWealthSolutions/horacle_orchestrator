@@ -70,12 +70,32 @@ function ago(iso) {
 }
 const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR", { day: "2-digit", month: "short" }) : "—");
 
-async function api(path, opts = {}) {
+// Cache des lectures (GET) côté navigateur : revenir sur une vue est instantané, et deux vues qui lisent la même
+// route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
+// toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
+const API_TTL_MS = 30000;
+const API_NOCACHE = /^\/api\/(ecosystem|freshness|vps\/positions|events|refresh(\/|$)|services\/[^/]+\/logs)/;
+const apiCache = new Map();
+const apiClear = () => apiCache.clear();
+async function apiFetch(path, opts) {
   const r = await fetch(path, { headers: { "Content-Type": "application/json" }, ...opts });
   let body = null;
   try { body = await r.json(); } catch { /* corps vide */ }
   if (!r.ok) throw new Error((body && body.detail) || `HTTP ${r.status}`);
   return body;
+}
+async function api(path, opts = {}) {
+  const method = (opts.method || "GET").toUpperCase();
+  if (method !== "GET") {
+    try { return await apiFetch(path, opts); } finally { apiClear(); }
+  }
+  if (API_NOCACHE.test(path) || /[?&]refresh=(1|true)/.test(path)) return apiFetch(path, opts);
+  const hit = apiCache.get(path);
+  if (hit && Date.now() - hit.at < API_TTL_MS) return hit.p;
+  const p = apiFetch(path, opts);
+  apiCache.set(path, { at: Date.now(), p });
+  p.catch(() => apiCache.delete(path));
+  return p;
 }
 const post = (path, body) => api(path, { method: "POST", ...(body ? { body: JSON.stringify(body) } : {}) });
 
@@ -4649,6 +4669,36 @@ function renderNav() {
   if (slot && !slot.id) { slot.id = "summary"; slot.classList.add("ho-status"); paintServices(); }
 }
 
+// Repeint une zone sans la vider à l'écran : une copie inerte de l'ancien contenu reste affichée pendant que la
+// vue se recalcule dessous, puis on échange d'un coup. Pas de squelette, pas de saut de défilement, les blocs
+// <details> ouverts le restent.
+async function softPaint(body, run) {
+  if (!body || !body.isConnected || !body.firstElementChild) return run();
+  const y = window.scrollY;
+  const openDetails = new Set([...body.querySelectorAll("details[open] > summary")].map((x) => x.textContent.trim()));
+  const ghost = body.cloneNode(true);
+  ghost.removeAttribute("id");
+  ghost.querySelectorAll("[id]").forEach((n) => n.removeAttribute("id"));
+  ghost.classList.add("soft-ghost");
+  ghost.setAttribute("aria-hidden", "true");
+  ghost.inert = true;
+  body.before(ghost);
+  body.classList.add("soft-hidden");
+  body.style.top = `${ghost.offsetTop}px`;
+  try {
+    await run();
+  } finally {
+    body.querySelectorAll("details > summary").forEach((sm) => { if (openDetails.has(sm.textContent.trim())) sm.parentElement.open = true; });
+    body.classList.remove("soft-hidden");
+    body.style.top = "";
+    ghost.remove();
+    window.scrollTo(0, y);
+  }
+}
+
+// `render()` reconstruit la section seulement quand on en change. Rappelé sur la même section (après une action,
+// un formulaire, la touche r), il ne repeint que la vue concernée, en place : la page ne « recharge » plus.
+// Changer d'onglet dans une section garde la bannière et l'en-tête et ne peint que le nouvel onglet.
 async function render(opts = {}) {
   const gen = S.renderGen = (S.renderGen || 0) + 1;  // une vue quittée ne peint plus son erreur sur la suivante
   const fail = (box, e) => { if (gen === S.renderGen && box) box.innerHTML = `<div class="note note-bad">${esc(e.message)}</div>`; };
@@ -4657,30 +4707,67 @@ async function render(opts = {}) {
   let [id, part] = (location.hash.slice(1) || "overview").split("/");
   if (ALIAS[id]) { part = id; id = ALIAS[id]; }
   const sec = SECTIONS.find((x) => x.id === id) || SECTIONS[0];
+  const sameSec = S.tab === sec.id && S.painted === sec.id && !opts.hard;
   S.tab = sec.id;
   document.documentElement.dataset.sec = sec.id;  // le Dashboard a ses propres compteurs : la barre ne les répète pas
   renderNav();
   const el = $("#view");
-  el.className = "";
-  void el.offsetWidth; // relance l'animation de fondu
-  el.className = "view";
+  const actEl = S.actEl && S.actEl.isConnected ? S.actEl : null;
+  S.actEl = null;
   if (!sec.parts && !sec.tabs) {
+    if (sameSec) { await softPaint(el, async () => { try { await VIEWS.overview(el, opts); } catch (e) { fail(el, e); } }); return; }
+    S.painted = sec.id;
+    el.className = "";
+    void el.offsetWidth; // relance l'animation de fondu
+    el.className = "view";
     try { await VIEWS.overview(el, opts); } catch (e) { fail(el, e); }
     return;
   }
   if (sec.tabs) {
     const active = sec.tabs.includes(part) ? part : (S.secTab[sec.id] && sec.tabs.includes(S.secTab[sec.id]) ? S.secTab[sec.id] : sec.tabs[0]);
+    const sameTab = sameSec && S.paintedTab === active;
     S.secTab[sec.id] = active;
+    S.paintedTab = active;
+    let body = $("#sec-tab-body", el);
+    if (sameSec && body) {
+      el.querySelectorAll(".subtabs a").forEach((a) => a.classList.toggle("on", a.getAttribute("href") === `#${sec.id}/${active}`));
+      if (sameTab) { await softPaint(body, async () => { try { await VIEWS[active](body, opts); } catch (e) { fail(body, e); } }); return; }
+      body.innerHTML = "";
+      try { await VIEWS[active](body, opts); } catch (e) { fail(body, e); }
+      return;
+    }
+    S.painted = sec.id;
+    el.className = "";
+    void el.offsetWidth;
+    el.className = "view";
     el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
       <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p></div>
       <div class="subtabs"><nav>${sec.tabs.map((x) => `<a href="#${sec.id}/${x}" class="${x === active ? "on" : ""}">${esc(PART_TITLE[x] || x)}</a>`).join("")}</nav></div>
       <div class="subtab-body" id="sec-tab-body"></div>`;
     window.scrollTo(0, 0);
-    const body = $("#sec-tab-body", el);
+    body = $("#sec-tab-body", el);
     try { await VIEWS[active](body, opts); } catch (e) { fail(body, e); }
     return;
   }
   const many = sec.parts.length > 1;
+  if (sameSec && sec.parts.every((x) => $(`#part-${x} .part-body`, el))) {
+    // Une action dans une partie ne repeint que cette partie ; sinon toutes, chacune en place.
+    const hit = actEl && actEl.closest(".part-body");
+    const targets = hit && el.contains(hit) ? [hit.closest(".part").id.replace(/^part-/, "")] : sec.parts;
+    if (!opts.soft && part && sec.parts.includes(part) && many && !actEl) {
+      $(`#part-${part}`)?.scrollIntoView({ block: "start" });
+      return;  // simple saut d'ancre entre parties : rien à recalculer
+    }
+    await Promise.all(targets.map((x) => {
+      const body = $(`#part-${x} .part-body`, el);
+      return softPaint(body, async () => { try { await VIEWS[x](body, opts); } catch (e) { fail(body, e); } });
+    }));
+    return;
+  }
+  S.painted = sec.id;
+  el.className = "";
+  void el.offsetWidth;
+  el.className = "view";
   el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
     <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p>
       ${many ? `<span class="page-jump">${sec.parts.map((x) => `<a href="#${sec.id}/${x}">${esc(PART_TITLE[x])}</a>`).join("")}</span>` : ""}</div>
@@ -4696,6 +4783,7 @@ async function render(opts = {}) {
 
 async function onAction(t) {
   const a = t.dataset.act;
+  S.actEl = t;
   if (a === "goto") { location.hash = t.dataset.tab; return; }
   if (a === "nav") { location.href = t.dataset.url; return; }
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
