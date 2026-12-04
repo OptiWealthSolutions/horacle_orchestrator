@@ -100,6 +100,15 @@ def local_snapshot() -> dict:
     return data
 
 
+DENIED_HTML = """<!doctype html><html lang="fr"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Horacle</title>
+<body style="font:15px -apple-system,system-ui,sans-serif;max-width:420px;margin:48px auto;padding:0 20px;line-height:1.5">
+<b style="letter-spacing:.12em">HORACLE</b><p>Lien de lecture requis.</p>
+<p>Ouvre le lien complet reçu sur Telegram (il se termine par <code>/m?k=…</code>). Une fois ouvert, ce téléphone
+est reconnu un an et l'adresse courte suffit.</p>
+<p style="color:#6e6e73">Sur le Mac : Trading › VPS › Connexion › « Envoyer les liens sur Telegram ».</p></body></html>"""
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):  # pas de journal HTTP sur la console
         pass
@@ -118,9 +127,9 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
-    def _send_html(self, html: str, cookie: str | None = None) -> None:
+    def _send_html(self, html: str, cookie: str | None = None, code: int = 200) -> None:
         b = html.encode("utf-8")
-        self.send_response(200)
+        self.send_response(code)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(b)))
         self.send_header("Cache-Control", "no-store")
@@ -142,17 +151,31 @@ class Handler(BaseHTTPRequestHandler):
                 cookie = v
         vt = CFG.get("view_token") or ""
         if not vt or vt not in (given, cookie):
-            self._send(403, {"ok": False, "error": "lien de lecture requis"})
+            log(f"page mobile refusée : {url.path} ({'jeton faux' if given else 'sans jeton ni cookie'})")
+            if url.path == "/m/data":
+                self._send(403, {"ok": False, "error": "lien de lecture requis"})
+            else:
+                self._send_html(DENIED_HTML, code=403)
             return
         if url.path == "/m/data":
             self._send(200, mobile_data())
         else:
             self._send_html(MOBILE_HTML, cookie=vt if given == vt else None)
 
+    def _redirect(self, to: str) -> None:
+        self.send_response(302)
+        self.send_header("Location", to)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
         url = urllib.parse.urlsplit(self.path)
         if url.path in ("/m", "/m/", "/m/data"):
             self._mobile(url)
+            return
+        if url.path not in ("/health", "/snapshot"):
+            # Adresse tapée à la main (racine, /m oublié) : vers la page mobile, jeton éventuel conservé
+            self._redirect("/m" + (f"?{url.query}" if url.query else ""))
             return
         if not self._auth():
             return
