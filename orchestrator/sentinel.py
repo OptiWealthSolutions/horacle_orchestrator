@@ -150,7 +150,8 @@ $act = New-ScheduledTaskAction -Execute $py -Argument ('"' + $dir + '\vps_sentin
 $trg = New-ScheduledTaskTrigger -AtStartup
 $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
   -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
-$prin = New-ScheduledTaskPrincipal -UserId ("$env:USERDOMAIN\$env:USERNAME") -LogonType S4U -RunLevel Highest
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+$prin = New-ScheduledTaskPrincipal -UserId $me -LogonType S4U -RunLevel Highest
 Register-ScheduledTask -TaskName '{TASK}' -Action $act -Trigger $trg -Settings $set -Principal $prin | Out-Null
 if (-not (Get-NetFirewallRule -DisplayName 'Horacle Sentinel' -ErrorAction SilentlyContinue)) {{
   New-NetFirewallRule -DisplayName 'Horacle Sentinel' -Direction Inbound -Protocol TCP -LocalPort {int(port)} -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
