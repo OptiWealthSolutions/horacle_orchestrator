@@ -506,3 +506,23 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+
+
+@mcp.tool()
+def today_actions() -> dict:
+    """Aujourd'hui : publications du calendrier qui touchent une devise exposée (VPS, desk, thèses actives), plan
+    Capitalis (tranche, reste à placer, plan périmé), points de suivi échus, données périmées, alertes non traitées."""
+    return _get("/api/today")
+
+
+@mcp.tool()
+def alerts_inbox(status: str = "open", limit: int = 50) -> dict:
+    """Boîte d'alertes (squawk, presse, données à fort impact) : status ∈ {open, new, read, done, all}."""
+    return _get("/api/alerts", status=status, limit=limit)
+
+
+@mcp.tool()
+def analysis_scorecard(days: int = 365) -> dict:
+    """Bilan des analyses : chaque thèse face au cours à son terme (juste, faux, neutre, en cours), taux de réussite
+    par instrument, horizon, décision et conviction ; points de suivi par statut ; issues des thèses macro."""
+    return _get("/api/scorecard", days=days)

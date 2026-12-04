@@ -6,6 +6,19 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **G · B · D** — **Aujourd'hui, boîte d'alertes, bilan des analyses, ligne d'état** (`orchestrator/today.py`,
+  `orchestrator/alerts.py`, `orchestrator/scorecard.py`, règles réglables dans `bridges/live.py`, tables `alerts` et
+  `price_marks`, routes `/api/today`, `/api/alerts*`, `/api/scorecard`, outils MCP `today_actions`, `alerts_inbox`,
+  `analysis_scorecard`, barre 1.6). **Dashboard › Aujourd'hui** : publications des 36 h qui touchent une devise exposée
+  (positions MT5 du VPS, trades du desk, thèses actives), plan Capitalis (tranche, reste à placer, plan périmé),
+  points de suivi échus, données périmées, alertes non traitées. **Recherche › Alertes** : chaque alerte du squawk, de
+  la presse et des données à fort impact est gardée (nouvelle, lue, traitée), relevée toutes les 30 s ; règles et
+  sources dans **Réglages › Alertes** (motifs validés, défaut rétablissable). **Macro › Bilan** : chaque thèse avec un
+  sens face au cours à son terme (horizon, à défaut 10 j réglables), zone neutre d'une demi-ATR, niveaux franchis,
+  taux de réussite par instrument, horizon, décision et conviction ; cours du Hub relevés chaque heure. **Ligne
+  d'état** : une seule ligne de pastilles par page (données périmées, positions VPS, alertes nouvelles, état de la
+  page) remplace les bannières et encadrés empilés ; bandeau paysage ramené à 40 px. Le relevé IBKR par TWS / IB
+  Gateway est retiré (le connecteur IBKR de Claude reste la seule voie). Orchestrator · `feature/aujourdhui-alertes-bilan` · Claude.
 - **D · B · G** — **Portefeuille, veille temps réel, Desk recomposé** (`orchestrator/bridges/portfolio.py`,
   `orchestrator/bridges/live.py`, routes `/api/portfolio*` et `/api/live/*`, outils MCP `portfolio_status`,
   `portfolio_holdings_save`, `live_feed`, `economic_calendar`, `web/app.js`, `web/style.css`, barre 1.5).

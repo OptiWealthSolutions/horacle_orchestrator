@@ -9,7 +9,8 @@ Trois sources, toutes en lecture :
 - **Calendrier** : le calendrier économique public de TradingView (publié, consensus, précédent), relu toutes les
   60 s. Le chiffre publié y apparaît dans la minute qui suit la publication.
 
-Les alertes sont une règle de mots-clés fermée (`ALERT_TERMS`) : elles signalent, elles ne notent pas. Une donnée
+Les alertes sont une règle de mots-clés (défaut `ALERT_TERMS`, réglable dans Réglages › Alertes) : elles signalent,
+elles ne notent pas. Une donnée
 publiée sur le squawk (« ACTUAL x (FORECAST y, PREVIOUS z) ») est reprise telle quelle ; l'écart au consensus est
 une soustraction, rien de plus.
 """
@@ -17,6 +18,7 @@ une soustraction, rien de plus.
 from __future__ import annotations
 
 import html
+import json
 import re
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -24,6 +26,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 
+from ..registry import DATA_DIR
 from . import cached, hub, safe
 
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
@@ -43,7 +46,71 @@ ALERT_TERMS: list[tuple[str, str]] = [
     ("crédit", r"DOWNGRADE|DEFAULT|BANKRUPT|CHAPTER 11|LIQUIDITY|BAILOUT|MARGIN CALL"),
     ("urgence", r"BREAKING|EMERGENCY|HALT(ED)?\b|FLASH CRASH|CIRCUIT BREAKER"),
 ]
-_ALERT_RX = [(lab, re.compile(rx, re.IGNORECASE)) for lab, rx in ALERT_TERMS]
+# Règles réglables (Réglages › Alertes) : `data/alert_rules.json` remplace la liste ci-dessus, qui reste le défaut.
+RULES_PATH = DATA_DIR / "alert_rules.json"
+SOURCES = {"squawk": "Squawk (FinancialJuice, Walter Bloomberg)", "presse": "Presse du Hub",
+           "donnees": "Données publiées à fort impact (calendrier)"}
+MAX_RULES, MAX_PATTERN = 40, 300
+_RULES_CACHE: dict = {"mtime": None, "rules": None, "rx": None, "sources": None}
+
+
+def _default_rules() -> list[dict]:
+    return [{"label": lab, "pattern": rx, "on": True} for lab, rx in ALERT_TERMS]
+
+
+def load_rules() -> dict:
+    """Règles et sources d'alerte en vigueur (fichier s'il existe et se lit, sinon le défaut)."""
+    try:
+        mt = RULES_PATH.stat().st_mtime
+    except OSError:
+        mt = None
+    if _RULES_CACHE["rules"] is None or _RULES_CACHE["mtime"] != mt:
+        rules, sources = _default_rules(), dict.fromkeys(SOURCES, True)
+        if mt is not None:
+            try:
+                d = json.loads(RULES_PATH.read_text(encoding="utf-8"))
+                rules = check_rules(d.get("rules"))
+                sources.update({k: bool(v) for k, v in (d.get("sources") or {}).items() if k in SOURCES})
+            except (OSError, ValueError):
+                pass  # fichier illisible ou règle refusée : le défaut s'applique
+        _RULES_CACHE.update(mtime=mt, rules=rules, sources=sources,
+                            rx=[(r["label"], re.compile(r["pattern"], re.IGNORECASE)) for r in rules if r["on"]])
+    return {"rules": _RULES_CACHE["rules"], "sources": _RULES_CACHE["sources"], "custom": mt is not None,
+            "source_labels": SOURCES}
+
+
+def check_rules(rows) -> list[dict]:
+    """Valide une liste de règles {label, pattern, on}. Lève ValueError avec le motif du refus."""
+    if not isinstance(rows, list) or not 0 < len(rows) <= MAX_RULES:
+        raise ValueError(f"liste de 1 à {MAX_RULES} règles attendue")
+    out = []
+    for i, r in enumerate(rows, 1):
+        if not isinstance(r, dict):
+            raise ValueError(f"règle {i} : objet attendu")  # noqa: TRY004 - les appelants attendent ValueError
+        label = str(r.get("label") or "").strip()[:40]
+        pat = str(r.get("pattern") or "").strip()
+        if not label or not pat:
+            raise ValueError(f"règle {i} : étiquette et motif obligatoires")
+        if len(pat) > MAX_PATTERN:
+            raise ValueError(f"règle {i} : motif de {MAX_PATTERN} caractères au plus")
+        try:
+            re.compile(pat, re.IGNORECASE)
+        except re.error as e:
+            raise ValueError(f"règle {i} ({label}) : motif invalide ({e})") from None
+        out.append({"label": label, "pattern": pat, "on": r.get("on", True) is not False})
+    return out
+
+
+def save_rules(rules=None, sources=None, reset: bool = False) -> dict:
+    if reset:
+        RULES_PATH.unlink(missing_ok=True)
+        return {"ok": True, **load_rules()}
+    cur = load_rules()
+    new_rules = check_rules(rules) if rules is not None else cur["rules"]
+    new_src = {**cur["sources"], **{k: bool(v) for k, v in (sources or {}).items() if k in SOURCES}}
+    RULES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    RULES_PATH.write_text(json.dumps({"rules": new_rules, "sources": new_src}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return {"ok": True, **load_rules()}
 _DATA_RX = re.compile(r"ACTUAL\s+([-+]?[\d.,]+)\s*([%KMB]?)\s*\(\s*FORECAST\s+([-+]?[\d.,]+|-)\s*[%KMB]?\s*,\s*PREVIOUS\s+([-+]?[\d.,]+|-)", re.IGNORECASE)
 
 
@@ -58,7 +125,8 @@ def _num(s: str | None) -> float | None:
 
 def tag(title: str) -> dict:
     """Étiquettes d'alerte et donnée publiée lue dans un titre. Pur : testable sans réseau."""
-    tags = [lab for lab, rx in _ALERT_RX if rx.search(title or "")]
+    load_rules()
+    tags = [lab for lab, rx in _RULES_CACHE["rx"] if rx.search(title or "")]
     out: dict = {"tags": tags, "alert": bool(tags), "data": None}
     m = _DATA_RX.search(title or "")
     if m:
@@ -142,6 +210,7 @@ def feed(limit: int = 120, refresh: bool = False) -> dict:
     sq, hf = squawk(refresh=refresh), hub_feed(refresh=refresh)
     seen, items = set(), []
     for x in (sq.get("items") or []) + (hf.get("items") or []):
+        x = {**x, **tag(x.get("title") or "")}  # règles relues à chaque lecture : une modification vaut tout de suite
         k = re.sub(r"\W+", "", (x.get("title") or "").lower())[:90]
         if k in seen:
             continue
@@ -154,7 +223,7 @@ def feed(limit: int = 120, refresh: bool = False) -> dict:
                                    "read_at": sq.get("read_at"), "every_s": 20},
                         "hub": {"ok": hf.get("ok", False), "error": hf.get("error"), "status": hf.get("status"),
                                 "asof": hf.get("asof"), "n_unique": hf.get("n_unique"), "every_s": 120}},
-            "alert_terms": [lab for lab, _ in ALERT_TERMS], "read_at": time.time()}
+            "alert_terms": [r["label"] for r in load_rules()["rules"] if r["on"]], "read_at": time.time()}
 
 
 def _cal_row(x: dict, now: float) -> dict:

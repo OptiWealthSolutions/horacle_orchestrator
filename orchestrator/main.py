@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (
     activity,
+    alerts,
     analyses,
     apply_reminder,
     backups,
@@ -31,9 +32,11 @@ from . import (
     learning,
     refresh,
     registry,
+    scorecard,
     screentime,
     settings,
     store,
+    today,
     track_live,
     vps,
     vps_positions,
@@ -240,6 +243,25 @@ async def _apply_reminder_loop():
         await asyncio.sleep(apply_reminder.EVERY_S)
 
 
+async def _alerts_loop():
+    """Boîte d'alertes : relève le fil toutes les 30 s ; cours des instruments analysés toutes les heures."""
+    await asyncio.sleep(20)
+    last_marks = last_prune = 0.0
+    while True:
+        try:
+            if not PREVIEW:
+                await asyncio.to_thread(alerts.collect)
+                if time.time() - last_marks > 3600:
+                    await asyncio.to_thread(scorecard.record_marks)
+                    last_marks = time.time()
+                if time.time() - last_prune > 86400:
+                    await asyncio.to_thread(store.prune_alerts, alerts.KEEP_DAYS)
+                    last_prune = time.time()
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("alerts")
+        await asyncio.sleep(alerts.EVERY_S)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     store.init()
@@ -251,6 +273,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_telegram_cmd_loop()),
         asyncio.create_task(_apply_reminder_loop()),
         asyncio.create_task(_edge_loop()),
+        asyncio.create_task(_alerts_loop()),
     ]
     try:
         yield
@@ -784,6 +807,58 @@ def live_feed(limit: int = 120, refresh: bool = False):
 @app.get("/api/live/calendar")
 def live_calendar(days_back: int = 1, days_ahead: int = 7, refresh: bool = False):
     return live.calendar(max(0, min(days_back, 7)), max(1, min(days_ahead, 21)), refresh=refresh)
+
+
+# ── Aujourd'hui, boîte d'alertes, bilan des analyses ───────────────────────────────────────────────────────
+@app.get("/api/today")
+def today_view():
+    return today.build()
+
+
+@app.get("/api/alerts")
+def alerts_view(status: str = "open", limit: int = 200, days: int = 14):
+    return alerts.inbox(None if status == "all" else status, limit, days)
+
+
+@app.post("/api/alerts/mark")
+async def alerts_mark(request: Request):
+    """{ids: [..] | absent (toutes celles de where_status), status: new | read | done, where_status?}."""
+    b = await _json(request)
+    if not isinstance(b, dict):
+        raise HTTPException(422, "objet attendu")
+    r = alerts.mark(b.get("ids"), str(b.get("status") or ""), b.get("where_status"))
+    if not r.get("ok"):
+        raise HTTPException(422, r["error"])
+    return r
+
+
+@app.post("/api/alerts/collect")
+def alerts_collect():
+    return alerts.collect()
+
+
+@app.get("/api/alerts/rules")
+def alerts_rules():
+    return {"ok": True, **live.load_rules(), "defaults": live._default_rules()}
+
+
+@app.post("/api/alerts/rules")
+async def alerts_rules_save(request: Request):
+    """{rules?: [{label, pattern, on}], sources?: {squawk, presse, donnees}, reset?: true}."""
+    b = await _json(request)
+    if not isinstance(b, dict):
+        raise HTTPException(422, "objet attendu")
+    try:
+        r = live.save_rules(b.get("rules"), b.get("sources"), bool(b.get("reset")))
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    store.log_event("alerts", "rules", True, "défaut rétabli" if b.get("reset") else f"{len(r['rules'])} règles")
+    return r
+
+
+@app.get("/api/scorecard")
+def scorecard_view(days: int = 365):
+    return scorecard.bilan(max(7, min(days, 3650)))
 
 
 @app.get("/api/capitalis")

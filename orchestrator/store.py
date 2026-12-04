@@ -121,6 +121,29 @@ CREATE TABLE IF NOT EXISTS analysis_watch (
     resolution TEXT,
     resolved_in INTEGER
 );
+-- boîte d'alertes (orchestrator/alerts.py) : une ligne par annonce ou donnée signalée, statut new / read / done
+CREATE TABLE IF NOT EXISTS alerts (
+    id TEXT PRIMARY KEY,
+    ts REAL,
+    source TEXT,
+    kind TEXT,
+    title TEXT NOT NULL,
+    tags TEXT,
+    url TEXT,
+    data TEXT,
+    status TEXT NOT NULL DEFAULT 'new',
+    created_at REAL NOT NULL,
+    updated_at REAL
+);
+CREATE INDEX IF NOT EXISTS alerts_status ON alerts(status, created_at);
+-- cours relevés au Hub (barre 1d) pour juger les analyses à leur terme (orchestrator/scorecard.py)
+CREATE TABLE IF NOT EXISTS price_marks (
+    instrument TEXT NOT NULL,
+    day TEXT NOT NULL,
+    price REAL NOT NULL,
+    read_at REAL NOT NULL,
+    PRIMARY KEY (instrument, day)
+);
 CREATE TABLE IF NOT EXISTS digests (
     day TEXT PRIMARY KEY,
     created_at TEXT NOT NULL,
@@ -1129,3 +1152,87 @@ def set_github_cache(key: str, payload: dict) -> None:
             "INSERT OR REPLACE INTO github_cache(key, fetched_at, payload) VALUES (?,?,?)",
             (key, now, json.dumps(payload, ensure_ascii=False, default=str)),
         )
+
+
+# ── boîte d'alertes ──────────────────────────────────────────────────────────────────────────────────────────
+ALERT_STATUS = ("new", "read", "done")
+
+
+def add_alerts(rows: list[dict]) -> int:
+    """Insère les alertes inconnues (clé = id de l'annonce) ; une alerte déjà vue garde son statut."""
+    if not rows:
+        return 0
+    now = datetime.now(UTC).timestamp()
+    with _LOCK, _connect() as con:
+        before = con.total_changes
+        con.executemany("INSERT OR IGNORE INTO alerts(id, ts, source, kind, title, tags, url, data, created_at) "
+                        "VALUES (?,?,?,?,?,?,?,?,?)",
+                        [(r["id"], r.get("ts"), r.get("source"), r.get("kind"), r["title"][:1000],
+                          json.dumps(r.get("tags") or [], ensure_ascii=False), r.get("url"),
+                          json.dumps(r.get("data"), ensure_ascii=False) if r.get("data") else None, now) for r in rows])
+        return con.total_changes - before
+
+
+def _alert_row(r: sqlite3.Row) -> dict:
+    d = dict(r)
+    d["tags"] = json.loads(d.get("tags") or "[]")
+    d["data"] = json.loads(d["data"]) if d.get("data") else None
+    return d
+
+
+def alerts(status: str | None = None, limit: int = 200, days: int = 14) -> list[dict]:
+    q, args = "SELECT * FROM alerts WHERE created_at >= ?", [(datetime.now(UTC) - timedelta(days=days)).timestamp()]
+    if status == "open":
+        q += " AND status != 'done'"
+    elif status:
+        q += " AND status = ?"
+        args.append(status)
+    with _connect() as con:
+        rows = con.execute(q + " ORDER BY COALESCE(ts, created_at) DESC LIMIT ?", (*args, limit)).fetchall()
+    return [_alert_row(r) for r in rows]
+
+
+def alert_counts(days: int = 14) -> dict:
+    with _connect() as con:
+        rows = con.execute("SELECT status, COUNT(*) FROM alerts WHERE created_at >= ? GROUP BY status",
+                           ((datetime.now(UTC) - timedelta(days=days)).timestamp(),)).fetchall()
+    out = dict.fromkeys(ALERT_STATUS, 0)
+    out.update({r[0]: r[1] for r in rows})
+    return out
+
+
+def set_alert_status(ids: list[str] | None, status: str, where_status: str | None = None) -> int:
+    """Change le statut d'alertes nommées, ou de toutes celles d'un statut (ids None)."""
+    now = datetime.now(UTC).timestamp()
+    with _LOCK, _connect() as con:
+        if ids is None:
+            cur = con.execute("UPDATE alerts SET status=?, updated_at=? WHERE status=?", (status, now, where_status or "new"))
+        else:
+            cur = con.executemany("UPDATE alerts SET status=?, updated_at=? WHERE id=?", [(status, now, i) for i in ids])
+        return cur.rowcount
+
+
+def prune_alerts(keep_days: int = 60) -> int:
+    with _LOCK, _connect() as con:
+        return con.execute("DELETE FROM alerts WHERE created_at < ?",
+                           ((datetime.now(UTC) - timedelta(days=keep_days)).timestamp(),)).rowcount
+
+
+# ── cours relevés pour le bilan des analyses ───────────────────────────────────────────────────────────────
+def add_price_mark(instrument: str, day: str, price: float) -> None:
+    with _LOCK, _connect() as con:
+        con.execute("INSERT INTO price_marks(instrument, day, price, read_at) VALUES (?,?,?,?) "
+                    "ON CONFLICT(instrument, day) DO UPDATE SET price=excluded.price, read_at=excluded.read_at",
+                    (instrument, day, price, datetime.now(UTC).timestamp()))
+
+
+def price_marks(instruments: list[str] | None = None) -> dict[str, dict[str, float]]:
+    q, args = "SELECT instrument, day, price FROM price_marks", []
+    if instruments:
+        q += f" WHERE instrument IN ({','.join('?' * len(instruments))})"
+        args = list(instruments)
+    out: dict[str, dict[str, float]] = {}
+    with _connect() as con:
+        for r in con.execute(q, args):
+            out.setdefault(r[0], {})[r[1]] = r[2]
+    return out

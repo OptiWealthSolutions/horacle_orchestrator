@@ -7,15 +7,15 @@
 const SECTIONS = [
   { id: "overview", label: "Dashboard" },
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk du jour avec les zones, thèses, daily et weekly macro" },
-  { id: "recherche", label: "Recherche", tabs: ["veille", "research"], scene: "research", sub: "annonces et calendrier en temps réel, Research Platform : articles, banques centrales, arXiv" },
+  { id: "recherche", label: "Recherche", tabs: ["veille", "alertes", "research"], scene: "research", sub: "annonces et calendrier en temps réel, boîte d'alertes, Research Platform : articles, banques centrales, arXiv" },
   { id: "trading", label: "Trading", tabs: ["track", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["activity", "apply"], scene: "apply", sub: "productivité (temps par projet, écran, livrables) et candidatures" },
   { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "PolyGlot FR→EN/ES et futurs modules" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
-  { id: "reglages", label: "Réglages", tabs: ["general", "variables", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, surveillance des services, code et branches, Horacle OS", hidden: true },
+  { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
-const PART_TITLE = { veille: "Temps réel", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
+const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
   activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
@@ -78,7 +78,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
 const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
-const API_NOCACHE = /^\/api\/(ecosystem|freshness|vps\/positions|events|refresh(\/|$)|services\/[^/]+\/logs)/;
+const API_NOCACHE = /^\/api\/(ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
 async function apiFetch(path, opts) {
@@ -407,12 +407,17 @@ function osClock() {
 VIEWS.overview = async (el, opts = {}) => {
   el.innerHTML = `<div class="os-bar"><div><div class="os-time" id="os-time"></div><div class="os-date" id="os-date"></div></div>
       <div class="os-stats" id="os-stats"></div></div>
+    ${stSlot()}
+    <section id="ov-today" class="ov-today"><div class="skeleton">Lecture de la journée…</div></section>
     <section id="ov-digest" class="ov-digest"><div class="skeleton">Lecture du digest…</div></section>
     <div class="block-head"><h3>Serveurs</h3><span class="muted">projets de l'écosystème et tâches de fond</span><span class="refresh-state" id="ov-refresh"></span></div>
     <div data-tiles></div>
     <div style="height:22px"></div><div id="ov-journal"></div>`;
   osClock();
+  paintStatus();
   S.timers.push(setInterval(osClock, 1000));
+  loadToday(el);
+  S.timers.push(setInterval(() => { if (!document.hidden) loadToday(el); }, 60000));
   paintTiles();
   const loadFacts = async () => {
     try { S.facts = await api("/api/facts"); paintTiles(); } catch { /* tuiles sans chiffres */ }
@@ -1308,7 +1313,7 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["desk", "Desk"], ["theses", "Thèses"], ["daily", "Daily macro"], ["weekly", "Weekly macro"]];
+const MACRO_TABS = [["desk", "Desk"], ["theses", "Thèses"], ["daily", "Daily macro"], ["weekly", "Weekly macro"], ["bilan", "Bilan"]];
 // rapport du Hub rangé sous Daily macro ; fil des analyses et guide de lecture rangés sous Thèses (vue unique)
 // le scoreboard vit dans le desk (rail « Zones monétaires ») ; le détail des modèles reste sous #macro/modeles
 const MACRO_HIDDEN = { hubdaily: "daily", analyses: "theses", guide: "theses", modeles: "desk", scoreboard: "desk" };
@@ -2365,13 +2370,14 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
   const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
   S.macroTab = tab === "modeles" ? "desk" : tab;
   const onTab = MACRO_HIDDEN[tab] || tab;
-  if (["desk", "analyses", "daily", "weekly", "theses", "guide"].includes(tab)) {
+  if (["desk", "analyses", "daily", "weekly", "theses", "guide", "bilan"].includes(tab)) {
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
       <div class="subtabs-right">${rightHtml}</div></div>`;
     const selId = location.hash.slice(1).split("/")[2];
     if (tab === "daily" || tab === "weekly") return macroNoteView(el, nav, tab, selId);
     if (tab === "theses") return macroThesesView(el, nav, selId && decodeURIComponent(selId));
     if (tab === "guide") return macroGuideView(el, nav);
+    if (tab === "bilan") return scorecardView(el, nav);
     return tab === "desk" ? deskView(el, nav) : analysesView(el, nav, selId);
   }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
@@ -4582,6 +4588,15 @@ VIEWS.portefeuille = async (el, { refresh = false } = {}) => {
     <td class="r nowrap muted">${l.price != null ? `${num(l.price, 2)} ${esc(l.currency || "")}` : "—"}${l.max_price ? `<div class="meta">prix max ${num(l.max_price, 0)}</div>` : ""}</td>
     <td class="muted">${esc(l.source || "")}</td>
     <td class="nowrap r">${PF.acc !== "tous" ? btn("Déclarer", { act: "pf-line", symbol: l.symbol, target: l.target_eur }, "btn-ghost btn-xs") : ""}</td></tr>`;
+  const srcs = [...new Set(accs.map((x) => x.holdings_source).filter(Boolean))];
+  const asofs = accs.map((x) => x.holdings_asof).filter(Boolean).sort();
+  setPageStatus([
+    { key: "pf-plan", label: "Plan Capitalis", value: `du ${esc(p.date || "—")}${p.stale ? " · plan du mois absent" : ""}`, tone: p.stale ? "warn" : "",
+      detail: p.stale ? `Le plan mensuel suivant n'est pas encore produit dans Capitalis. Les cibles ci-dessous sont celles du ${esc(p.date)} (clôtures ${esc(p.month)}). <a href="#investissement/capitalis">Capitalis</a>` : "" },
+    { key: "pf-hold", label: "Détenu", tone: noHold ? "warn" : "pos",
+      value: noHold ? "non relevé" : `${esc(srcs.join(", "))} · ${esc(asofs[asofs.length - 1] || "")}`,
+      detail: noHold ? `Aucun détenu enregistré. Déclarer une poche achetée (bouton par poche, compte choisi), ou faire relever le compte par un agent : connecteur IBKR de Claude puis outil MCP <span class="mono">portfolio_holdings_save</span>.` : "" },
+  ].map((x) => (x.detail === "" ? { ...x, detail: null } : x)));
   $("#v-body", el).outerHTML = `<div id="v-body">
     <div class="pf-plan">
       <div><span>Quadrant</span><b>${esc(p.quadrant_label || "—")}</b><i>plan du ${esc(p.date || "—")} · clôtures ${esc(p.month || "—")}</i></div>
@@ -4590,8 +4605,6 @@ VIEWS.portefeuille = async (el, { refresh = false } = {}) => {
       <div><span>Tranches satellites</span><b>${int((p.tranche_dates || []).length)}</b><i>${esc((p.tranche_dates || []).map((x) => x.slice(5)).join(" · "))}</i></div>
       <div><span>Veille</span><b>${esc((d.veille || {}).date || "—")}</b><i>${int(((d.veille || {}).items || []).length)} constats</i></div>
     </div>
-    ${p.stale ? `<div class="note note-warn">Plan de ${esc(p.month)} : le plan mensuel suivant n'est pas encore produit dans Capitalis. Les cibles ci-dessous sont celles du ${esc(p.date)}.</div>` : ""}
-    ${noHold ? `<div class="note note-info">Aucun détenu enregistré. Déclarez une poche achetée (bouton par poche, compte choisi) ou faites relever le compte par un agent : connecteur IBKR puis outil MCP <span class="mono">portfolio_holdings_save</span>.</div>` : ""}
     <div class="pf-bar"><div class="seg">${[["tous", `Tous · ${num(accs.reduce((s, x) => s + x.capital_eur, 0), 0)} €`], ...accs.map((x) => [x.name, `${x.name} · ${num(x.capital_eur, 0)} €`])].map(([k, l]) => `<button data-act="pf-acc" data-acc="${esc(k)}" class="${PF.acc === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
       <span class="muted">détenu ${a.holdings_asof ? `au ${esc(a.holdings_asof)}` : "non relevé"}</span></div>
     ${kpis([["Capital", eur(cap), PF.acc === "tous" ? `${int(accs.length)} comptes` : esc(PF.acc)],
@@ -5782,6 +5795,198 @@ VIEWS.vps = async (el, opts = {}) => {
   await VIEWS[sub](box, opts);
 };
 
+// ── ligne d'état : une seule ligne de pastilles par page ───────────────────────────────────────────────────
+// État global (données périmées, positions VPS, alertes nouvelles) et état de la page (posé par la vue avec
+// setPageStatus). Une pastille qui a un détail l'ouvre sous la ligne ; une pastille qui a une adresse y mène.
+// Rien d'affiché quand tout va bien : la ligne disparaît.
+S.stGlobal = {};
+S.stPage = [];
+S.stOpen = null;
+function stPill(p) {
+  const on = S.stOpen === p.key;
+  const inner = `<span class="st-dot"></span><span class="st-lab">${esc(p.label)}</span>${p.value != null && p.value !== "" ? `<b>${p.value}</b>` : ""}`;
+  const cls = `st-pill ${p.tone || ""}${on ? " on" : ""}`;
+  const title = p.title ? ` title="${esc(p.title)}"` : "";
+  if (p.detail) return `<button class="${cls}" data-act="st-open" data-key="${esc(p.key)}"${title}>${inner}<i>${on ? "fermer" : "détail"}</i></button>`;
+  if (p.href) return `<a class="${cls}" href="${esc(p.href)}"${title}>${inner}</a>`;
+  return `<span class="${cls}"${title}>${inner}</span>`;
+}
+function paintStatus() {
+  const host = $("#st-line");
+  if (!host) return;
+  const pills = [...S.stPage, ...Object.values(S.stGlobal).filter(Boolean)];
+  if (S.stOpen && !pills.some((p) => p.key === S.stOpen && p.detail)) S.stOpen = null;
+  const open = pills.find((p) => p.key === S.stOpen);
+  host.hidden = !pills.length;
+  setHtml(host, `<div class="st-pills">${pills.map(stPill).join("")}</div>${open ? `<div class="st-detail">${open.detail}</div>` : ""}`);
+}
+function setPageStatus(pills) { S.stPage = (pills || []).filter(Boolean); paintStatus(); }
+const stSlot = () => `<div class="st-line" id="st-line" hidden></div>`;
+
+// Alertes nouvelles : pastille globale, relue toutes les 30 s
+async function pollAlertCount() {
+  clearTimeout(S.alertCountTimer);
+  try {
+    const d = await apiFetch("/api/alerts?status=new&limit=1&days=2");
+    const n = (d.counts || {}).new || 0;
+    S.stGlobal.alerts = n ? { key: "alerts", label: "Alertes nouvelles", value: int(n), tone: "warn", href: "#recherche/alertes" } : null;
+    paintStatus();
+  } catch { /* orchestrateur en redémarrage */ }
+  S.alertCountTimer = setTimeout(pollAlertCount, 30000);
+}
+
+// ── Aujourd'hui : ce qui demande une action dans la journée (Dashboard) ───────────────────────────────────
+const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["suivi", "Points de suivi échus"],
+  ["capitalis", "Plan Capitalis"], ["donnees", "Données périmées"], ["alertes", "Alertes non traitées"]];
+function todayHtml(d) {
+  if (!d || d.ok === false) return `<div class="note note-bad">Aujourd'hui indisponible : ${esc((d && d.error) || "—")}</div>`;
+  const P = d.parts || {};
+  const expo = Object.entries(d.exposures || {});
+  const row = (x) => `<li class="td-it ${esc(x.level || "")}${x.ts ? " has-t" : ""}">
+      ${x.ts ? `<span class="td-when">${lvTime(x.ts)}</span>` : ""}
+      <div class="td-main"><a class="td-title" href="${esc(x.href || "#")}">${esc(x.title)}</a>${x.detail ? `<div class="td-detail">${esc(x.detail)}</div>` : ""}</div>
+      ${x.kind === "alerte" ? `<span class="td-acts">${x.url ? link(x.url, "source") : ""}${btn("Traitée", { act: "al-mark", ids: x.id, status: "done" }, "btn-ghost btn-xs")}</span>` : ""}</li>`;
+  const groups = TD_PARTS.map(([k, label]) => {
+    const p = P[k] || { items: [] };
+    const n = k === "alertes" ? ((p.counts || {}).new || 0) : p.items.length;
+    if (!n && p.ok !== false) return "";
+    const more = k === "alertes" && n > p.items.length ? `<li class="td-more"><a href="#recherche/alertes">${int(n - p.items.length)} de plus dans la boîte d'alertes</a></li>` : "";
+    return `<section class="td-group"><h4>${esc(label)}<span>${int(n)}</span></h4>
+      ${p.ok === false ? `<div class="note note-warn">Source illisible : ${esc(p.error || "—")}</div>` : ""}
+      <ul class="td-list">${p.items.map(row).join("")}${more}</ul></section>`;
+  }).filter(Boolean);
+  return `<div class="block-head"><h3>Aujourd'hui</h3><span class="muted">${d.n ? `${int(d.n)} point${d.n > 1 ? "s" : ""} à traiter` : "rien à traiter"} · exposition : ${expo.length ? expo.map(([c, w]) => `<b title="${esc(w.join(" · "))}">${esc(c)}</b>`).join(" ") : "aucune position ni thèse active"}</span>
+      <span class="refresh-state">${btn("Relire", { act: "td-reload" }, "btn-ghost btn-sm")}</span></div>
+    ${groups.length ? `<div class="td-grid">${groups.join("")}</div>` : `<div class="empty">Aucune publication sur tes devises dans les 36 h, aucun point de suivi échu, données à jour, aucune alerte en attente.</div>`}`;
+}
+async function loadToday(el) {
+  const host = $("#ov-today", el || document);
+  if (!host) return;
+  const d = await apiFetch("/api/today").catch((e) => ({ ok: false, error: e.message }));
+  setHtml(host, todayHtml(d));
+}
+
+// ── Recherche › Alertes : boîte d'alertes (nouvelle, lue, traitée) ────────────────────────────────────────
+const AL = { status: "open" };
+const AL_FILTERS = [["open", "À traiter"], ["new", "Nouvelles"], ["read", "Lues"], ["done", "Traitées"], ["all", "Toutes"]];
+const AL_BADGE = { new: ["nouvelle", "warn"], read: ["lue", ""], done: ["traitée", "ink"] };
+function alItem(x) {
+  const [lab, cls] = AL_BADGE[x.status] || [x.status, ""];
+  const dt = x.data;
+  const data = dt && dt.actual != null ? `<span class="lv-data">publié <b>${lvVal(dt.actual, dt.unit)}</b>${dt.forecast != null ? ` · consensus ${lvVal(dt.forecast, dt.unit)}` : ""} ${lvSurp(dt.surprise, dt.unit)}</span>` : "";
+  return `<li class="lv-it al-it ${esc(x.status)}">
+    <span class="lv-t" title="${esc(x.ts ? new Date(x.ts * 1000).toLocaleString("fr-FR") : "")}">${lvTime(x.ts)}<div class="faint">${esc(x.ts ? new Date(x.ts * 1000).toLocaleDateString("fr-FR", { day: "2-digit", month: "2-digit" }) : "")}</div></span>
+    <div class="lv-main"><div class="lv-title">${link(x.url, esc(x.title))}</div>
+      <div class="lv-meta"><span class="badge ${cls}">${esc(lab)}</span><span class="lv-src ${x.kind === "squawk" ? "sq" : ""}">${esc(x.source || "")}</span>${(x.tags || []).map((t) => `<span class="lv-tag">${esc(t)}</span>`).join("")}${data}</div></div>
+    <span class="al-acts">${x.status === "new" ? btn("Lue", { act: "al-mark", ids: x.id, status: "read" }, "btn-ghost btn-xs") : ""}
+      ${x.status !== "done" ? btn("Traitée", { act: "al-mark", ids: x.id, status: "done" }, "btn-ghost btn-xs") : btn("Rouvrir", { act: "al-mark", ids: x.id, status: "read" }, "btn-ghost btn-xs")}</span></li>`;
+}
+VIEWS.alertes = async (el) => {
+  if (!$("#al-body", el)) el.innerHTML = `<div id="al-body" class="skeleton">Lecture de la boîte d'alertes…</div>`;
+  const d = await apiFetch(`/api/alerts?status=${AL.status}&limit=300&days=14`).catch((e) => ({ ok: false, error: e.message }));
+  const body = $("#al-body", el);
+  if (!body) return;
+  body.className = "";
+  if (d.ok === false) { body.innerHTML = failed(d, "Boîte d'alertes"); return; }
+  const c = d.counts || {};
+  setPageStatus([{ key: "al-rules", label: "Règles", value: "Réglages › Alertes", href: "#reglages/alertes" },
+    { key: "al-every", label: "Relevé", value: `toutes les ${int(d.every_s)} s` }]);
+  setHtml(body, `${kpis([["Nouvelles", int(c.new), "14 derniers jours", c.new ? "warn" : ""], ["Lues", int(c.read), "à traiter ou à classer"],
+      ["Traitées", int(c.done), "classées"]], "kpi-grid-3")}
+    <div class="seg-row"><div class="seg">${AL_FILTERS.map(([k, l]) => `<button data-act="al-filter" data-status="${k}" class="${AL.status === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+      <span>${c.new ? btn("Tout marquer lu", { act: "al-mark-all", status: "read", where: "new" }, "btn-ghost btn-sm") : ""}
+        ${btn("Classer les lues", { act: "al-mark-all", status: "done", where: "read" }, "btn-ghost btn-sm")}
+        ${btn("Relever maintenant", { act: "al-collect" }, "btn btn-sm")}</span></div>
+    ${card(`${AL_FILTERS.find(([k]) => k === AL.status)[1]} · ${int(d.items.length)}`, d.items.length ? `<ul class="lv-list al-list">${d.items.map(alItem).join("")}</ul>` : `<div class="empty">Rien dans ce filtre.</div>`,
+      { tag: "squawk, presse du Hub, données à fort impact · règles réglables" })}`);
+};
+
+// ── Réglages › Alertes : règles de mots-clés et sources ───────────────────────────────────────────────────
+VIEWS.alert_rules = async (el) => {
+  const d = await apiFetch("/api/alerts/rules").catch((e) => ({ ok: false, error: e.message }));
+  if (d.ok === false) { el.innerHTML = failed(d, "Règles d'alerte"); return; }
+  S.alRules = d.rules.map((r) => ({ ...r }));
+  const paint = () => {
+    el.innerHTML = `<div class="note note-info">Une annonce du squawk ou de la presse devient une alerte quand son titre répond à une règle active (expression régulière, sans tenir compte de la casse). Les modifications valent tout de suite, sans redémarrage. ${d.custom ? "Règles personnalisées en vigueur." : "Règles par défaut en vigueur."}</div>
+      ${card("Sources", `<div class="ar-src">${Object.entries(d.source_labels).map(([k, l]) => `<label><input type="checkbox" data-src="${esc(k)}" ${d.sources[k] ? "checked" : ""}> ${esc(l)}</label>`).join("")}</div>`, { tag: "ce qui peut créer une alerte" })}
+      ${card("Règles", `<div class="tbl-wrap"><table class="tbl ar-tbl"><thead><tr><th>Active</th><th>Étiquette</th><th>Motif</th><th></th></tr></thead><tbody>
+        ${S.alRules.map((r, i) => `<tr data-i="${i}"><td><input type="checkbox" data-f="on" ${r.on ? "checked" : ""}></td>
+          <td><input class="input" data-f="label" value="${esc(r.label)}" maxlength="40"></td>
+          <td><input class="input mono" data-f="pattern" value="${esc(r.pattern)}" maxlength="300"></td>
+          <td>${btn("Retirer", { act: "ar-del", i }, "btn-ghost btn-xs")}</td></tr>`).join("")}</tbody></table></div>
+        <div class="ar-bar">${btn("Ajouter une règle", { act: "ar-add" }, "btn-ghost btn-sm")}<span style="flex:1"></span>
+          ${d.custom ? btn("Rétablir le défaut", { act: "ar-reset" }, "btn-ghost btn-sm") : ""}${btn("Enregistrer", { act: "ar-save" }, "btn btn-sm")}</div>`, { tag: `${int(S.alRules.length)} règles · ${int(S.alRules.filter((r) => r.on).length)} actives` })}
+      ${card("Essai", `<div class="ar-try"><input class="input" id="ar-try" placeholder="Coller un titre, par exemple : FED HOLDS RATES STEADY, POWELL SAYS…"><div id="ar-try-out" class="muted">Les règles ci-dessus, appliquées par le navigateur (même motif, moteur JavaScript).</div></div>`)}`;
+    const sync = () => el.querySelectorAll(".ar-tbl tr[data-i]").forEach((tr) => {
+      const r = S.alRules[+tr.dataset.i];
+      tr.querySelectorAll("[data-f]").forEach((inp) => { r[inp.dataset.f] = inp.type === "checkbox" ? inp.checked : inp.value; });
+    });
+    el.oninput = (e) => {
+      if (e.target.closest(".ar-tbl")) sync();
+      const q = $("#ar-try", el)?.value || "";
+      const out = $("#ar-try-out", el);
+      if (!q || !out) return;
+      const hits = S.alRules.filter((r) => r.on).filter((r) => { try { return new RegExp(r.pattern, "i").test(q); } catch { return false; } });
+      out.innerHTML = hits.length ? `Alerte : ${hits.map((r) => `<span class="lv-tag">${esc(r.label)}</span>`).join(" ")}` : "Aucune règle ne répond : pas d'alerte.";
+    };
+    el.onchange = (e) => { if (e.target.closest(".ar-tbl")) sync(); };
+  };
+  S.alRulesPaint = paint;
+  S.alRulesEl = el;
+  S.alSources = () => Object.fromEntries([...el.querySelectorAll("[data-src]")].map((x) => [x.dataset.src, x.checked]));
+  paint();
+};
+
+// ── Macro › Bilan : chaque thèse face au cours à son terme ────────────────────────────────────────────────
+const SC_OUT = { juste: "pos", faux: "neg", neutre: "", "en cours": "warn", "sans cours au terme": "" };
+function scTally(rows, label) {
+  return table([label, ">Jugées", ">Justes", ">Fausses", ">Neutres", ">En cours", ">Taux de réussite"], rows.map((t) => `<tr>
+    <td><b>${esc(String(t.key).replace(/_/g, " "))}</b></td><td class="r">${int(t.judged)}</td><td class="r pos">${int(t.juste)}</td>
+    <td class="r neg">${int(t.faux)}</td><td class="r">${int(t.neutre)}</td><td class="r">${int(t.en_cours)}</td>
+    <td class="r"><b>${t.hit_rate == null ? "—" : pct(t.hit_rate, 0)}</b></td></tr>`), "Aucune analyse jugeable.");
+}
+async function scorecardView(el, nav) {
+  el.innerHTML = `${nav("")}<div id="sc-body" class="skeleton">Lecture des analyses et des cours…</div>`;
+  const d = await apiFetch("/api/scorecard").catch((e) => ({ ok: false, error: e.message }));
+  const body = $("#sc-body", el);
+  if (!body) return;
+  body.className = "";
+  if (d.ok === false) { body.innerHTML = failed(d, "Bilan des analyses"); return; }
+  const open = d.rows.filter((r) => r.outcome === "en cours").length;
+  const W = d.watch || {};
+  const wst = ["confirmed", "invalidated", "expired", "dropped", "open", "pending"];
+  const WL = { confirmed: "confirmés", invalidated: "infirmés", expired: "caducs", dropped: "abandonnés", open: "ouverts", pending: "en attente" };
+  const mo = d.macro_outcomes || {};
+  body.innerHTML = `${kpis([["Taux de réussite", d.hit_rate == null ? "—" : pct(d.hit_rate, 0), `${int(d.n_judged)} analyse${d.n_judged > 1 ? "s" : ""} jugée${d.n_judged > 1 ? "s" : ""} à terme`, d.hit_rate == null ? "" : d.hit_rate >= 0.5 ? "pos" : "neg"],
+      ["Analyses suivies", int(d.n), `${int(open)} en cours · thèses et revues avec un sens`],
+      ["Terme par défaut", `${int(d.horizon_days)} j`, `sans date d'horizon · <a href="#reglages/variables">réglable</a>`],
+      ["Cours relevés", int(d.n_marks), "barre 1d du Hub, une fois par heure"]], "kpi-grid-4")}
+    <div class="sc-grid">
+      ${card("Par instrument", scTally(d.by_instrument, "Instrument"))}
+      ${card("Par horizon", scTally(d.by_horizon, "Horizon"))}
+      ${card("Par décision", scTally(d.by_decision, "Décision"), { tag: "NE PAS PRENDRE : juste si le marché est allé contre le sens écarté" })}
+      ${card("Par conviction", scTally(d.by_conviction, "Conviction"))}
+    </div>
+    ${card("Analyses", table(["Jour", "Instrument", "Décision", "Sens", ">Cours", "Terme", ">Mouvement", "Verdict", "Lecture"], d.rows.map((r) => `<tr>
+      <td class="nowrap">${esc(r.day)}</td><td><b class="mono">${esc(r.instrument)}</b></td><td>${esc(String(r.decision).replace(/_/g, " ").toLowerCase())}${r.conviction ? `<div class="meta">${esc(r.conviction)}</div>` : ""}</td>
+      <td class="${r.direction === "long" ? "pos" : "neg"}">${esc(r.direction)}</td><td class="r nowrap">${num(r.price, 5)}</td>
+      <td class="nowrap">${esc(r.horizon)}<div class="meta">${int(r.horizon_days)} j</div></td>
+      <td class="r nowrap ${r.move_pct > 0 ? "pos" : r.move_pct < 0 ? "neg" : ""}">${r.move_pct == null ? "—" : `${r.move_pct > 0 ? "+" : ""}${num(r.move_pct, 2)} %`}<div class="meta">${r.mark_day ? `au ${esc(r.mark_day)}` : ""} · neutre ±${num(r.band_pct, 2)} %</div></td>
+      <td><span class="badge ${SC_OUT[r.outcome] || ""}">${esc(r.outcome)}</span></td><td class="muted">${esc(r.reading || (r.outcome === "en cours" ? "terme non atteint : mouvement à ce jour" : ""))}</td></tr>`), "Aucune thèse avec un sens et un cours enregistré."), { tag: "mouvement signé par le sens étudié" })}
+    <div class="sc-grid">
+      ${card("Points de suivi", Object.keys(W).length ? table(["Type", ...wst.map((s) => `>${WL[s]}`)], Object.entries(W).map(([k, v]) => `<tr><td><b>${esc(k)}</b></td>${wst.map((s) => `<td class="r">${int(v[s] || 0)}</td>`).join("")}</tr>`)) : `<div class="empty">Aucun point de suivi.</div>`, { tag: "statuts posés par les analyses suivantes" })}
+      ${card("Thèses macro closes", Object.keys(mo).length ? kpis(Object.entries(mo).map(([k, v]) => [k, int(v)])) : `<div class="empty">Aucune thèse macro close pour l'instant.</div>`, { tag: "issue déclarée à la clôture" })}
+    </div>
+    <details class="sc-rule"><summary>Règle de jugement</summary><ul>
+      <li>Seules les thèses et revues qui ont un sens (long ou short) et un cours d'enregistrement sont jugées ; PAS DE THÈSE ne l'est pas.</li>
+      <li>Terme : la date d'horizon de l'analyse, à défaut ${int(d.horizon_days)} jours après son enregistrement.</li>
+      <li>Cours au terme : le premier cours connu à cette date ou après (relevé quotidien du Hub, cours d'une analyse suivante, cours du jour).</li>
+      <li>Zone neutre : la moitié de l'ATR journalier en % (Hub), à défaut ${num(d.neutral_floor, 1)} %.</li>
+      <li>PRENDRE et ATTENDRE : justes au-delà de la zone neutre dans le sens annoncé ; avec des niveaux, le premier franchi sur les cours relevés (objectif 1 ou stop) l'emporte.</li>
+      <li>NE PAS PRENDRE : refus juste si le marché est allé contre le sens écarté, coûteux s'il est allé dans ce sens.</li>
+      <li>Taux de réussite = justes / (justes + fausses). Un comptage, pas une note.</li></ul></details>`;
+}
+
 // ── routage, actions ──────────────────────────────────────────────────────────
 // La barre est celle de l'écosystème (design/horacle-ui/horacle.js), identique dans toutes les applications.
 // L'orchestrateur n'y ajoute que l'état global, dans son emplacement de droite.
@@ -5835,6 +6040,7 @@ async function render(opts = {}) {
   if (part === "vps" && sub && VPS_TABS.includes(sub)) S.vpsTab = sub;
   const sec = SECTIONS.find((x) => x.id === id) || SECTIONS[0];
   const sameSec = S.tab === sec.id && S.painted === sec.id && !opts.hard;
+  if (!sameSec) { S.stPage = []; S.stOpen = null; }
   S.tab = sec.id;
   document.documentElement.dataset.sec = sec.id;  // le Dashboard a ses propres compteurs : la barre ne les répète pas
   renderNav();
@@ -5853,6 +6059,7 @@ async function render(opts = {}) {
   if (sec.tabs) {
     const active = sec.tabs.includes(part) ? part : (S.secTab[sec.id] && sec.tabs.includes(S.secTab[sec.id]) ? S.secTab[sec.id] : sec.tabs[0]);
     const sameTab = sameSec && S.paintedTab === active;
+    if (!sameTab) { S.stPage = []; S.stOpen = null; paintStatus(); }
     S.secTab[sec.id] = active;
     S.paintedTab = active;
     let body = $("#sec-tab-body", el);
@@ -5870,7 +6077,8 @@ async function render(opts = {}) {
     el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
       <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p></div>
       <div class="subtabs"><nav>${sec.tabs.map((x) => `<a href="#${sec.id}/${x}" class="${x === active ? "on" : ""}">${esc(PART_TITLE[x] || x)}</a>`).join("")}</nav></div>
-      <div class="subtab-body" id="sec-tab-body"></div>`;
+      ${stSlot()}<div class="subtab-body" id="sec-tab-body"></div>`;
+    paintStatus();
     window.scrollTo(0, 0);
     body = $("#sec-tab-body", el);
     try { await VIEWS[active](body, opts); } catch (e) { fail(body, e); }
@@ -5898,7 +6106,8 @@ async function render(opts = {}) {
   el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
     <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p>
       ${many ? `<span class="page-jump">${sec.parts.map((x) => `<a href="#${sec.id}/${x}">${esc(PART_TITLE[x])}</a>`).join("")}</span>` : ""}</div>
-    ${sec.parts.map((x) => `<section class="part" id="part-${x}">${many ? `<h3 class="part-title">${esc(PART_TITLE[x])}</h3>` : ""}<div class="part-body"></div></section>`).join("")}`;
+    ${stSlot()}${sec.parts.map((x) => `<section class="part" id="part-${x}">${many ? `<h3 class="part-title">${esc(PART_TITLE[x])}</h3>` : ""}<div class="part-body"></div></section>`).join("")}`;
+  paintStatus();
   if (part && sec.parts.includes(part)) $(`#part-${part}`)?.scrollIntoView({ block: "start" });
   else window.scrollTo(0, 0);
   await Promise.all(sec.parts.map(async (x) => {
@@ -5912,6 +6121,11 @@ async function onAction(t) {
   const a = t.dataset.act;
   S.actEl = t;
   if (a === "goto") { location.hash = t.dataset.tab; return; }
+  if (a === "st-open") { S.stOpen = S.stOpen === t.dataset.key ? null : t.dataset.key; paintStatus(); return; }
+  if (a === "al-filter") { AL.status = t.dataset.status; render(); return; }
+  if (a === "td-reload") { loadToday(); return; }
+  if (a === "ar-add") { S.alRules.push({ label: "", pattern: "", on: true }); S.alRulesPaint(); return; }
+  if (a === "ar-del") { S.alRules.splice(+t.dataset.i, 1); S.alRulesPaint(); return; }
   if (a === "nav") { location.href = t.dataset.url; return; }
   if (a === "open") { window.open(t.dataset.url, "_blank", "noopener"); return; }
   if (a === "log") { S.logSvc = t.dataset.id; location.hash = "reglages/surveillance"; return; }
@@ -5964,6 +6178,22 @@ async function onAction(t) {
       render();
     } else if (a === "pf-acc") {
       PF.acc = t.dataset.acc;
+      render();
+    } else if (a === "al-mark" || a === "al-mark-all") {
+      const r = await post("/api/alerts/mark", a === "al-mark" ? { ids: [t.dataset.ids], status: t.dataset.status }
+        : { status: t.dataset.status, where_status: t.dataset.where });
+      if (a === "al-mark-all") toast(`${int(r.updated)} alerte(s) ${t.dataset.status === "done" ? "classées" : "marquées lues"}`);
+      pollAlertCount();
+      if ($("#ov-today")) loadToday(); else render();
+    } else if (a === "al-collect") {
+      const r = await post("/api/alerts/collect");
+      toast(r.ok === false ? r.error : `${int(r.new)} nouvelle(s) alerte(s) sur ${int(r.seen)} signalées`, r.ok === false);
+      pollAlertCount();
+      render();
+    } else if (a === "ar-save" || a === "ar-reset") {
+      if (a === "ar-reset" && !confirm("Rétablir les règles d'alerte par défaut ?")) return;
+      await post("/api/alerts/rules", a === "ar-reset" ? { reset: true } : { rules: S.alRules, sources: S.alSources() });
+      toast(a === "ar-reset" ? "Règles par défaut rétablies" : "Règles d'alerte enregistrées");
       render();
     } else if (a === "pf-pocket" || a === "pf-line") {
       const pf = S.pf && S.pf.a;
@@ -6144,24 +6374,20 @@ if (!location.hash) { const st = lsGet("horacle.start", ""); if (st) history.rep
 // ── garde de fraîcheur : bannière rouge sur toutes les pages dès qu'une source est périmée ──────────────────
 async function pollStale() {
   clearTimeout(S.staleTimer);
-  const bar = $("#stale-bar");
   try {
     const f = await api("/api/freshness");
     const bad = f.stale || [], warn = f.warnings || [];
-    if (!bar) return;
-    if (!bad.length) { bar.hidden = true; bar.innerHTML = ""; }
-    else {
-      const open = bar.querySelector("details")?.open;
-      const age = (i) => (i.age_h != null ? ` · ${num(i.age_h, 0)} h${i.threshold_h ? ` / seuil ${num(i.threshold_h, 0)} h` : ""}` : "");
-      bar.hidden = false;
-      bar.innerHTML = `<details ${open ? "open" : ""}><summary><b>Données périmées : ${int(bad.length)} source${bad.length > 1 ? "s" : ""}</b>
-        <span>${bad.map((i) => esc(i.label)).join(" · ")}</span>
-        ${(f.critical || []).length ? `<em>bloque le desk</em>` : ""}<i>vérifié ${esc(ago(f.checked_at))} · ${int(warn.length)} dégradée${warn.length > 1 ? "s" : ""}</i></summary>
-        <ul>${bad.map((i) => `<li><b>${esc(i.project)} · ${esc(i.label)}</b> <span class="mono">${esc(i.id)}</span> : ${esc(i.status || "")}${age(i)}${i.detail ? ` · ${esc(i.detail)}` : ""}
+    const age = (i) => (i.age_h != null ? ` · ${num(i.age_h, 0)} h${i.threshold_h ? ` / seuil ${num(i.threshold_h, 0)} h` : ""}` : "");
+    S.stGlobal.stale = !bad.length ? null : {
+      key: "stale", label: "Données périmées", tone: "neg",
+      value: `${int(bad.length)} source${bad.length > 1 ? "s" : ""}${(f.critical || []).length ? " · bloque le desk" : ""}`,
+      title: bad.map((i) => i.label).join(" · "),
+      detail: `<ul class="st-ul">${bad.map((i) => `<li><b>${esc(i.project)} · ${esc(i.label)}</b> <span class="mono">${esc(i.id)}</span> : ${esc(i.status || "")}${age(i)}${i.detail ? ` · ${esc(i.detail)}` : ""}
           <div>Où corriger : ${esc(i.fix || "—")}</div></li>`).join("")}</ul>
-        ${warn.length ? `<div class="stale-warn">Dégradées (ne bloquent pas) : ${warn.map((i) => `${esc(i.label)}${i.detail ? ` (${esc(String(i.detail).slice(0, 80))})` : ""}`).join(" · ")}</div>` : ""}
-      </details>`;
-    }
+        ${warn.length ? `<div class="muted">Dégradées (ne bloquent pas) : ${warn.map((i) => `${esc(i.label)}${i.detail ? ` (${esc(String(i.detail).slice(0, 80))})` : ""}`).join(" · ")}</div>` : ""}
+        <div class="muted">vérifié ${esc(ago(f.checked_at))}</div>`,
+    };
+    paintStatus();
   } catch { /* orchestrateur en redémarrage : on réessaie */ }
   S.staleTimer = setTimeout(pollStale, 60000);
 }
@@ -6169,7 +6395,6 @@ async function pollStale() {
 // ── positions MT5 VPS : notification sur toutes les pages si au moins une position est ouverte ─────────────
 async function pollVpsPositions() {
   clearTimeout(S.vpsPosTimer);
-  const bar = $("#vps-pos-bar");
   try {
     const d = await api("/api/vps/positions");
     const pos = d.positions || [];
@@ -6182,24 +6407,18 @@ async function pollVpsPositions() {
       }
     }
     S.vpsPosTickets = tickets;
-    if (bar) {
-      if (!pos.length) {
-        bar.hidden = true;
-        bar.innerHTML = "";
-      } else {
-        const open = bar.querySelector("details")?.open;
-        const totalPnl = pos.reduce((s, p) => s + (Number(p.profit) || 0), 0);
-        const pnlStr = `${totalPnl >= 0 ? "+" : ""}${num(totalPnl, 2)} $`;
-        const totEq = d.totals?.equity ?? d.account?.equity;
-        const eq = totEq != null ? ` · équité ${num(totEq, 2)} $` : "";
-        bar.hidden = false;
-        bar.innerHTML = `<details ${open ? "open" : ""}><summary><b>VPS MT5 : ${int(pos.length)} position${pos.length > 1 ? "s" : ""} ouverte${pos.length > 1 ? "s" : ""}</b>
-          <span>${pos.slice(0, 3).map((p) => `[${esc(p.account_label || p.node_id || "VPS")}] ${esc(p.symbol)} ${esc(p.type)} ${num(p.volume, 2)} (${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} $)`).join(" · ")}${pos.length > 3 ? ` · +${pos.length - 3}` : ""}</span>
-          <i>PnL ${esc(pnlStr)}${esc(eq)} · vérifié ${esc(ago(d.checked_at))}</i></summary>
-          <ul>${pos.map((p) => `<li><b>[${esc(p.account_label || p.node_id || "VPS")} #${esc(p.account_login || "—")}] ${esc(p.symbol)}</b> · ${esc(p.type)} ${num(p.volume, 2)} · entrée ${esc(p.price_open)} → ${esc(p.price_current)} · SL ${esc(p.sl || "—")} / TP ${esc(p.tp || "—")} · <b>${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} $</b> <span class="mono">#${esc(p.ticket)}</span>${p.comment ? ` · ${esc(p.comment)}` : ""}</li>`).join("")}</ul>
-        </details>`;
-      }
+    if (!pos.length) S.stGlobal.vps = null;
+    else {
+      const totalPnl = pos.reduce((s, p) => s + (Number(p.profit) || 0), 0);
+      const totEq = d.totals?.equity ?? d.account?.equity;
+      S.stGlobal.vps = {
+        key: "vps", label: "VPS MT5", tone: totalPnl >= 0 ? "pos" : "neg",
+        value: `${int(pos.length)} position${pos.length > 1 ? "s" : ""} · ${totalPnl >= 0 ? "+" : ""}${num(totalPnl, 2)} $`,
+        detail: `<ul class="st-ul">${pos.map((p) => `<li><b>[${esc(p.account_label || p.node_id || "VPS")} #${esc(p.account_login || "—")}] ${esc(p.symbol)}</b> · ${esc(p.type)} ${num(p.volume, 2)} · entrée ${esc(p.price_open)} → ${esc(p.price_current)} · SL ${esc(p.sl || "—")} / TP ${esc(p.tp || "—")} · <b>${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} $</b> <span class="mono">#${esc(p.ticket)}</span>${p.comment ? ` · ${esc(p.comment)}` : ""}</li>`).join("")}</ul>
+          <div class="muted">${totEq != null ? `équité ${num(totEq, 2)} $ · ` : ""}vérifié ${esc(ago(d.checked_at))} · <a href="#trading/track">comptes live</a></div>`,
+      };
     }
+    paintStatus();
   } catch { /* orchestrateur en redémarrage : on réessaie */ }
   S.vpsPosTimer = setTimeout(pollVpsPositions, 60000);
 }
@@ -6210,5 +6429,6 @@ async function pollVpsPositions() {
   await pollEco();
   pollStale();
   pollVpsPositions();
+  pollAlertCount();
   render();
 })();
