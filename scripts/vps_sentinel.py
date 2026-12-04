@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -36,6 +37,7 @@ HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "config.json"
 LOG = HERE / "sentinel.log"
 PROBE = Path(r"C:\HoracleVPS\scripts\mt5_positions.py")
+BRIEF = HERE / "brief.json"
 BEAT_S = 30
 SNAP_TTL = 20
 WATCH_S = 60
@@ -44,6 +46,8 @@ MAC_PRIORITY = 0
 _lock = threading.Lock()
 _beats: dict[str, float] = {}  # membre → dernier battement reçu (epoch)
 _snap: dict = {"at": 0.0, "data": None}
+_all: dict = {"at": 0.0, "data": None}
+_brief: dict = {"data": None, "at": None}
 _state = {"leader": False, "since": None, "offset": None, "known": None, "started": time.time(), "handled": 0,
           "last_error": None}
 
@@ -114,7 +118,42 @@ class Handler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _send_html(self, html: str, cookie: str | None = None) -> None:
+        b = html.encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(b)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        if cookie:
+            self.send_header("Set-Cookie", f"hk={cookie}; Max-Age=31536000; Path=/m; HttpOnly; SameSite=Strict")
+        self.end_headers()
+        self.wfile.write(b)
+
+    def _mobile(self, url) -> None:
+        """Page mobile en lecture seule : jeton de lecture dans l'adresse (une fois) puis cookie."""
+        q = urllib.parse.parse_qs(url.query)
+        given = (q.get("k") or [""])[0]
+        cookie = ""
+        for part in (self.headers.get("Cookie") or "").split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "hk":
+                cookie = v
+        vt = CFG.get("view_token") or ""
+        if not vt or vt not in (given, cookie):
+            self._send(403, {"ok": False, "error": "lien de lecture requis"})
+            return
+        if url.path == "/m/data":
+            self._send(200, mobile_data())
+        else:
+            self._send_html(MOBILE_HTML, cookie=vt if given == vt else None)
+
     def do_GET(self):
+        url = urllib.parse.urlsplit(self.path)
+        if url.path in ("/m", "/m/", "/m/data"):
+            self._mobile(url)
+            return
         if not self._auth():
             return
         if self.path == "/health":
@@ -132,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
             return
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            d = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+            d = json.loads(self.rfile.read(min(n, 300_000)) or b"{}")
             who = str(d.get("from") or "")[:20]
         except (ValueError, json.JSONDecodeError):
             self._send(400, {"ok": False})
@@ -140,6 +179,8 @@ class Handler(BaseHTTPRequestHandler):
         if who and who != CFG["node_id"]:
             with _lock:
                 _beats[who] = time.time()
+        if who == "mac" and isinstance(d.get("brief"), dict):
+            set_brief(d["brief"])
         self._send(200, health())
 
 
@@ -210,6 +251,63 @@ def send(text: str, silent: bool = False) -> None:
         tg("sendMessage", {"chat_id": CFG["chat_id"], "text": text[:4000], "disable_notification": silent})
     except Exception as e:
         log(f"envoi Telegram : {e}")
+
+
+def set_brief(b: dict) -> None:
+    """Infos importantes envoyées par le Mac (Aujourd'hui, alertes, publications) : gardées pour la page mobile."""
+    with _lock:
+        _brief.update(data=b, at=time.time())
+    try:
+        BRIEF.write_text(json.dumps({"at": _brief["at"], "data": b}, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
+def load_brief() -> None:
+    try:
+        d = json.loads(BRIEF.read_text(encoding="utf-8"))
+        _brief.update(data=d.get("data"), at=d.get("at"))
+    except (OSError, ValueError):
+        pass
+
+
+def all_snapshots_cached() -> list[dict]:
+    with _lock:
+        if _all["data"] is not None and time.time() - _all["at"] < SNAP_TTL:
+            return _all["data"]
+    data = all_snapshots()
+    with _lock:
+        _all.update(at=time.time(), data=data)
+    return data
+
+
+def mobile_data() -> dict:
+    """Comptes, positions et infos importantes, à plat pour la page mobile. Chiffres de MT5 tels quels."""
+    accounts, positions, offline = [], [], []
+    for s in all_snapshots_cached():
+        if not s.get("instances"):
+            offline.append({"label": s.get("label"), "error": str(s.get("error") or "")[:120]})
+            continue
+        for inst in s["instances"]:
+            acc, term, today = inst.get("account") or {}, inst.get("terminal") or {}, inst.get("today") or {}
+            accounts.append({"node": s.get("label"), "login": acc.get("login"), "type": acc.get("account_type"),
+                             "currency": acc.get("currency") or "USD", "balance": acc.get("balance"),
+                             "equity": acc.get("equity"), "floating": acc.get("profit"),
+                             "realized_today": today.get("realized_pnl"), "opened": today.get("opened_count"),
+                             "closed": today.get("closed_count"), "connected": term.get("connected"),
+                             "autotrading": term.get("trade_allowed"), "ok": inst.get("ok"),
+                             "error": None if inst.get("ok") else str(inst.get("error") or "")[:120]})
+            for p in inst.get("positions") or []:
+                positions.append({"node": s.get("label"), "login": acc.get("login"), **{k: p.get(k) for k in (
+                    "symbol", "type", "volume", "price_open", "price_current", "sl", "tp", "profit", "time", "ticket")}})
+    with _lock:
+        brief, brief_at = _brief["data"], _brief["at"]
+    return {"ok": True, "node": CFG["node_id"], "label": CFG.get("label"), "leader": _state["leader"], "mac": mac_txt(),
+            "now": time.time(), "accounts": accounts, "positions": positions, "offline": offline,
+            "totals": {"equity": sum(float(a["equity"] or 0) for a in accounts),
+                       "balance": sum(float(a["balance"] or 0) for a in accounts),
+                       "floating": sum(float(p["profit"] or 0) for p in positions), "n_positions": len(positions)},
+            "brief": brief, "brief_age_s": None if brief_at is None else round(time.time() - brief_at)}
 
 
 def all_snapshots() -> list[dict]:
@@ -403,7 +501,11 @@ def beat_loop() -> None:
         time.sleep(BEAT_S)
 
 
+MOBILE_HTML = (HERE / "mobile.html").read_text(encoding="utf-8") if (HERE / "mobile.html").exists() else "<p>mobile.html absent</p>"
+
+
 def main() -> None:
+    load_brief()
     log(f"démarrage veille {CFG['node_id']} (priorité {CFG['priority']}, écoute {CFG['bind']}:{CFG['listen_port']})")
     srv = ThreadingHTTPServer((CFG["bind"], int(CFG["listen_port"])), Handler)
     for fn in (beat_loop, telegram_loop, watch_loop):

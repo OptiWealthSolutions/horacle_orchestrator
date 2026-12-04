@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Horacle">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<title>Horacle</title>
+<style>
+  :root { --bg: #fff; --ink: #111; --muted: #6e6e73; --line: #e5e5e5; --pos: #0a5bd8; --neg: #d70015; --warn: #b26b00; --soft: #f5f5f7; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #000; --ink: #f5f5f7; --muted: #98989d; --line: #2c2c2e; --pos: #4c8dff; --neg: #ff453a; --warn: #ffb340; --soft: #111; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+         padding: env(safe-area-inset-top) 14px calc(24px + env(safe-area-inset-bottom)); -webkit-text-size-adjust: 100%; }
+  header { display: flex; align-items: baseline; justify-content: space-between; padding: 14px 0 10px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 13px; letter-spacing: 0.14em; }
+  header span { font-size: 12px; color: var(--muted); }
+  h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 22px 0 8px; }
+  .big { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); margin-top: 14px; }
+  .big div { background: var(--bg); padding: 10px 12px; }
+  .big small { display: block; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .big b { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .pos { color: var(--pos); } .neg { color: var(--neg); } .warn { color: var(--warn); } .muted { color: var(--muted); }
+  .row { border-top: 1px solid var(--line); padding: 10px 0; }
+  .row:last-child { border-bottom: 1px solid var(--line); }
+  .l1 { display: flex; justify-content: space-between; gap: 10px; font-weight: 600; }
+  .l2 { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tag { font-size: 10.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; padding: 1px 5px; border: 1px solid currentColor; margin-left: 6px; }
+  .it { border-left: 2px solid var(--line); padding: 6px 0 6px 10px; margin: 6px 0; font-size: 14px; }
+  .it.warn { border-left-color: var(--warn); } .it.neg { border-left-color: var(--neg); }
+  .it small { display: block; color: var(--muted); font-size: 12px; }
+  .empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
+  footer { margin-top: 26px; font-size: 11.5px; color: var(--muted); }
+  button { font: inherit; font-size: 13px; background: var(--bg); color: var(--ink); border: 1px solid var(--ink); padding: 6px 12px; border-radius: 0; }
+</style>
+</head>
+<body>
+<header><b>HORACLE</b><span id="st">lecture…</span></header>
+<div class="big" id="tot"></div>
+<h2>Positions</h2><div id="pos"><div class="empty">…</div></div>
+<h2>Comptes</h2><div id="acc"><div class="empty">…</div></div>
+<h2>À savoir</h2><div id="brief"><div class="empty">…</div></div>
+<footer id="ft"></footer>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const n = (v, d = 2) => (v == null || isNaN(v) ? "—" : Number(v).toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d }));
+const sg = (v, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : ""}${n(v, d)}`);
+const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
+const hm = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "");
+function paint(d) {
+  const t = d.totals;
+  $("st").textContent = `${d.label} · Mac ${d.mac}`;
+  $("tot").innerHTML = `<div><small>Équité</small><b>${n(t.equity, 0)}</b></div><div><small>Flottant</small><b class="${cls(t.floating)}">${sg(t.floating)}</b></div>
+    <div><small>Solde</small><b>${n(t.balance, 0)}</b></div><div><small>Positions</small><b>${t.n_positions}</b></div>`;
+  $("pos").innerHTML = d.positions.length ? d.positions.sort((a, b) => (b.time || 0) - (a.time || 0)).map((p) => `<div class="row">
+      <div class="l1"><span>${esc(p.symbol)} <span class="${p.type === "BUY" ? "pos" : "neg"}">${esc(p.type)}</span> ${n(p.volume)}</span><span class="${cls(p.profit)}">${sg(p.profit)}</span></div>
+      <div class="l2"><span>${esc(p.node)} #${esc(p.login)}</span><span>${esc(p.price_open)} → ${esc(p.price_current)}</span></div>
+      <div class="l2"><span>SL ${p.sl ? esc(p.sl) : "—"} · TP ${p.tp ? esc(p.tp) : "—"}</span><span>${p.time ? new Date(p.time * 1000).toLocaleString("fr-FR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : ""}</span></div></div>`).join("")
+    : `<div class="empty">Aucune position ouverte.</div>`;
+  $("acc").innerHTML = d.accounts.map((a) => `<div class="row">
+      <div class="l1"><span>${esc(a.node)} <span class="muted">#${esc(a.login)} ${esc(a.type || "")}</span></span><span>${n(a.equity)}</span></div>
+      <div class="l2"><span>solde ${n(a.balance)} · flottant <span class="${cls(a.floating)}">${sg(a.floating)}</span></span><span>jour <span class="${cls(a.realized_today)}">${sg(a.realized_today)}</span></span></div>
+      <div class="l2"><span>${a.connected ? "broker OK" : '<span class="neg">broker coupé</span>'} · ${a.autotrading ? "AutoTrading oui" : '<span class="warn">AutoTrading non</span>'}</span><span>${a.opened ?? 0} ouv. / ${a.closed ?? 0} clô.</span></div>
+      ${a.error ? `<div class="l2 neg">${esc(a.error)}</div>` : ""}</div>`).join("")
+    + d.offline.map((o) => `<div class="row"><div class="l1"><span>${esc(o.label)}</span><span class="neg">hors ligne</span></div><div class="l2"><span>${esc(o.error)}</span></div></div>`).join("")
+    || `<div class="empty">Aucun compte lu.</div>`;
+  const b = d.brief;
+  if (!b) { $("brief").innerHTML = `<div class="empty">Le Mac n'a encore rien transmis.</div>`; }
+  else {
+    const today = (b.today || []).slice(0, 8).map((x) => `<div class="it ${esc(x.level)}">${esc(x.title)}${x.detail ? `<small>${esc(x.detail)}</small>` : ""}</div>`).join("");
+    const ev = (b.events || []).slice(0, 6).map((e) => `<div class="it ${e.importance === 1 ? "warn" : ""}">${hm(e.ts)} · ${esc(e.ccy)} · ${esc(e.title)}${e.forecast != null ? `<small>consensus ${esc(e.forecast)}${esc(e.unit || "")}</small>` : ""}</div>`).join("");
+    const al = (b.alerts || []).slice(0, 6).map((x) => `<div class="it">${esc(x.title)}<small>${hm(x.ts)} · ${esc(x.source || "")}</small></div>`).join("");
+    $("brief").innerHTML = (today || "") + (ev ? `<h2>Publications</h2>${ev}` : "") + (al ? `<h2>Alertes · ${b.alerts_new || 0} nouvelles</h2>${al}` : "")
+      || `<div class="empty">Rien d'important.</div>`;
+  }
+  $("ft").innerHTML = `Lecture seule · relu ${new Date(d.now * 1000).toLocaleTimeString("fr-FR")}${d.brief_age_s != null ? ` · infos du Mac il y a ${d.brief_age_s < 120 ? `${d.brief_age_s} s` : `${Math.round(d.brief_age_s / 60)} min`}` : ""} · <button onclick="load()">Relire</button>`;
+}
+async function load() {
+  try {
+    const r = await fetch("/m/data", { credentials: "same-origin", cache: "no-store" });
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    paint(await r.json());
+  } catch (e) { $("st").textContent = `injoignable (${e.message})`; }
+}
+if (location.search) history.replaceState(null, "", "/m");  // le jeton quitte l'adresse : il vit dans le cookie
+load();
+setInterval(() => { if (!document.hidden) load(); }, 30000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

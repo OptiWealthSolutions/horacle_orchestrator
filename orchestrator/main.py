@@ -1326,6 +1326,11 @@ def vps_sentinel_deploy(node_id: str):
     return r
 
 
+@app.post("/api/vps/sentinel/send_links")
+def vps_sentinel_send_links():
+    return sentinel.send_links()
+
+
 @app.post("/api/vps/sentinel/uninstall/{node_id}")
 def vps_sentinel_uninstall(node_id: str):
     r = sentinel.uninstall(node_id)
