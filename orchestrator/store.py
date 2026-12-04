@@ -246,6 +246,45 @@ CREATE TABLE IF NOT EXISTS github_cache (
     fetched_at REAL NOT NULL,
     payload TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS polyglot_articles (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL UNIQUE,
+    domain TEXT NOT NULL,
+    importance TEXT NOT NULL DEFAULT 'Solide',
+    why_to_read TEXT NOT NULL DEFAULT '',
+    url_fr TEXT NOT NULL DEFAULT '',
+    url_en TEXT NOT NULL DEFAULT '',
+    url_es TEXT NOT NULL DEFAULT '',
+    prompt_en TEXT NOT NULL DEFAULT '',
+    prompt_es TEXT NOT NULL DEFAULT '',
+    current_step TEXT NOT NULL DEFAULT 'fr',
+    chosen_lang TEXT,
+    status TEXT NOT NULL DEFAULT 'NEW',
+    review_count INTEGER NOT NULL DEFAULT 0,
+    next_review TEXT,
+    source TEXT NOT NULL DEFAULT 'curated_new',
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pg_status ON polyglot_articles(status, next_review);
+CREATE TABLE IF NOT EXISTS polyglot_evaluations (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    article_id INTEGER NOT NULL,
+    lang TEXT NOT NULL,
+    oral_score INTEGER NOT NULL,
+    written_score INTEGER NOT NULL,
+    day_key TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_pg_eval_day ON polyglot_evaluations(day_key);
+CREATE TABLE IF NOT EXISTS polyglot_vocab (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    word TEXT NOT NULL,
+    translation TEXT NOT NULL,
+    lang TEXT NOT NULL DEFAULT 'en',
+    article_id INTEGER,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+);
 """
 
 

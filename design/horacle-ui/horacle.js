@@ -13,19 +13,24 @@
     { id: "investissement", label: "Investissement", hash: "investissement", ports: ["3002", "8003"] },
     { id: "macro", label: "Macro", hash: "macro", ports: ["8000"] },
     { id: "recherche", label: "Recherche", url: "http://127.0.0.1:3001/", ports: ["3001", "8001"] },
-    { id: "live", label: "Live", hash: "live" },
-    { id: "strategies", label: "Stratégies", url: "http://127.0.0.1:8050/", ports: ["8050"] },
-    { id: "propfirm", label: "PropFirm", url: "http://127.0.0.1:8830/", ports: ["8830"] },
-    { id: "vps", label: "VPS", hash: "vps" },
+    { id: "trading", label: "Trading", children: [
+      { id: "propfirm", label: "PropFirm", sub: ":8830 ↗", url: "http://127.0.0.1:8830/", ports: ["8830"] },
+      { id: "strategies", label: "Stratégies", sub: ":8050 ↗", url: "http://127.0.0.1:8050/", ports: ["8050"] },
+    ]},
+    { id: "account", label: "Account", children: [
+      { id: "vps", label: "VPS", sub: "Honor & OVH", hash: "vps" },
+      { id: "live", label: "Live", sub: "Track Record", hash: "live" },
+    ]},
     { id: "perso", label: "Perso", hash: "perso", ports: ["8002", "5173"] },
+    { id: "learning", label: "Learning", hash: "learning" },
     { id: "systeme", label: "Système", hash: "systeme" },
   ];
-  // Ancres de l'orchestrateur (anciennes comprises) → section de la barre
+  // Ancres de l'orchestrateur (anciennes comprises) → id de l'item ou sous-item
   var ALIAS = { "": "overview", overview: "overview", investissement: "investissement", capitalis: "investissement",
     macro: "macro", hub: "macro", live: "live", track: "live", fonds_propres: "live",
-    strategies: "strategies", thanos: "strategies", proplab: "propfirm", recherche: "recherche", research: "recherche",
+    strategies: "strategies", thanos: "strategies", proplab: "propfirm", propfirm: "propfirm", recherche: "recherche", research: "recherche",
     vps: "vps", vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
-    digest: "overview", perso: "perso", os: "perso", apply: "perso", systeme: "systeme", code: "systeme", journal: "systeme" };
+    digest: "overview", perso: "perso", os: "perso", apply: "perso", learning: "learning", polyglot: "learning", systeme: "systeme", code: "systeme", journal: "systeme" };
   var APP_PORT = { orchestrator: "8700", thanos: "8050", proplab: "8830", research: "3001", apply: "8002", hub: "8000", capitalis: "3002" };
   var me = document.currentScript && document.currentScript.dataset.app;
   var port = me && APP_PORT[me] ? APP_PORT[me] : location.port;
@@ -35,8 +40,12 @@
   var inOrch = port === "8700" || me === "orchestrator";
   function current() {
     if (inOrch) return ALIAS[location.hash.slice(1).split("/")[0]] || "overview";
-    var hit = ITEMS.find(function (i) { return (i.ports || []).indexOf(port) >= 0; });
-    return hit ? hit.id : "";
+    var hit = null;
+    ITEMS.forEach(function (i) {
+      if ((i.ports || []).indexOf(port) >= 0) hit = i.id;
+      (i.children || []).forEach(function (c) { if ((c.ports || []).indexOf(port) >= 0) hit = c.id; });
+    });
+    return hit || "";
   }
   function href(i) {
     if (i.url) return i.url;
@@ -49,16 +58,99 @@
     bar.setAttribute("role", "navigation");
     bar.setAttribute("aria-label", "Écosystème Horacle");
     var html = '<a class="ho-mark" href="' + (inOrch ? "#overview" : ORCH) + '" title="Horacle Orchestrator"><i></i>HORACLE</a><span class="ho-eco-sep"></span><nav class="ho-eco-nav">';
-    ITEMS.forEach(function (i) { html += '<a href="' + href(i) + '" data-ho-item="' + i.id + '">' + i.label + "</a>"; });
+    ITEMS.forEach(function (i) {
+      if (i.children && i.children.length) {
+        html += '<div class="ho-dd" data-ho-group="' + i.id + '">' +
+          '<button type="button" class="ho-dd-btn" data-ho-item="' + i.id + '" aria-expanded="false">' +
+          '<span>' + i.label + '</span><span class="ho-dd-chev">▾</span></button></div>';
+      } else {
+        html += '<a href="' + href(i) + '" data-ho-item="' + i.id + '">' + i.label + "</a>";
+      }
+    });
     html += '</nav><span class="ho-eco-right" data-ho-slot></span>';
     bar.innerHTML = html;
     document.body.insertBefore(bar, document.body.firstChild);
+
+    // Menus déroulants flottants (évite tout rognage par overflow-x: auto de .ho-eco)
+    var menus = {};
+    var closeAll = function () {
+      bar.querySelectorAll(".ho-dd.open").forEach(function (d) {
+        d.classList.remove("open");
+        var b = d.querySelector(".ho-dd-btn");
+        if (b) b.setAttribute("aria-expanded", "false");
+      });
+      Object.keys(menus).forEach(function (k) { menus[k].classList.remove("open"); });
+    };
+    var openGroup = function (id) {
+      var wrap = bar.querySelector('.ho-dd[data-ho-group="' + id + '"]');
+      var m = menus[id];
+      if (!wrap || !m) return;
+      var wasOpen = m.classList.contains("open");
+      closeAll();
+      if (wasOpen) return;
+      var rect = wrap.getBoundingClientRect();
+      m.style.top = Math.round(rect.bottom) + "px";
+      m.style.left = Math.round(Math.min(rect.left, window.innerWidth - 200)) + "px";
+      m.classList.add("open");
+      wrap.classList.add("open");
+      var b = wrap.querySelector(".ho-dd-btn");
+      if (b) b.setAttribute("aria-expanded", "true");
+    };
+    ITEMS.forEach(function (i) {
+      if (!i.children || !i.children.length) return;
+      var menu = document.createElement("div");
+      menu.className = "ho-dd-menu";
+      menu.setAttribute("data-ho-menu", i.id);
+      menu.innerHTML = i.children.map(function (c) {
+        return '<a href="' + href(c) + '" data-ho-sub="' + c.id + '"><span>' + c.label + '</span>' +
+          (c.sub ? '<span class="ho-dd-sub">' + c.sub + "</span>" : "") + "</a>";
+      }).join("");
+      document.body.appendChild(menu);
+      menus[i.id] = menu;
+      var wrap = bar.querySelector('.ho-dd[data-ho-group="' + i.id + '"]');
+      var timer = null;
+      var enter = function () {
+        if (timer) { clearTimeout(timer); timer = null; }
+        if (!menu.classList.contains("open")) openGroup(i.id);
+      };
+      var leave = function () {
+        timer = setTimeout(function () {
+          if (!menu.matches(":hover") && !wrap.matches(":hover")) closeAll();
+        }, 120);
+      };
+      wrap.addEventListener("mouseenter", enter);
+      wrap.addEventListener("mouseleave", leave);
+      menu.addEventListener("mouseenter", enter);
+      menu.addEventListener("mouseleave", leave);
+      wrap.querySelector(".ho-dd-btn").addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        openGroup(i.id);
+      });
+      menu.addEventListener("click", function () { closeAll(); });
+    });
+    document.addEventListener("click", function (ev) {
+      if (!bar.contains(ev.target) && !ev.target.closest(".ho-dd-menu")) closeAll();
+    });
+    document.addEventListener("keydown", function (ev) { if (ev.key === "Escape") closeAll(); });
+    window.addEventListener("scroll", closeAll, { passive: true });
+
     var mark = function () {
       var cur = current();
+      var groupMap = {};
+      ITEMS.forEach(function (i) {
+        (i.children || []).forEach(function (c) { groupMap[c.id] = i.id; });
+      });
+      var activeGroup = groupMap[cur] || cur;
       bar.querySelectorAll("[data-ho-item]").forEach(function (a) {
-        var on = a.getAttribute("data-ho-item") === cur;
+        var id = a.getAttribute("data-ho-item");
+        var on = id === cur || id === activeGroup;
         a.classList.toggle("on", on);
         if (on) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+      });
+      Object.keys(menus).forEach(function (k) {
+        menus[k].querySelectorAll("[data-ho-sub]").forEach(function (a) {
+          a.classList.toggle("on", a.getAttribute("data-ho-sub") === cur);
+        });
       });
     };
     mark();

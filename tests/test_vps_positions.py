@@ -424,3 +424,42 @@ def test_thermal_sensor_commands_and_watchdog(monkeypatch, tmp_path):
     st_cool = vps_positions.check(notify=True)
     assert st_cool["thermal"]["honor"]["cpu_temp_c"] == 62.0
     assert any("revenue à la normale (62.0 °C)" in body["text"] for _, body in sent)
+
+
+def test_failed_node_retries_after_every_s_and_ovh_setup_has_unattended(monkeypatch, tmp_path):
+    nodes = [
+        {"id": "ovh", "label": "OVHCloud VPS", "host": "100.115.89.1", "port": 22, "user": "Administrator", "identity_file": "~/.ssh/honor_horacle", "enabled": True, "poll_seconds": 300, "expected_accounts": 2, "account_labels": ["OVH #1", "OVH #2"]},
+    ]
+    _setup_env(monkeypatch, tmp_path, nodes=nodes)
+    monkeypatch.setattr(vps_positions.vps, "build_ssh_argv", lambda cfg, cmd: ["ssh", cfg["host"]])
+
+    calls = []
+
+    def fake_run(argv, *a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            return subprocess.CompletedProcess(args=argv, returncode=255, stdout=b"", stderr=b"Operation timed out")
+        return subprocess.CompletedProcess(
+            args=argv,
+            returncode=0,
+            stdout=json.dumps({
+                "ok": True, "terminal_running": True, "instances_count": 1,
+                "instances": [{"ok": True, "terminal": {"connected": True, "trade_allowed": True}, "account": {"login": 510350436, "server": "FTMO-Server", "account_type": "Réel", "balance": 100000.0, "equity": 100000.0}, "positions": [], "orders_count": 0}],
+            }).encode("utf-8"),
+            stderr=b"",
+        )
+
+    monkeypatch.setattr(vps_positions.subprocess, "run", fake_run)
+
+    st1 = vps_positions.check(notify=False, due_only=True)
+    assert st1["ok"] is False
+    # Simule le passage de 65 s (< 300 s) : un nœud en échec doit être retenté au tick suivant
+    with vps_positions._lock:
+        vps_positions._node_last_probe["ovh"] -= 65
+    st2 = vps_positions.check(notify=False, due_only=True)
+    assert st2["ok"] is True
+    assert len(calls) == 2
+
+    setup_cmd = vps_positions.ovh_setup_command()
+    assert "--unattended" in setup_cmd
+    assert "MaxDisconnectionTime" in setup_cmd

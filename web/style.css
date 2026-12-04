@@ -1016,3 +1016,23 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .act-work-topics li { margin: 2px 0; overflow: hidden; text-overflow: ellipsis; }
 .act-os-hint { margin: 0 0 14px; padding: 8px 12px; border: 1px solid var(--line); background: var(--bg); font-size: 12px; color: var(--muted); }
 @media (max-width: 900px) { .act-hm { grid-template-columns: repeat(10, minmax(0, 1fr)); } }
+
+/* ── Learning / PolyGlot ── */
+.pg-toolbar { display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center; justify-content: space-between; margin-bottom: 16px; padding: 10px 14px; border: 1px solid var(--line); background: var(--soft); }
+.pg-toolbar-grp { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.pg-layout { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(300px, 1fr); gap: 16px; align-items: start; margin-bottom: 18px; }
+.pg-queue { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.pg-card { border: 1px solid var(--line); border-top: 2px solid var(--ink); background: var(--bg); padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.pg-card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; }
+.pg-card-title { font-size: 15.5px; font-weight: 700; margin: 0; color: var(--ink); }
+.pg-card-why { font-size: 12.5px; color: var(--muted); line-height: 1.45; }
+.pg-links { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.pg-prompts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.pg-prompt-box { border: 1px solid var(--line); background: var(--soft); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pg-prompt-txt { font-size: 11px; color: var(--muted); line-height: 1.4; max-height: 54px; overflow: hidden; white-space: pre-line; }
+.pg-prompt-box.open .pg-prompt-txt { max-height: none; }
+.pg-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; border-top: 1px solid var(--line2); padding-top: 10px; }
+.pg-preview { border: 1px solid var(--line); background: var(--bg); padding: 14px 16px; position: sticky; top: calc(var(--ho-eco-h, 56px) + 12px); }
+.pg-preview img { max-width: 100%; max-height: 180px; object-fit: cover; margin: 8px 0; border: 1px solid var(--line); }
+.pg-preview-extract { font-size: 13px; line-height: 1.55; color: var(--ink2); max-height: 360px; overflow-y: auto; margin: 8px 0 12px; }
+@media (max-width: 1050px) { .pg-layout { grid-template-columns: 1fr; } .pg-prompts { grid-template-columns: 1fr; } .pg-preview { position: static; } }

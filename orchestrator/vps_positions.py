@@ -117,7 +117,7 @@ def _default_nodes() -> list[dict]:
         "identity_file": primary.get("identity_file") or "~/.ssh/honor_horacle",
         "os_type": "windows",
         "strict_host_key": "accept-new",
-        "connect_timeout": 10,
+        "connect_timeout": 20,
         "mt5_terminal_path": r"C:\Program Files\MetaTrader 5\terminal64.exe",
         "enabled": True,
         "poll_seconds": 300,
@@ -218,6 +218,11 @@ def ovh_setup_command(user: str = "Administrator") -> str:
         "Start-Process $pyExe -ArgumentList '/quiet InstallAllUsers=1 PrependPath=1' -Wait\n"
         '& "C:\\Program Files\\Python312\\python.exe" -m pip install --quiet MetaTrader5\n'
         "New-Item -ItemType Directory -Force -Path 'C:\\HoracleVPS\\scripts' | Out-Null\n"
+        "# Garder Tailscale actif sans session RDP ouverte + empêcher veille/déconnexion\n"
+        "if (Test-Path 'C:\\Program Files\\Tailscale\\tailscale.exe') { & 'C:\\Program Files\\Tailscale\\tailscale.exe' set --unattended }\n"
+        "powercfg /change standby-timeout-ac 0; powercfg /change hibernate-timeout-ac 0\n"
+        "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name MaxDisconnectionTime -Value 0 -ErrorAction SilentlyContinue\n"
+        "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp' -Name MaxIdleTime -Value 0 -ErrorAction SilentlyContinue\n"
     )
 
 
@@ -708,7 +713,7 @@ def _probe_single_node(node: dict, notify: bool) -> dict:
 
     try:
         argv = vps.build_ssh_argv(cfg, _remote_probe_cmd())
-        timeout = min(int(cfg.get("connect_timeout") or 10) + 15, 30)
+        timeout = min(int(cfg.get("connect_timeout") or 10) + 15, 45)
         res = subprocess.run(argv, capture_output=True, timeout=timeout, check=False)
         raw = res.stdout.decode("utf-8", errors="replace").strip()
         if res.returncode != 0 or not raw:
@@ -863,7 +868,12 @@ def check(notify: bool = True, *, due_only: bool = False) -> dict:
         with _lock:
             last_t = _node_last_probe.get(nid, 0.0)
             cached = _node_cache.get(nid)
-        if due_only and cached is not None and (now_ts - last_t) < node["poll_seconds"]:
+        effective_interval = (
+            min(node["poll_seconds"], EVERY_S)
+            if (cached is not None and not cached.get("ok"))
+            else node["poll_seconds"]
+        )
+        if due_only and cached is not None and (now_ts - last_t) < effective_interval:
             node_results.append(cached)
             continue
         res = _probe_single_node(node, notify)

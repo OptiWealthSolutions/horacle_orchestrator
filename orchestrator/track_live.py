@@ -379,16 +379,21 @@ def _sync_from_vps(force: bool = False) -> None:
         if k not in accs_store:
             accs_store[k] = {**meta, "closed_trades": [], "open_positions": [], "online": False, "updated_at": None}
 
+    fetched_online_by_node: dict[str, set[str]] = {}
     for node in nodes:
         res = _fetch_node_history(node)
         if not res:
             continue
+        nid = node["id"]
+        node_online: set[str] = set()
         for inst in res.get("instances") or []:
             acc = inst.get("account") or {}
             login = acc.get("login")
             if not login:
                 continue
             k = str(login)
+            if inst.get("ok"):
+                node_online.add(k)
             known = KNOWN_ACCOUNTS.get(k, {})
             hist = inst.get("history") or {}
             prev = accs_store.get(k, {})
@@ -401,7 +406,7 @@ def _sync_from_vps(force: bool = False) -> None:
                 "server": acc.get("server") or prev.get("server") or "",
                 "account_type": acc.get("account_type") or prev.get("account_type") or "Démo",
                 "currency": acc.get("currency") or prev.get("currency") or "USD",
-                "node_id": node["id"],
+                "node_id": nid,
                 "online": bool(inst.get("ok")),
                 "initial_balance": float(init_bal),
                 "balance": float(acc.get("balance") or 0.0),
@@ -411,13 +416,23 @@ def _sync_from_vps(force: bool = False) -> None:
                 "imported_summary": prev.get("imported_summary"),
                 "updated_at": now,
             }
+        fetched_online_by_node[nid] = node_online
 
-    # Marque hors ligne les comptes d'un nœud dont l'instance ne tourne pas (ex: Blueberry fermé)
+    # Marque hors ligne uniquement les comptes d'un nœud sondé avec succès (ici ou dans vps_positions)
+    # dont l'instance MT5 ne tourne plus, sans jamais écraser un nœud fraîchement récupéré par un cache périmé.
     live_pos = vps_positions.state()
-    online_logins = {str(a.get("login")) for a in (live_pos.get("accounts") or []) if a.get("online") and a.get("login")}
+    live_online = {str(a.get("login")) for a in (live_pos.get("accounts") or []) if a.get("online") and a.get("login")}
+    live_nodes = {n.get("id"): n for n in (live_pos.get("nodes") or []) if n.get("id")}
     for k, rec in accs_store.items():
-        if online_logins and k not in online_logins:
-            rec["online"] = False
+        nid = rec.get("node_id") or ""
+        if nid in fetched_online_by_node:
+            rec["online"] = k in fetched_online_by_node[nid]
+        elif nid in live_nodes:
+            ln = live_nodes[nid]
+            if ln.get("ok"):
+                rec["online"] = k in live_online
+            else:
+                rec["online"] = False
 
     with _lock:
         _save_store(data)
@@ -480,6 +495,7 @@ def overview(*, refresh: bool = False) -> dict:
     _sync_from_vps(force=refresh)
     live_state = vps_positions.state()
     live_by_login = {str(a.get("login")): a for a in (live_state.get("accounts") or []) if a.get("login")}
+    live_nodes = {n.get("id"): n for n in (live_state.get("nodes") or []) if n.get("id")}
 
     with _lock:
         data = _load_store()
@@ -499,10 +515,17 @@ def overview(*, refresh: bool = False) -> dict:
         if not rec:
             continue
         live_a = live_by_login.get(k)
-        online = bool(live_a.get("online")) if live_a else bool(rec.get("online"))
+        nid = rec.get("node_id") or ""
+        live_node = live_nodes.get(nid)
+        if live_a is not None:
+            online = bool(live_a.get("online"))
+        elif live_node and (live_node.get("checked_at") or 0) >= (rec.get("updated_at") or 0):
+            online = False if not live_node.get("ok") else bool(rec.get("online"))
+        else:
+            online = bool(rec.get("online"))
         bal = live_a.get("balance") if (live_a and live_a.get("balance") is not None) else rec.get("balance")
         eq = live_a.get("equity") if (live_a and live_a.get("equity") is not None) else rec.get("equity")
-        open_pos = live_a.get("positions") if live_a else (rec.get("open_positions") or [])
+        open_pos = (live_a.get("positions") if (live_a and live_a.get("positions") is not None) else rec.get("open_positions")) or []
         closed = rec.get("closed_trades") or []
         init_bal = float(rec.get("initial_balance") or 0.0)
 

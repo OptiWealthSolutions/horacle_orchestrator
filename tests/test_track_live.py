@@ -53,3 +53,52 @@ def test_overview_and_import_statement(monkeypatch, tmp_path):
     assert bb["metrics"]["trades_count"] == 2
     assert bb["metrics"]["profit_factor"] == 3.0
     assert bb["metrics"]["sharpe"] is not None
+
+
+def test_sync_from_vps_does_not_clobber_fresh_node_with_stale_vps_positions(monkeypatch, tmp_path):
+    monkeypatch.setattr(track_live, "HISTORY_PATH", tmp_path / "track_history.json")
+    monkeypatch.setattr(track_live, "_last_fetch_ts", 0.0)
+    monkeypatch.setattr(track_live.track, "overview", lambda: {"ok": False})
+    monkeypatch.setattr(
+        track_live.vps_positions,
+        "load_nodes",
+        lambda: [
+            {"id": "honor", "label": "Honor", "enabled": True},
+            {"id": "ovh", "label": "OVH", "enabled": True},
+        ],
+    )
+    # Simule un cache vps_positions périmé où OVH avait timeout mais Honor était en ligne
+    monkeypatch.setattr(
+        track_live.vps_positions,
+        "state",
+        lambda: {
+            "checked_at": 100.0,
+            "nodes": [
+                {"id": "honor", "ok": True, "checked_at": 100.0},
+                {"id": "ovh", "ok": False, "checked_at": 50.0},
+            ],
+            "accounts": [{"login": 1515472519, "online": True}],
+        },
+    )
+
+    def fake_fetch(node):
+        if node["id"] == "honor":
+            return {
+                "ok": True,
+                "instances": [{"ok": True, "account": {"login": 1515472519, "server": "FTMO-Demo", "balance": 200000.0, "equity": 200000.0}, "positions": [], "history": {"initial_balance": 200000.0, "closed_trades": []}}],
+            }
+        return {
+            "ok": True,
+            "instances": [
+                {"ok": True, "account": {"login": 510350436, "server": "FTMO-Server", "account_type": "Réel", "balance": 100000.0, "equity": 100100.0}, "positions": [], "history": {"initial_balance": 100000.0, "closed_trades": []}},
+                {"ok": True, "account": {"login": 540346868, "server": "FTMO-Server4", "account_type": "Réel", "balance": 101100.0, "equity": 101100.0}, "positions": [], "history": {"initial_balance": 100000.0, "closed_trades": []}},
+            ],
+        }
+
+    monkeypatch.setattr(track_live, "_fetch_node_history", fake_fetch)
+
+    ov = track_live.overview(refresh=True)
+    by_login = {str(a["login"]): a for a in ov["accounts"]}
+    assert by_login["1515472519"]["online"] is True
+    assert by_login["510350436"]["online"] is True
+    assert by_login["540346868"]["online"] is True

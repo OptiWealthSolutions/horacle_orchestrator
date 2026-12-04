@@ -27,6 +27,7 @@ from . import (
     freshness,
     github_tracker,
     health,
+    learning,
     refresh,
     registry,
     screentime,
@@ -786,6 +787,112 @@ def facts_view():
 @app.get("/api/os")
 def os_view(refresh: bool = False):
     return horacle_os.overview(refresh=refresh)
+
+
+# ── Learning & PolyGlot ─────────────────────────────────────────────────────
+
+@app.get("/api/learning/polyglot")
+async def learning_polyglot_view():
+    return await asyncio.to_thread(learning.overview)
+
+
+@app.post("/api/learning/polyglot/draw")
+async def learning_polyglot_draw():
+    res = await asyncio.to_thread(learning.draw_new_daily)
+    store.log_event("learning", "polyglot_draw", bool(res.get("ok")), str(res.get("error") or res.get("count") or "")[:200])
+    return res
+
+
+@app.post("/api/learning/polyglot/discover")
+async def learning_polyglot_discover(request: Request):
+    b = await _json(request)
+    res = await asyncio.to_thread(
+        learning.discover_wikipedia_topics,
+        theme=str(b.get("theme") or "all"),
+        count=int(b.get("count") or 3),
+    )
+    store.log_event("learning", "polyglot_discover", bool(res.get("ok")), str(res.get("error") or len(res.get("added") or []))[:200])
+    return res
+
+
+@app.post("/api/learning/polyglot/topics")
+async def learning_polyglot_add_topic(request: Request):
+    b = await _json(request)
+    try:
+        return await asyncio.to_thread(
+            learning.add_custom_topic,
+            title=b.get("title") or "",
+            domain=b.get("domain") or "Général",
+            why_to_read=b.get("why_to_read") or "",
+            url_fr=b.get("url_fr") or "",
+            url_en=b.get("url_en") or "",
+            url_es=b.get("url_es") or "",
+            queue_now=bool(b.get("queue_now", True)),
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.get("/api/learning/polyglot/preview")
+async def learning_polyglot_preview(url: str):
+    try:
+        return await asyncio.to_thread(learning.fetch_preview, url)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except Exception as exc:
+        raise HTTPException(502, f"Aperçu Wikipédia indisponible : {exc}") from exc
+
+
+@app.post("/api/learning/polyglot/articles/{article_id}/complete")
+async def learning_polyglot_complete(article_id: int, request: Request):
+    b = await _json(request)
+    try:
+        return await asyncio.to_thread(
+            learning.complete_step,
+            article_id,
+            target_lang=str(b.get("target_lang") or "en"),
+            oral_score=int(b.get("oral_score") or 4),
+            written_score=int(b.get("written_score") or 4),
+        )
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/learning/polyglot/articles/{article_id}/skip")
+async def learning_polyglot_skip(article_id: int):
+    try:
+        return await asyncio.to_thread(learning.skip_article, article_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/learning/polyglot/articles/{article_id}/enqueue")
+async def learning_polyglot_enqueue(article_id: int):
+    try:
+        return await asyncio.to_thread(learning.enqueue_article, article_id)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+@app.post("/api/learning/polyglot/vocab")
+async def learning_polyglot_add_vocab(request: Request):
+    b = await _json(request)
+    try:
+        return await asyncio.to_thread(
+            learning.add_vocab,
+            word=b.get("word") or "",
+            translation=b.get("translation") or "",
+            lang=b.get("lang") or "en",
+            article_id=b.get("article_id"),
+            note=b.get("note") or "",
+        )
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@app.delete("/api/learning/polyglot/vocab/{vocab_id}")
+async def learning_polyglot_del_vocab(vocab_id: int):
+    return await asyncio.to_thread(learning.delete_vocab, vocab_id)
 
 
 # ── productivité, Temps d'écran Mac/iPhone, GitHub & rendement ──────────────

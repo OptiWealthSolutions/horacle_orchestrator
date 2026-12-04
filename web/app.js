@@ -13,11 +13,12 @@ const SECTIONS = [
   { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
   { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, explorateur de fichiers, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
   { id: "perso", label: "Perso", tabs: ["activity", "os", "apply"], scene: "apply", sub: "Productivité & Rendement (temps par projet, Temps d'écran Mac/iPhone, GitHub & livrables), Horacle OS et Apply Tracker" },
+  { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "Hub d'apprentissage (PolyGlot FR→EN/ES et futurs modules), conjugué avec Productivité & Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
 const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
   vps_bridge: "Connexion & Tunnels SSH", vps_files: "Explorateur & Transfert SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
-  activity: "Productivité & Rendement", os: "Horacle OS", apply: "Apply Tracker", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
+  activity: "Productivité & Rendement", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
 const ALIAS = {};
 for (const sec of SECTIONS) for (const part of (sec.tabs || sec.parts || [])) ALIAS[part] = sec.id;
@@ -43,6 +44,7 @@ const S = {
   vpsJob: null, vpsProfile: "mt5_compile", vpsFilterKind: "", vpsFilterStatus: "", vpsHealth: null,
   vpsProcs: null, vpsFsPath: "", vpsFsFilter: "", vpsFsPreview: null, vpsBtExpert: "",
   actPeriod: "today",
+  pgPreview: null, pgPreviewMeta: null, pgTheme: "macro", pgCatFilter: "",
 };
 
 // ── utilitaires ─────────────────────────────────────────────────────────────
@@ -2693,6 +2695,345 @@ VIEWS.os = async (el, { refresh = false } = {}) => {
     </div>`;
 };
 
+VIEWS.polyglot = async (el) => {
+  el.innerHTML = `<div id="v-body" class="skeleton">Chargement du hub Learning › PolyGlot…</div>`;
+  const d = await api("/api/learning/polyglot");
+  const st = d.stats || {};
+  const hl = d.hub_links || {};
+  const prod = hl.productivity || {};
+  const ap = hl.apply || {};
+  const daily = d.daily || [];
+  const domains = [...new Set((d.catalog || []).map((x) => x.domain))].sort();
+  const catFiltered = (d.catalog || []).filter((x) => !S.pgCatFilter || x.domain === S.pgCatFilter);
+
+  const prodTxt = prod.available ? `${int(prod.focus_minutes)} min` : "—";
+  const prodSub = prod.available
+    ? `${prod.value_ratio != null ? pct(prod.value_ratio, 0) : "—"} valeur · <a href="#perso/activity">Productivité →</a>`
+    : `<a href="#perso/activity">Ouvrir Productivité →</a>`;
+  const appTxt = ap.available ? `${ap.sent_today}/${ap.daily_target}` : "—";
+  const appSub = ap.available
+    ? `${int(ap.eligible_count)} offres 2027 · <a href="#perso/apply">Apply Tracker →</a>`
+    : `<a href="#perso/apply">Ouvrir Apply Tracker →</a>`;
+
+  const srcBadge = (src) => ({ wikipedia: "Wikipédia live", custom: "Perso", curated_new: "Nouveau lot", legacy: "Catalogue" }[src] || src);
+  const previewPane = () => {
+    const pv = S.pgPreview;
+    const meta = S.pgPreviewMeta;
+    if (!meta) {
+      return `<div class="pg-preview"><div class="card-title">Aperçu Wikipédia</div>
+        <p class="muted" style="font-size:12.5px;margin-top:8px">Clique sur <b>Aperçu FR / EN / ES</b> sur un sujet pour lire son résumé sans quitter l'orchestrateur, puis lance ton sparring IA.</p></div>`;
+    }
+    if (!pv) {
+      return `<div class="pg-preview"><div class="card-title">Aperçu (${esc((meta.lang || "").toUpperCase())})</div>
+        <div class="muted" style="margin-top:8px">Chargement de <b>${esc(meta.title)}</b>…</div></div>`;
+    }
+    if (pv.error) {
+      return `<div class="pg-preview"><div class="card-head"><div class="card-title">${esc(meta.title)}</div>
+        <button class="btn btn-ghost btn-sm" id="pg-pv-close">Fermer</button></div>
+        <div class="note note-bad">${esc(pv.error)}</div></div>`;
+    }
+    return `<div class="pg-preview">
+      <div class="card-head">
+        <div><span class="badge">${esc((pv.lang || "").toUpperCase())}</span> <b>${esc(pv.title)}</b></div>
+        <button class="btn btn-ghost btn-sm" id="pg-pv-close">Fermer</button>
+      </div>
+      ${pv.description ? `<div class="muted" style="font-size:11.5px;margin-top:4px">${esc(pv.description)}</div>` : ""}
+      ${pv.thumbnail_url ? `<img src="${esc(safeUrl(pv.thumbnail_url))}" alt="">` : ""}
+      <div class="pg-preview-extract">${esc(pv.extract || "Aucun extrait disponible.")}</div>
+      ${safeUrl(pv.page_url) ? `<a class="btn btn-sm" href="${esc(safeUrl(pv.page_url))}" target="_blank" rel="noopener">Lire l'article complet (${esc((pv.lang || "").toUpperCase())}) ↗</a>` : ""}
+    </div>`;
+  };
+
+  const renderCard = (art) => {
+    const isFr = art.current_step === "fr";
+    const stepLbl = isFr ? "Étape 1 · Lecture FR" : `Étape 2 · Sparring ${String(art.current_step || "en").toUpperCase()}`;
+    return `<article class="pg-card" data-pg-id="${art.id}">
+      <div class="pg-card-head">
+        <div class="pg-links">
+          <span class="badge">${esc(art.domain)}</span>
+          <span class="badge ${art.source === "wikipedia" || art.source === "curated_new" ? "pos" : ""}">${esc(srcBadge(art.source))}</span>
+          <span class="muted" style="font-size:11.5px">${esc(art.importance)} · ${int(art.review_count)} rév.</span>
+        </div>
+        <span class="badge">${esc(stepLbl)}</span>
+      </div>
+      <h3 class="pg-card-title">${esc(art.title)}</h3>
+      ${art.why_to_read ? `<div class="pg-card-why">${esc(art.why_to_read)}</div>` : ""}
+      <div class="pg-links">
+        ${art.url_fr ? `<button type="button" class="btn btn-ghost btn-sm pg-pv-btn" data-url="${esc(art.url_fr)}" data-lang="fr" data-title="${esc(art.title)}">Aperçu FR</button>` : ""}
+        ${art.url_en ? `<button type="button" class="btn btn-ghost btn-sm pg-pv-btn" data-url="${esc(art.url_en)}" data-lang="en" data-title="${esc(art.title)}">Aperçu EN</button>` : ""}
+        ${art.url_es ? `<button type="button" class="btn btn-ghost btn-sm pg-pv-btn" data-url="${esc(art.url_es)}" data-lang="es" data-title="${esc(art.title)}">Aperçu ES</button>` : ""}
+        <span class="muted" style="margin-left:auto;font-size:11.5px">
+          ${safeUrl(art.url_fr) ? `<a href="${esc(safeUrl(art.url_fr))}" target="_blank" rel="noopener">FR ↗</a>` : ""}
+          ${safeUrl(art.url_en) ? ` · <a href="${esc(safeUrl(art.url_en))}" target="_blank" rel="noopener">EN ↗</a>` : ""}
+          ${safeUrl(art.url_es) ? ` · <a href="${esc(safeUrl(art.url_es))}" target="_blank" rel="noopener">ES ↗</a>` : ""}
+        </span>
+      </div>
+      <div class="pg-prompts">
+        <div class="pg-prompt-box">
+          <div class="card-head"><b>Sparring EN</b>
+            <div class="pg-links">
+              <button type="button" class="btn btn-ghost btn-sm pg-toggle-p">Tout voir</button>
+              <button type="button" class="btn btn-sm pg-copy-p" data-lang="en">Copier EN</button>
+            </div>
+          </div>
+          <div class="pg-prompt-txt">${esc(art.prompt_en)}</div>
+        </div>
+        <div class="pg-prompt-box">
+          <div class="card-head"><b>Sparring ES</b>
+            <div class="pg-links">
+              <button type="button" class="btn btn-ghost btn-sm pg-toggle-p">Tout voir</button>
+              <button type="button" class="btn btn-sm pg-copy-p" data-lang="es">Copier ES</button>
+            </div>
+          </div>
+          <div class="pg-prompt-txt">${esc(art.prompt_es)}</div>
+        </div>
+      </div>
+      <div class="pg-actions">
+        <button type="button" class="btn btn-ghost btn-sm pg-skip-btn" data-id="${art.id}">Passer (nouveau sujet)</button>
+        <div class="pg-links">
+          ${isFr
+            ? `<select class="act-sel pg-target-lang" data-id="${art.id}">
+                 ${art.url_en ? `<option value="en">Ensuite : Anglais (EN)</option>` : ""}
+                 ${art.url_es ? `<option value="es">Ensuite : Espagnol (ES)</option>` : ""}
+               </select>
+               <button type="button" class="btn btn-sm pg-complete-btn" data-id="${art.id}" data-step="fr">Valider lecture FR →</button>`
+            : `<label class="muted" style="font-size:11px">Oral <select class="act-sel pg-oral" data-id="${art.id}">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${n === 4 ? "selected" : ""}>${n}/5</option>`).join("")}</select></label>
+               <label class="muted" style="font-size:11px">Écrit <select class="act-sel pg-written" data-id="${art.id}">${[5, 4, 3, 2, 1].map((n) => `<option value="${n}" ${n === 4 ? "selected" : ""}>${n}/5</option>`).join("")}</select></label>
+               <button type="button" class="btn btn-sm pg-complete-btn" data-id="${art.id}" data-step="${esc(art.current_step)}">Valider &amp; planifier SRS</button>`}
+        </div>
+      </div>
+    </article>`;
+  };
+
+  $("#v-body", el).outerHTML = `
+    ${kpis([
+      ["Série PolyGlot", `${int(d.streak)} j`, `record ${int(d.best_streak)} j`, d.streak ? "pos" : ""],
+      ["Évaluations", int(st.evaluations), `${int(st.scheduled)} planifiés SRS`],
+      ["Catalogue sujets", int(st.total), `${int(st.new)} inédits prêts`],
+      ["Vocabulaire", int(st.vocab), "mots & tournures"],
+      ["Focus aujourd'hui", prodTxt, prodSub],
+      ["Apply Tracker", appTxt, appSub],
+    ], "kpi-grid-6")}
+
+    <div class="pg-toolbar">
+      <div class="pg-toolbar-grp">
+        <button type="button" class="btn btn-sm" id="pg-draw-btn">🎲 Tirer 3 sujets inédits</button>
+        <select class="act-sel" id="pg-theme-sel">
+          ${(d.themes || []).map((t) => `<option value="${esc(t.id)}" ${t.id === S.pgTheme ? "selected" : ""}>${esc(t.label)}</option>`).join("")}
+        </select>
+        <button type="button" class="btn btn-sm" id="pg-discover-btn">🌐 Découvrir 3 nouveaux sujets (Wikipédia)</button>
+      </div>
+      <button type="button" class="btn btn-ghost btn-sm" id="pg-toggle-add">+ Ajouter un sujet perso</button>
+    </div>
+
+    <div id="pg-add-wrap" hidden style="margin-bottom:16px">
+      ${card("Ajouter un sujet PolyGlot", `<form id="pg-add-form" class="act-form">
+        <label style="flex:1 1 220px">Titre (ex. Effet Cantillon)<input class="input" name="title" required maxlength="140" placeholder="Titre de l'article Wikipédia"></label>
+        <label>Domaine<input class="input" name="domain" value="Macroéconomie" maxlength="60"></label>
+        <label style="flex:1 1 260px">Pourquoi le lire<input class="input" name="why_to_read" maxlength="300" placeholder="Enjeu clé / question pour le sparring"></label>
+        <label>URL EN (opt.)<input class="input" name="url_en" placeholder="https://en.wikipedia.org/wiki/..."></label>
+        <button type="submit" class="btn btn-sm">Ajouter &amp; enfiler</button>
+      </form>`, { tag: "prompts EN/ES générés automatiquement" })}
+    </div>
+
+    <div class="pg-layout">
+      <div class="pg-queue">
+        ${daily.length ? daily.map(renderCard).join("") : `<div class="note">Aucun sujet en attente : clique sur <b>Découvrir 3 nouveaux sujets (Wikipédia)</b>.</div>`}
+      </div>
+      <div id="pg-pv-slot">${previewPane()}</div>
+    </div>
+
+    <div class="grid-2">
+      ${card("Carnet de vocabulaire", `<form id="pg-vocab-form" class="act-form">
+        <label style="flex:1 1 150px">Mot / Expression<input class="input" name="word" required maxlength="120" placeholder="e.g. tail risk"></label>
+        <label style="flex:1 1 170px">Traduction / Sens<input class="input" name="translation" required maxlength="200" placeholder="risque extrême"></label>
+        <label>Langue<select class="act-sel" name="lang"><option value="en">EN</option><option value="es">ES</option></select></label>
+        <button type="submit" class="btn btn-sm">Ajouter</button>
+      </form>
+      ${table(["Mot", "Traduction", "Langue", ""], (d.vocab || []).map((v) => `<tr>
+        <td><b>${esc(v.word)}</b></td><td>${esc(v.translation)}</td><td><span class="badge">${esc(v.lang.toUpperCase())}</span></td>
+        <td class="r"><button type="button" class="btn btn-ghost btn-sm pg-del-v" data-id="${v.id}">×</button></td></tr>`), "Aucun mot enregistré.")}`,
+        { tag: `${int((d.vocab || []).length)} entrées` })}
+
+      ${card("Progression par domaine & Catalogue", `
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:10px">
+          ${(d.domains || []).slice(0, 10).map((dm) => `<span class="act-chip">${esc(dm.domain)} · ${dm.evals} éval${dm.avg_score != null ? ` (${dm.avg_score}/5)` : ""}</span>`).join("")}
+        </div>
+        <div class="j-filter" style="margin-bottom:8px">
+          <select class="input" id="pg-cat-dom"><option value="">Tous les domaines (${int((d.catalog || []).length)})</option>
+            ${domains.map((dm) => `<option value="${esc(dm)}" ${dm === S.pgCatFilter ? "selected" : ""}>${esc(dm)}</option>`).join("")}
+          </select>
+        </div>
+        ${table(["Sujet", "Domaine", "Statut", ""], catFiltered.slice(0, 40).map((a) => `<tr>
+          <td><b>${esc(a.title)}</b><div class="muted">${esc(srcBadge(a.source))} · ${int(a.review_count)} rév.</div></td>
+          <td class="muted">${esc(a.domain)}</td>
+          <td><span class="badge">${esc(a.status)}</span></td>
+          <td class="r">${a.status !== "QUEUED" ? `<button type="button" class="btn btn-ghost btn-sm pg-enq-btn" data-id="${a.id}">Enfiler</button>` : '<span class="muted">En file</span>'}</td>
+        </tr>`), "Catalogue vide.")}`, { tag: `${int(st.total)} sujets` })}
+    </div>
+
+    ${(d.history || []).length ? card("Historique des séances PolyGlot", table(["Date", "Sujet", "Domaine", "Langue", ">Oral", ">Écrit"],
+      d.history.map((h) => `<tr><td class="nowrap muted">${esc(h.day_key)}</td><td>${esc(h.title)}</td><td class="muted">${esc(h.domain)}</td>
+        <td><span class="badge">${esc(String(h.lang || "").toUpperCase())}</span></td><td class="r">${int(h.oral_score)}/5</td><td class="r">${int(h.written_score)}/5</td></tr>`)),
+      { tag: "SRS 7 → 30 → 90 → 180 → 365 j" }) : ""}`;
+
+  const byId = new Map(daily.map((a) => [String(a.id), a]));
+  const refreshPv = () => {
+    const slot = $("#pg-pv-slot", el);
+    if (slot) slot.innerHTML = previewPane();
+    const clsBtn = $("#pg-pv-close", el);
+    if (clsBtn) clsBtn.onclick = () => { S.pgPreview = null; S.pgPreviewMeta = null; refreshPv(); };
+  };
+  const clsBtn = $("#pg-pv-close", el);
+  if (clsBtn) clsBtn.onclick = () => { S.pgPreview = null; S.pgPreviewMeta = null; refreshPv(); };
+
+  $("#pg-draw-btn", el).onclick = async () => {
+    try {
+      const r = await post("/api/learning/polyglot/draw", {});
+      if (!r.ok) { toast(r.error || "Aucun nouveau sujet disponible", true); return; }
+      toast("3 nouveaux sujets tirés !");
+      render();
+    } catch (err) { toast(err.message, true); }
+  };
+
+  $("#pg-theme-sel", el).onchange = (e) => { S.pgTheme = e.target.value; };
+
+  $("#pg-discover-btn", el).onclick = async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true;
+    b.textContent = "Recherche Wikipédia…";
+    try {
+      const r = await post("/api/learning/polyglot/discover", { theme: $("#pg-theme-sel", el).value, count: 3 });
+      if (!r.ok) { toast(r.error || "Aucun sujet trouvé", true); }
+      else { toast(`${(r.added || []).length} nouveau(x) sujet(s) ajouté(s) (${r.domain}) !`); }
+      render();
+    } catch (err) {
+      toast(err.message, true);
+      b.disabled = false;
+      b.textContent = "🌐 Découvrir 3 nouveaux sujets (Wikipédia)";
+    }
+  };
+
+  $("#pg-toggle-add", el).onclick = () => {
+    const w = $("#pg-add-wrap", el);
+    w.hidden = !w.hidden;
+  };
+
+  $("#pg-add-form", el).onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await post("/api/learning/polyglot/topics", {
+        title: f.get("title"),
+        domain: f.get("domain"),
+        why_to_read: f.get("why_to_read"),
+        url_en: f.get("url_en"),
+        queue_now: true,
+      });
+      toast("Sujet ajouté et mis en file !");
+      render();
+    } catch (err) { toast(err.message, true); }
+  };
+
+  el.querySelectorAll(".pg-pv-btn").forEach((b) => {
+    b.onclick = async () => {
+      S.pgPreviewMeta = { title: b.dataset.title, lang: b.dataset.lang, url: b.dataset.url };
+      S.pgPreview = null;
+      refreshPv();
+      try {
+        S.pgPreview = await api(`/api/learning/polyglot/preview?url=${encodeURIComponent(b.dataset.url)}`);
+      } catch (err) {
+        S.pgPreview = { error: err.message };
+      }
+      refreshPv();
+    };
+  });
+
+  el.querySelectorAll(".pg-toggle-p").forEach((b) => {
+    b.onclick = () => {
+      const box = b.closest(".pg-prompt-box");
+      if (!box) return;
+      box.classList.toggle("open");
+      b.textContent = box.classList.contains("open") ? "Réduire" : "Tout voir";
+    };
+  });
+
+  el.querySelectorAll(".pg-copy-p").forEach((b) => {
+    b.onclick = async () => {
+      const cardEl = b.closest("[data-pg-id]");
+      const art = byId.get(cardEl?.dataset.pgId);
+      if (!art) return;
+      const txt = b.dataset.lang === "es" ? art.prompt_es : art.prompt_en;
+      try {
+        await navigator.clipboard.writeText(txt);
+        toast(`Prompt ${b.dataset.lang.toUpperCase()} copié !`);
+      } catch { toast("Copie impossible dans ce navigateur", true); }
+    };
+  });
+
+  el.querySelectorAll(".pg-skip-btn").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await post(`/api/learning/polyglot/articles/${b.dataset.id}/skip`, {});
+        toast("Sujet remplacé");
+        render();
+      } catch (err) { toast(err.message, true); }
+    };
+  });
+
+  el.querySelectorAll(".pg-complete-btn").forEach((b) => {
+    b.onclick = async () => {
+      const id = b.dataset.id;
+      const step = b.dataset.step;
+      const targetLang = $(`.pg-target-lang[data-id="${id}"]`, el)?.value || "en";
+      const oral = $(`.pg-oral[data-id="${id}"]`, el)?.value || 4;
+      const written = $(`.pg-written[data-id="${id}"]`, el)?.value || 4;
+      try {
+        const r = await post(`/api/learning/polyglot/articles/${id}/complete`, {
+          target_lang: targetLang, oral_score: +oral, written_score: +written,
+        });
+        toast(step === "fr" ? `Passage à l'étape ${String(r.next_step || "").toUpperCase()}` : `Séance validée · révision le ${r.next_review}`);
+        render();
+      } catch (err) { toast(err.message, true); }
+    };
+  });
+
+  $("#pg-vocab-form", el).onsubmit = async (e) => {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try {
+      await post("/api/learning/polyglot/vocab", { word: f.get("word"), translation: f.get("translation"), lang: f.get("lang") });
+      toast("Mot ajouté au carnet");
+      render();
+    } catch (err) { toast(err.message, true); }
+  };
+
+  el.querySelectorAll(".pg-del-v").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await api(`/api/learning/polyglot/vocab/${b.dataset.id}`, { method: "DELETE" });
+        toast("Mot supprimé");
+        render();
+      } catch (err) { toast(err.message, true); }
+    };
+  });
+
+  $("#pg-cat-dom", el).onchange = (e) => {
+    S.pgCatFilter = e.target.value;
+    render();
+  };
+
+  el.querySelectorAll(".pg-enq-btn").forEach((b) => {
+    b.onclick = async () => {
+      try {
+        await post(`/api/learning/polyglot/articles/${b.dataset.id}/enqueue`, {});
+        toast("Sujet mis en file d'attente");
+        render();
+      } catch (err) { toast(err.message, true); }
+    };
+  });
+};
+
 const offerRows = (lst) => lst.map((o) => `<tr>
   <td>${link(o.url, esc(o.title))}<div class="muted">${esc(o.company)} · ${esc(o.location || "")}</div></td>
   <td class="muted">${esc(o.desk || "")}</td><td class="nowrap muted">${esc(o.contract || "")}</td>
@@ -3642,6 +3983,7 @@ VIEWS.vps_bridge = async (el, { refresh = false } = {}) => {
     try {
       const r = await post("/api/vps/nodes/ovh/test", {});
       toast(r.ok ? `OVHCloud SSH OK (${r.latency_ms} ms)` : `OVHCloud SSH : ${r.detail}`, !r.ok);
+      if (r.ok) await render({ refresh: true });
     } catch (err) { toast(err.message, true); }
   };
 };
