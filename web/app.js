@@ -2391,7 +2391,7 @@ async function macroGuideView(el, nav) {
     <div class="subtab-body"><article class="an-doc guide-doc"><div class="an-body">${mdDoc(md)}</div></article></div>`;
 }
 
-VIEWS.apprendre = async (el, { refresh = false } = {}) => {
+VIEWS.hub = async (el, { refresh = false } = {}) => {
   let sub = (location.hash.slice(1).split("/")[1] || "");
   if (sub === "scoreboard") sub = "desk";  // ancienne adresse
   const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
