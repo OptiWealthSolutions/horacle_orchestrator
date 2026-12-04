@@ -182,6 +182,16 @@ function paintServices() {
     const p = project(el.dataset.services);
     if (p) setHtml(el, p.services.map(svcRow).join(""));
   });
+  const box = $("#ov-servers");
+  if (box) {
+    const bad = S.eco.projects.filter((p) => ["down", "degraded"].includes(coreState(p).state));
+    const sum = $("#ov-servers-sum");
+    if (sum) setHtml(sum, bad.length
+      ? `<b class="neg">${int(bad.length)} projet${bad.length > 1 ? "s" : ""} à regarder</b> : ${bad.map((p) => esc(p.name)).join(" · ")}`
+      : `${int(S.eco.projects.length)} projets en ligne · tâches de fond`);
+    if (bad.length) box.dataset.foldForce = "open"; else delete box.dataset.foldForce;
+    applyFolds(box.parentElement);
+  }
   const c = S.eco.counts || {};
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const up = (c.up || 0) + (c.idle || 0);
@@ -386,6 +396,16 @@ function paintTiles() {
   setHtml(el, `<div class="tiles projects">${main.join("")}</div>
     <div class="bg-card">${card("Tâches de fond", `<div class="table-wrap"><table class="bg-table"><tbody>${side.join("")}</tbody></table></div>`,
       { tag: "outils, tâches planifiées, serveurs de dev en marche" })}</div>`);
+  const box = $("#ov-servers");
+  if (box) {
+    const bad = S.eco.projects.filter((p) => ["down", "degraded"].includes(coreState(p).state));
+    const sum = $("#ov-servers-sum");
+    if (sum) setHtml(sum, bad.length
+      ? `<b class="neg">${int(bad.length)} projet${bad.length > 1 ? "s" : ""} à regarder</b> : ${bad.map((p) => esc(p.name)).join(" · ")}`
+      : `${int(S.eco.projects.length)} projets en ligne · tâches de fond`);
+    if (bad.length) box.dataset.foldForce = "open"; else delete box.dataset.foldForce;
+    applyFolds(box.parentElement);
+  }
   const c = S.eco.counts || {};
   const total = Object.values(c).reduce((a, b) => a + b, 0);
   const st = $("#os-stats");
@@ -409,10 +429,10 @@ VIEWS.overview = async (el, opts = {}) => {
       <div class="os-stats" id="os-stats"></div></div>
     ${stSlot()}
     <section id="ov-today" class="ov-today"><div class="skeleton">Lecture de la journée…</div></section>
-    <section id="ov-digest" class="ov-digest"><div class="skeleton">Lecture du digest…</div></section>
-    <div class="block-head"><h3>Serveurs</h3><span class="muted">projets de l'écosystème et tâches de fond</span><span class="refresh-state" id="ov-refresh"></span></div>
-    <div data-tiles></div>
-    <div style="height:22px"></div><div id="ov-journal"></div>`;
+    <section id="ov-digest" class="ov-digest" data-fold="digest" data-fold-default="closed"><div class="skeleton">Lecture du digest…</div></section>
+    <section id="ov-servers" data-fold="servers" data-fold-default="closed">
+      <div class="block-head"><h3>Serveurs</h3><span class="muted" id="ov-servers-sum">projets de l'écosystème et tâches de fond</span><span class="refresh-state" id="ov-refresh"></span></div>
+      <div data-tiles></div></section>`;
   osClock();
   paintStatus();
   S.timers.push(setInterval(osClock, 1000));
@@ -457,8 +477,6 @@ VIEWS.overview = async (el, opts = {}) => {
   };
   await loadDigest(!!opts.refresh);
   S.timers.push(setInterval(() => { if (!document.hidden && !S.digestDay) loadDigest(); }, 60000));
-  const ev = await api("/api/events?limit=6").catch(() => []);
-  $("#ov-journal").innerHTML = card("Dernières actions", eventsTable(ev), { actions: btn("Tout le journal →", { act: "goto", tab: "journal" }) });
 };
 
 function eventsTable(evs) {
@@ -557,10 +575,19 @@ const dgPropfirm = (p) => {
   { tag: esc(p.plan || p.source || ""), actions: btn("PropFirm ↗", { act: "nav", url: appUrl("proplab") || "#strategies" }) });
 };
 
+// Une ligne lisible repliée : la paire au plus fort biais, le nombre de news et de runs
+function digestSummary(d) {
+  const p = d.bias?.pairs?.[0], parts = [];
+  if (p) parts.push(`<b>${esc(p.base)}/${esc(p.quote)} ${(p.spread_21j_pb || 0) >= 0 ? "achat" : "vente"} ${signed(p.spread_21j_pb, 1)} pb</b>`);
+  if (d.news?.papers?.length) parts.push(`${int(d.news.papers.length)} news`);
+  if (d.thanos?.runs?.length) parts.push(`${int(d.thanos.runs.length)} backtests`);
+  return parts.length ? `${parts.join(" · ")} · ` : "";
+}
+
 function digestHtml(d, days) {
   const opts = days.map((x) => `<option value="${esc(x)}" ${x === d.day ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
   const head = `<div class="block-head"><h3>Digest du ${esc(new Date(d.day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</h3>
-      <span class="muted">généré ${ago(d.generated_at)}</span>
+      <span class="muted">${digestSummary(d)}généré ${ago(d.generated_at)}</span>
       <div class="card-actions" style="margin-left:auto"><select class="input" id="digest-day">${opts}</select>${btn("Régénérer", { act: "digest-refresh" }, "btn btn-sm")}</div></div>`;
   if (d.version !== 2) return `${head}<div class="note">Ce digest date d'avant la nouvelle mise en forme : « Régénérer » reconstruit celui du jour.</div>`;
   return `${head}<div class="dg-cols">
@@ -6389,7 +6416,51 @@ async function onAction(t) {
   }
 }
 
+// ── Replis : une carte (.card > .card-head) ou un bloc [data-fold] se replie d'un clic sur son en-tête ─────────
+// État retenu par page (localStorage horacle.fold). Repliées d'office : les cartes d'outillage de FOLD_CLOSED et
+// les blocs data-fold-default="closed", tant qu'on ne les a pas ouverts. data-fold-force="open" l'emporte (panne).
+const FOLD = (() => { try { return JSON.parse(lsGet("horacle.fold", "{}")) || {}; } catch { return {}; } })();
+const FOLD_CLOSED = new Set(["Tâches de fond", "Importer un résultat local (test pipeline JSON / CSV / XML MT5)",
+  "Importer un relevé MT5 pour un compte hors ligne (ex. Fond propre Blueberry)", "Tunnels Port-Forwarding (ssh -N -L)",
+  "Paramètres Strategy Tester MetaTrader 5", "Processus distants (MT5 / Python / Syncthing)", "Explorateur de fichiers du VPS",
+  "Historique des jobs VPS", "Noter une modification", "Sauvegardes des bases", "Veille Telegram sur les VPS",
+  "Dernière sonde VPS", "Historique des séances PolyGlot"]);
+const foldHead = (n) => n.querySelector(n.classList.contains("card") ? ":scope > .card-head" : ":scope > .block-head");
+const foldTitle = (n) => (foldHead(n)?.querySelector(".card-title, h3")?.textContent || "").trim();
+function foldKey(n) {
+  const page = `${S.tab || "overview"}/${(S.secTab || {})[S.tab] || n.closest(".part")?.id || ""}`;
+  return `${page}|${n.dataset.fold || foldTitle(n).replace(/[\d\s]+/g, " ").trim()}`;
+}
+function applyFolds(root = document) {
+  root.querySelectorAll(".card, [data-fold]").forEach((n) => {
+    if (n.tagName === "DETAILS" || !foldHead(n) || (n.classList.contains("card") && !foldTitle(n))) return;
+    n.classList.add("foldable");
+    const k = foldKey(n), force = n.dataset.foldForce;
+    n.classList.toggle("folded", force ? force === "closed"
+      : k in FOLD ? FOLD[k] === 1 : n.dataset.foldDefault === "closed" || FOLD_CLOSED.has(foldTitle(n)));
+  });
+}
+function toggleFold(n) {
+  const folded = n.classList.toggle("folded");
+  FOLD[foldKey(n)] = folded ? 1 : 0;
+  lsSet("horacle.fold", JSON.stringify(FOLD));
+  if (!folded) window.dispatchEvent(new Event("resize"));  // graphiques tracés à largeur nulle pendant le repli
+}
+{
+  let queued = false;
+  new MutationObserver(() => {
+    if (queued) return;
+    queued = true;
+    requestAnimationFrame(() => { queued = false; applyFolds($("#view")); });
+  }).observe($("#view"), { childList: true, subtree: true });
+}
+
 document.addEventListener("click", (e) => {
+  const head = e.target.closest(".foldable > .card-head, .foldable > .block-head");
+  if (head && !e.target.closest("a, button, select, input, label, textarea, .card-actions, .refresh-state")) {
+    toggleFold(head.parentElement);
+    return;
+  }
   const t = e.target.closest("[data-act]");
   if (t && !t.disabled) onAction(t);
 });

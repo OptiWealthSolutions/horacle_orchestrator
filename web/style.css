@@ -1406,3 +1406,14 @@ a.st-pill:hover, button.st-pill:hover { border-color: var(--ink); text-decoratio
 .sc-rule summary { cursor: pointer; text-transform: uppercase; font-size: 11px; letter-spacing: 0.06em; }
 .sc-rule li { margin: 4px 0; }
 @media (max-width: 1100px) { .sc-grid { grid-template-columns: 1fr; } .td-grid { grid-template-columns: 1fr; } }
+
+/* ---------- replis : en-tête cliquable, + / − après le titre ---------- */
+.foldable > .card-head, .foldable > .block-head { cursor: pointer; user-select: none; }
+.foldable > .card-head .card-title::after, .foldable > .block-head > h3::after { content: "−"; margin-left: 8px; color: var(--faint);
+  font-weight: 700; opacity: 0; transition: opacity 0.15s ease-out; }
+.foldable > .card-head:hover .card-title::after, .foldable > .block-head:hover > h3::after { opacity: 1; }
+.foldable.folded > .card-head .card-title::after, .foldable.folded > .block-head > h3::after { content: "+"; color: var(--ink); opacity: 1; }
+.foldable.folded > :not(.card-head):not(.block-head) { display: none !important; }
+.card.folded { padding-bottom: 14px; }
+.card.folded > .card-head { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+#ov-servers.folded, .ov-digest.folded { margin-bottom: 0; }
