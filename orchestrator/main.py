@@ -34,6 +34,7 @@ from . import (
     registry,
     scorecard,
     screentime,
+    sentinel,
     settings,
     store,
     today,
@@ -262,6 +263,17 @@ async def _alerts_loop():
         await asyncio.sleep(alerts.EVERY_S)
 
 
+async def _sentinel_loop():
+    """Battement du Mac vers les veilles des VPS (30 s) : tant qu'il bat, c'est le Mac qui répond au bot Telegram."""
+    while True:
+        try:
+            if not PREVIEW:
+                await asyncio.to_thread(sentinel.heartbeat)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("sentinel")
+        await asyncio.sleep(sentinel.EVERY_S)
+
+
 @contextlib.asynccontextmanager
 async def lifespan(app: FastAPI):
     store.init()
@@ -274,6 +286,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_apply_reminder_loop()),
         asyncio.create_task(_edge_loop()),
         asyncio.create_task(_alerts_loop()),
+        asyncio.create_task(_sentinel_loop()),
     ]
     try:
         yield
@@ -1299,6 +1312,25 @@ async def activity_open_settings(request: Request):
 @app.get("/api/vps")
 def vps_view(refresh: bool = False):
     return vps_bridge.overview(refresh=refresh)
+
+
+@app.get("/api/vps/sentinel")
+def vps_sentinel_status():
+    return sentinel.status()
+
+
+@app.post("/api/vps/sentinel/deploy/{node_id}")
+def vps_sentinel_deploy(node_id: str):
+    r = sentinel.deploy(node_id)
+    store.log_event(f"sentinel:{node_id}", "deploy", bool(r.get("ok")), r.get("error") or "veille en place")
+    return r
+
+
+@app.post("/api/vps/sentinel/uninstall/{node_id}")
+def vps_sentinel_uninstall(node_id: str):
+    r = sentinel.uninstall(node_id)
+    store.log_event(f"sentinel:{node_id}", "uninstall", bool(r.get("ok")), r.get("error") or r.get("detail") or "")
+    return r
 
 
 @app.get("/api/vps/positions")
