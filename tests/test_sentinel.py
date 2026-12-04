@@ -114,7 +114,7 @@ def test_http_routes_redirect_to_mobile_and_keep_token(monkeypatch):
     def get(path, headers=None):
         try:
             r = opener.open(urllib.request.Request(base + path, headers=headers or {}), timeout=5)
-            return r.status, dict(r.headers), r.read().decode()
+            return r.status, dict(r.headers), r.read().decode(errors="replace")
         except urllib.error.HTTPError as e:
             return e.code, dict(e.headers), e.read().decode()
 
@@ -126,9 +126,31 @@ def test_http_routes_redirect_to_mobile_and_keep_token(monkeypatch):
         assert code == 403 and "Lien de lecture requis" in body and "text/html" in h["Content-Type"]
         code, h, _ = get("/m?k=vt")
         assert code == 200 and "hk=vt" in h["Set-Cookie"]
+        # Reconnu par le cookie : renvoyé vers l'adresse complète (écran d'accueil iPhone)
+        code, h, _ = get("/m", {"Cookie": "hk=vt"})
+        assert code == 302 and h["Location"] == "/m?k=vt"
+        code, h, body = get("/m/icon.png")
+        assert code == 200 and h["Content-Type"] == "image/png"
+        assert get("/m/manifest.json")[0] == 200
         assert get("/m/data", {"Cookie": "hk=vt"})[0] == 200
         assert get("/m/data")[0] == 403
         assert get("/health")[0] == 403  # routes entre nœuds : toujours le jeton partagé
         assert get("/health", {"X-Horacle-Token": "t"})[0] == 200
     finally:
         srv.shutdown()
+
+
+def test_mobile_links_and_command():
+    mod = _agent({"view_token": "vt", "node_id": "honor", "label": "Honor", "bind": "100.1.1.1",
+                  "peers": [{"id": "ovh", "label": "OVH", "host": "100.2.2.2", "port": 8790}]})
+    assert [m["url"] for m in mod.mirrors()] == ["http://100.1.1.1:8790/m?k=vt", "http://100.2.2.2:8790/m?k=vt"]
+    txt = mod.handle("/mobile")
+    assert "Honor : http://100.1.1.1:8790/m?k=vt" in txt and "OVH (secours)" in txt
+    assert mod.ICON_PNG.startswith(b"\x89PNG")
+
+
+def test_mac_bot_mobile_command(monkeypatch):
+    from orchestrator import vps_positions
+    monkeypatch.setattr(sentinel, "members", lambda: [{"id": "honor", "label": "Honor", "host": "100.1.1.1", "priority": 1}])
+    monkeypatch.setattr(sentinel, "load_cfg", lambda: {"port": 8790, "view_token": "vt"})
+    assert "http://100.1.1.1:8790/m?k=vt" in vps_positions.handle_telegram_command("/mobile")

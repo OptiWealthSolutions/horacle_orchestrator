@@ -27,7 +27,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import vps, vps_positions
+from . import store, vps, vps_positions
 
 PATH = vps_positions.VPS_DATA_DIR / "sentinel.json"
 ROOT = Path(__file__).resolve().parents[1]
@@ -173,11 +173,21 @@ def send_links() -> dict:
     nodes = members()
     if not nodes:
         return {"ok": False, "error": "aucun VPS dans le registre"}
-    text = ("Horacle mobile (lecture seule, via Tailscale) :\n"
-            + "\n".join(f"{n.get('label') or n['id']} : {mobile_url(n, cfg)}" for n in nodes)
-            + "\nOuvrir une fois le lien, puis l'ajouter à l'écran d'accueil.")
-    r = vps_positions.send_telegram(text, force=True)
+    r = vps_positions.send_telegram(links_text(nodes, cfg), force=True)
+    store.log_event("sentinel", "send_links", bool(r.get("ok")), str(r.get("error") or f"{len(nodes)} lien(s)")[:200])
     return {"ok": bool(r.get("ok")), "sent": len(nodes), "error": r.get("error")}
+
+
+def links_text(nodes: list[dict] | None = None, cfg: dict | None = None) -> str:
+    """Même message que la commande /mobile de la veille : premier lien à installer, les suivants en secours."""
+    cfg = cfg or load_cfg()
+    nodes = members() if nodes is None else nodes
+    if not nodes:
+        return "Page mobile indisponible : aucun VPS dans le registre."
+    lines = [f"{n.get('label') or n['id']}{' (secours)' if i else ''} : {mobile_url(n, cfg)}" for i, n in enumerate(nodes)]
+    return ("Horacle mobile, lecture seule, via Tailscale :\n" + "\n".join(lines)
+            + "\nSur iPhone : ouvrir le premier lien dans Safari, puis Partager › Sur l'écran d'accueil. "
+              "Le second sert si le premier serveur ne répond pas.")
 
 
 # ── déploiement par SSH ─────────────────────────────────────────────────────────────────────────────────

@@ -1377,6 +1377,7 @@ def _cmd_help_text() -> str:
         "/temp (ou « temperature ») — Sonde thermique détaillée CPU & SSD Honor\n"
         "/mute [2h|off] — Pause des alertes non critiques\n"
         "/apply — 3 postes du jour et objectif candidatures\n"
+        "/mobile — Liens de la page mobile (écran d'accueil iPhone)\n"
         "/restart_mt5 CONFIRM — Relancer terminal64.exe sur Honor\n"
         "/help — Cette aide\n\n"
         "📌 Comptes suivis :\n" + "\n".join(acc_lines)
@@ -1395,6 +1396,7 @@ _BARE_ALIASES = {
     "temp": "/temp", "temperature": "/temp", "température": "/temp", "chauffe": "/temp", "sonde": "/temp",
     "apply": "/apply", "stage": "/apply", "stages": "/apply", "candidature": "/apply",
     "help": "/help", "aide": "/help",
+    "mobile": "/mobile", "lien": "/mobile", "liens": "/mobile", "app": "/mobile",
 }
 
 
@@ -1431,6 +1433,9 @@ def handle_telegram_command(text: str) -> str | None:
         return apply_reminder.format_telegram_message(plan, kind="manual")
     if cmd == "/restart_mt5":
         return _cmd_restart_mt5_text(arg)
+    if cmd in ("/mobile", "/lien", "/liens", "/app"):
+        from . import sentinel
+        return sentinel.links_text()
     if cmd in ("/help", "/aide"):
         return _cmd_help_text()
     return None
