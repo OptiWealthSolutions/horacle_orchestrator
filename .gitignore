@@ -21,3 +21,6 @@ data/apply_reminder.json
 # généré toutes les 5 min par orchestrator/changes.py : lu en local par les agents, pas versionné
 ECOSYSTEM.md
 .claude/worktrees/
+# notes de recherche (PDF, manifeste, extraits Capitalis) et registres du moteur Edge : données locales
+data/investment/
+data/edge/

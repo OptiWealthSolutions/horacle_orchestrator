@@ -59,6 +59,8 @@ orchestrator/
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
                          desk.py : plan de trading (docs/PLAN_TRADING.md) appliqué au Hub et à Research ; journal manuel
+                         equity.py : notes de recherche actions (data/investment/notes : PDF + notes.json), séries des
+                         graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVEST.md, page Investissement › Analyses, MCP equity_notes
   edge.py                moteur Edge (docs/MOTEUR_EDGE.md) : alpha decay des jambes / paniers PropFirm et des stratégies
                          Thanos ; fenêtre OOS vierge (2026-12-07) rejouée chaque samedi dans le Strategy Tester MT5 du
                          VPS ; /api/edge*, MCP edge_status ; page Trading › Alpha & OOS
