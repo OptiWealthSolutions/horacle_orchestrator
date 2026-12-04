@@ -21,6 +21,7 @@ de tous les nœuds. Lecture seule : aucune commande ne touche MT5.
 from __future__ import annotations
 
 import json
+import ssl
 import subprocess
 import sys
 import threading
@@ -176,11 +177,32 @@ def health() -> dict:
 
 
 # ── Telegram ─────────────────────────────────────────────────────────────────────────────────────────────
+_primed = {"at": 0.0}
+
+
+def prime_roots() -> None:
+    """Fait établir une connexion par Windows (SChannel) : il télécharge alors la racine manquante dans son magasin,
+    que Python lit ensuite. Au plus une fois toutes les 10 min."""
+    if time.time() - _primed["at"] < 600:
+        return
+    _primed["at"] = time.time()
+    ps = "try { Invoke-WebRequest -UseBasicParsing -Uri 'https://api.telegram.org' -TimeoutSec 15 | Out-Null } catch {}"
+    subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, timeout=40, check=False)
+    log("magasin de certificats Windows amorcé (api.telegram.org)")
+
+
 def tg(method: str, params: dict, timeout: float = 15.0) -> dict:
     url = f"https://api.telegram.org/bot{CFG['bot_token']}/{method}"
     r = urllib.request.Request(url, data=json.dumps(params).encode(), headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(r, timeout=timeout) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+    try:
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.URLError as e:
+        if not isinstance(getattr(e, "reason", None), ssl.SSLCertVerificationError):
+            raise
+        prime_roots()
+        with urllib.request.urlopen(r, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
 
 
 def send(text: str, silent: bool = False) -> None:
