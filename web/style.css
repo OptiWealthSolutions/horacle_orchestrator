@@ -788,6 +788,11 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 .an-body .an-h1, .an-body .an-h2 { font-size: 12px; border-bottom: 1px solid var(--line); padding-bottom: 4px; margin-top: 18px; }
 .an-body .an-h4 { color: var(--muted); }
 .an-body p { margin: 0 0 9px; font-size: 13.5px; line-height: 1.6; color: var(--ink2); }
+/* Doctrine 0.8 (§3) : un titre de section est une affirmation, écrit en phrase ; colonne de lecture d'un papier */
+.an-body { max-width: 80ch; }
+.an-body .an-h1, .an-body .an-h2 { text-transform: none; letter-spacing: -0.01em; font-size: 16px; line-height: 1.35; margin-top: 24px; padding-bottom: 6px; }
+.an-body .an-h3 { text-transform: none; letter-spacing: 0; font-size: 14px; line-height: 1.4; margin-top: 16px; }
+.an-body p { font-size: 14px; line-height: 1.65; }
 .an-body p strong { color: var(--ink); }
 .an-src { margin: 0; padding-left: 22px; font-size: 12px; line-height: 1.6; }
 .an-src a { text-decoration: underline; text-underline-offset: 3px; }
