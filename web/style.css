@@ -1417,3 +1417,4 @@ a.st-pill:hover, button.st-pill:hover { border-color: var(--ink); text-decoratio
 .card.folded { padding-bottom: 14px; }
 .card.folded > .card-head { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 #ov-servers.folded, .ov-digest.folded { margin-bottom: 0; }
+.btn-link { background: none; border: 0; padding: 0; font: inherit; color: var(--ink); text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }

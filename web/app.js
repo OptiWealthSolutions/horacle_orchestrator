@@ -5867,6 +5867,7 @@ async function pollAlertCount() {
 // ── Aujourd'hui : ce qui demande une action dans la journée (Dashboard) ───────────────────────────────────
 const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["suivi", "Points de suivi échus"],
   ["capitalis", "Plan Capitalis"], ["donnees", "Données périmées"], ["alertes", "Alertes non traitées"]];
+const TD_SHOW = 3;
 function todayHtml(d) {
   if (!d || d.ok === false) return `<div class="note note-bad">Aujourd'hui indisponible : ${esc((d && d.error) || "—")}</div>`;
   const P = d.parts || {};
@@ -5879,10 +5880,13 @@ function todayHtml(d) {
     const p = P[k] || { items: [] };
     const n = k === "alertes" ? ((p.counts || {}).new || 0) : p.items.length;
     if (!n && p.ok !== false) return "";
-    const more = k === "alertes" && n > p.items.length ? `<li class="td-more"><a href="#recherche/alertes">${int(n - p.items.length)} de plus dans la boîte d'alertes</a></li>` : "";
-    return `<section class="td-group"><h4>${esc(label)}<span>${int(n)}</span></h4>
+    // Trois lignes par groupe ; le reste se déplie sur place (les alertes renvoient à leur boîte)
+    const hidden = p.items.length - TD_SHOW;
+    const more = k === "alertes" && n > TD_SHOW ? `<li class="td-more"><a href="#recherche/alertes">${int(n - TD_SHOW)} de plus dans la boîte d'alertes</a></li>`
+      : hidden > 0 ? `<li class="td-more"><button class="btn-link" data-act="td-more">${int(hidden)} de plus</button></li>` : "";
+    return `<section class="td-group" data-td="${esc(k)}"><h4>${esc(label)}<span>${int(n)}</span></h4>
       ${p.ok === false ? `<div class="note note-warn">Source illisible : ${esc(p.error || "—")}</div>` : ""}
-      <ul class="td-list">${p.items.map(row).join("")}${more}</ul></section>`;
+      <ul class="td-list">${p.items.map((x, i) => (i < TD_SHOW || (k !== "alertes" && S.tdOpen?.[k]) ? row(x) : k === "alertes" ? "" : row(x).replace('<li class="td-it', '<li hidden class="td-it'))).join("")}${S.tdOpen?.[k] ? "" : more}</ul></section>`;
   }).filter(Boolean);
   return `<div class="block-head"><h3>Aujourd'hui</h3><span class="muted">${d.n ? `${int(d.n)} point${d.n > 1 ? "s" : ""} à traiter` : "rien à traiter"} · exposition : ${expo.length ? expo.map(([c, w]) => `<b title="${esc(w.join(" · "))}">${esc(c)}</b>`).join(" ") : "aucune position ni thèse active"}</span>
       <span class="refresh-state">${btn("Relire", { act: "td-reload" }, "btn-ghost btn-sm")}</span></div>
@@ -6173,6 +6177,13 @@ async function onAction(t) {
   if (a === "st-open") { S.stOpen = S.stOpen === t.dataset.key ? null : t.dataset.key; paintStatus(); return; }
   if (a === "al-filter") { AL.status = t.dataset.status; render(); return; }
   if (a === "td-reload") { loadToday(); return; }
+  if (a === "td-more") {
+    const g = t.closest(".td-group");
+    (S.tdOpen ||= {})[g.dataset.td] = true;
+    g.querySelectorAll(".td-it[hidden]").forEach((x) => { x.hidden = false; });
+    t.closest(".td-more").remove();
+    return;
+  }
   if (a === "ar-add") { S.alRules.push({ label: "", pattern: "", on: true }); S.alRulesPaint(); return; }
   if (a === "ar-del") { S.alRules.splice(+t.dataset.i, 1); S.alRulesPaint(); return; }
   if (a === "nav") { location.href = t.dataset.url; return; }
