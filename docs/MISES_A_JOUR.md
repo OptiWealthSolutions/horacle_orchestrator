@@ -6,6 +6,16 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **D** — **Doctrine d'investissement et page Analyses** (`docs/DOCTRINE_INVEST.md`, `orchestrator/bridges/equity.py`,
+  routes `/api/equity*`, outil MCP `equity_notes`). La méthode des notes NVIDIA et Bloom Energy devient une
+  doctrine : deux avis séparés (entreprise, prix), plan imposé en six sections, trois valorisations (grille BPA × P/E,
+  DCF inversé paramétré, fourchettes), règle d'asymétrie, test des régimes de taux, taille par la règle des 2 % de
+  perte de queue sur la CVaR, tranches et invalidations mesurables, tableau de suivi, contrôle avant publication.
+  L'onglet Investissement devient trois onglets (Capitalis, Analyses, Doctrine) comme la barre commune. Analyses :
+  aperçu PDF (lecture interactive, PDF, côte à côte), dépôt de PDF contrôlé, et graphiques interactifs tirés des
+  chiffres publiés (cours et zones, pairs, financiers, grille et curseurs, DCF inversé recalculé à l'identique,
+  fourchettes, régimes de taux refaits sur les historiques Capitalis, Monte-Carlo par modèle, calcul de taille).
+  Orchestrator · `feature/invest-doctrine` · Claude.
 - **D** — **Doctrine 0.8 : le daily et le weekly deviennent des papiers de recherche** (`docs/DOCTRINE_ANALYSE.md`
   §3 et §14, `docs/RUNBOOK_MACRO.md` §3). La rédaction devient une méthode : chaque chiffre suivi de ce qu'il
   signifie (attendu, mécanisme, pricing et asymétrie), un pricing lu comme un chemin de taux et un sens du risque, un

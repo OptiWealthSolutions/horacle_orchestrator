@@ -38,7 +38,7 @@ from . import (
     vps_positions,
 )
 from .bridges import activity as activity_bridge
-from .bridges import applytracker, capitalis, desk, facts, horacle_os, hub, proplab, research, thanos, track
+from .bridges import applytracker, capitalis, desk, equity, facts, horacle_os, hub, proplab, research, thanos, track
 from .bridges import vps as vps_bridge
 
 log = logging.getLogger("orchestrator")
@@ -719,6 +719,45 @@ def track_account(login: int):
 @app.get("/api/capitalis")
 def capitalis_view(refresh: bool = False):
     return capitalis.overview(refresh=refresh)
+
+
+# ── notes de recherche actions (doctrine d'investissement, docs/DOCTRINE_INVEST.md) ──────────────────────
+@app.get("/api/equity")
+def equity_notes():
+    return equity.notes()
+
+
+@app.get("/api/equity/doctrine", response_class=PlainTextResponse)
+def equity_doctrine():
+    try:
+        return equity.DOCTRINE.read_text(encoding="utf-8")
+    except OSError:
+        raise HTTPException(404, "doctrine d'investissement introuvable")
+
+
+@app.post("/api/equity/upload")
+async def equity_upload(request: Request, name: str, overwrite: bool = False):
+    """Dépôt d'une note PDF : corps brut (application/pdf), nom de fichier en paramètre."""
+    data = await request.body()
+    res = equity.save_pdf(name, data, overwrite=overwrite)
+    store.log_event("investissement", "note_pdf", bool(res.get("ok")), res.get("id") or res.get("error", ""))
+    if not res.get("ok"):
+        raise HTTPException(400, res.get("error", "dépôt refusé"))
+    return res
+
+
+@app.get("/api/equity/{nid}/pdf")
+def equity_pdf(nid: str):
+    path = equity.pdf_path(nid)
+    if path is None:
+        raise HTTPException(404, "PDF introuvable")
+    return FileResponse(path, media_type="application/pdf", filename=path.name, content_disposition_type="inline",
+                        headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/equity/{nid}")
+def equity_note(nid: str, refresh: bool = False):
+    return equity.note(nid, refresh=refresh)
 
 
 INVESTMENT_DOMAINS = [

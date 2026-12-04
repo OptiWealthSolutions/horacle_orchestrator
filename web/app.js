@@ -6,7 +6,7 @@
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
   { id: "overview", label: "Dashboard" },
-  { id: "investissement", label: "Investissement", parts: ["capitalis"], scene: "capitalis", sub: "Capitalis : portefeuilles, mandats, plans d'exécution, sélections d'entreprises et recherche qualitative" },
+  { id: "investissement", label: "Investissement", tabs: ["capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "Capitalis (portefeuilles, mandats, sélections), nos notes de recherche actions et la doctrine d'analyse d'entreprise" },
   { id: "live", label: "Live", tabs: ["track", "fonds_propres"], scene: "track", sub: "comptes MT5 du VPS (Track Record) et paniers Fonds propres" },
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
@@ -16,7 +16,7 @@ const SECTIONS = [
   { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "Hub d'apprentissage (PolyGlot FR→EN/ES et futurs modules), conjugué avec Productivité & Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
-const PART_TITLE = { edge: "Alpha & OOS vierge", capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
+const PART_TITLE = { edge: "Alpha & OOS vierge", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
   vps_bridge: "Connexion & Tunnels SSH", vps_files: "Explorateur & Transfert SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
   activity: "Productivité & Rendement", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
@@ -3629,6 +3629,516 @@ function capRenderMd(md) {
   flushTable();
   return out.join("");
 }
+
+// ── Investissement › Analyses : notes de recherche actions (docs/DOCTRINE_INVEST.md) ─────────────────────
+// Chiffres de la note tels que publiés (manifeste) et séries Capitalis ; les curseurs ne font qu'appliquer les
+// formules de la doctrine (BPA × P/E, DCF inversé, règle des 2 % de perte de queue) à d'autres hypothèses.
+const EQ = { mode: "lecture", range: "3A", metric: 0, fin: "revenue", sim: "jump", note: null, val: {}, rdcf: {}, size: {} };
+const EQH = new WeakMap();
+const eqUsd = (v, d = 2) => (v == null ? "—" : `${num(v, d)} $`);
+const eqGap = (v, ref) => (v == null || !ref ? "—" : `${signed((v / ref - 1) * 100, 0)} %`);
+const eqScale = (d0, d1, r0, r1) => (v) => r0 + ((v - d0) / ((d1 - d0) || 1)) * (r1 - r0);
+function eqTicks(lo, hi, n = 4) {
+  const span = hi - lo || 1, raw = span / n, mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => span / s <= n) || mag * 10;
+  const out = [];
+  for (let v = Math.ceil(lo / step) * step; v <= hi + 1e-9; v += step) out.push(+v.toFixed(10));
+  return out;
+}
+const eqPath = (pts) => pts.filter(([, y]) => y != null && Number.isFinite(y)).map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
+const eqYAxis = (ticks, y, L, W, R, fmt = (v) => num(v, 0)) => ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="var(--line2)"/>
+  <text x="${L - 6}" y="${(y(t) + 3.5).toFixed(1)}" text-anchor="end" class="eq-ax">${fmt(t)}</text>`).join("");
+// Survol : un guide vertical et une info-bulle, l'indice le plus proche de la souris parmi `xs` (coordonnées du viewBox).
+const eqChart = (svg, hover) => { const id = `eqc${Math.random().toString(36).slice(2, 9)}`; if (hover) EQ._pending = (EQ._pending || []).concat([[id, hover]]);
+  return `<div class="eq-chart" id="${id}">${svg}<div class="eq-tip" hidden></div></div>`; };
+function eqBindHovers(root) {
+  for (const [id, h] of EQ._pending || []) {
+    const wrap = root.querySelector(`#${id}`);
+    if (!wrap) continue;
+    EQH.set(wrap, h);
+    const svg = wrap.querySelector("svg"), tip = wrap.querySelector(".eq-tip"), guide = svg.querySelector(".eq-guide");
+    const move = (e) => {
+      const r = svg.getBoundingClientRect(), vx = ((e.clientX - r.left) / r.width) * h.W;
+      let i = 0, best = Infinity;
+      h.xs.forEach((x, k) => { const d = Math.abs(x - vx); if (d < best) { best = d; i = k; } });
+      if (guide) { guide.setAttribute("x1", h.xs[i]); guide.setAttribute("x2", h.xs[i]); guide.style.display = ""; }
+      tip.innerHTML = h.tip(i);
+      tip.hidden = false;
+      const px = (h.xs[i] / h.W) * r.width;
+      tip.style.left = `${Math.min(Math.max(px + 12, 0), r.width - tip.offsetWidth - 4)}px`;
+      if (px + 12 + tip.offsetWidth > r.width) tip.style.left = `${Math.max(px - tip.offsetWidth - 12, 0)}px`;
+    };
+    svg.addEventListener("mousemove", move);
+    svg.addEventListener("mouseleave", () => { tip.hidden = true; if (guide) guide.style.display = "none"; });
+  }
+  EQ._pending = [];
+}
+
+// 1 · cours, moyenne 200 jours, zones de la note
+function eqPrice(p, n) {
+  if (!p || !p.dates || p.dates.length < 10) return `<div class="empty">Historique de cours absent (data/investment/notes_data/hist).</div>`;
+  const W = 1100, H = 300, L = 48, R = 150, T = 12, B = 26;
+  const yrs = { "1A": 1, "3A": 3, "5A": 5, "10A": 10 }[EQ.range] || 3;
+  const last = new Date(p.dates[p.dates.length - 1]), cut = new Date(last);
+  cut.setFullYear(cut.getFullYear() - yrs);
+  const i0 = Math.max(0, p.dates.findIndex((d) => new Date(d) >= cut));
+  const D = p.dates.slice(i0), C = p.close.slice(i0), M = p.sma200.slice(i0);
+  const lv = [[n.entry_capitalis, "Zone d'entrée Capitalis", "var(--warn)", "4 3"], [n.buy_below, "Zone d'achat Horacle", "var(--pos)", "4 3"], [n.central_value, "Valeur centrale Horacle", "var(--ink)", "1 3"]].filter((x) => x[0] != null);
+  const all = [...C, ...M.filter((v) => v != null), ...lv.map((x) => x[0])];
+  let lo = Math.min(...all), hi = Math.max(...all);
+  const pad = (hi - lo) * 0.05; lo -= pad; hi += pad;
+  const x = (i) => L + (i / (D.length - 1)) * (W - L - R), y = eqScale(lo, hi, H - B, T);
+  const xt = [0, 0.2, 0.4, 0.6, 0.8, 1].map((f) => Math.round(f * (D.length - 1)));
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px" role="img" aria-label="Cours de ${esc(n.name)}">
+    ${eqYAxis(eqTicks(lo, hi, 5), y, L, W, R)}
+    ${xt.map((i) => `<text x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="eq-ax">${esc(D[i].slice(5, 7))}/${esc(D[i].slice(2, 4))}</text>`).join("")}
+    ${lv.map(([v, lab, col, dash]) => `<line x1="${L}" x2="${W - R}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="${col}" stroke-dasharray="${dash}"/>
+      <text x="${W - R + 6}" y="${(y(v) + 3.5).toFixed(1)}" class="eq-lab" fill="${col}">${esc(lab)} ${num(v, 0)}</text>`).join("")}
+    <path d="${eqPath(M.map((v, i) => [x(i), v == null ? null : y(v)]))}" fill="none" stroke="var(--faint)" stroke-dasharray="5 3"/>
+    <path d="${eqPath(C.map((v, i) => [x(i), y(v)]))}" fill="none" stroke="var(--ink)" stroke-width="1.3"/>
+    <circle cx="${x(D.length - 1).toFixed(1)}" cy="${y(C[C.length - 1]).toFixed(1)}" r="3" fill="var(--ink)"/>
+    <line class="eq-guide" y1="${T}" y2="${H - B}" stroke="var(--muted)" style="display:none"/></svg>`;
+  const xs = D.map((_, i) => x(i));
+  return eqChart(svg, { W, xs, tip: (i) => `<b>${esc(D[i])}</b><br>Clôture ${eqUsd(C[i])}<br>Moyenne 200 j ${eqUsd(M[i])}${n.entry_capitalis ? `<br>vs zone Capitalis ${eqGap(C[i], n.entry_capitalis)}` : ""}` });
+}
+
+// 2 · ratios face aux pairs : une mesure à la fois, médiane des pairs en trait
+function eqPeers(pe, n) {
+  if (!pe || !pe.metrics || !pe.metrics.length) return `<div class="empty">Panel de pairs absent du manifeste.</div>`;
+  const m = pe.metrics[Math.min(EQ.metric, pe.metrics.length - 1)];
+  const vals = m.values.map((v) => (v == null ? null : +v));
+  const fin = vals.filter((v) => v != null).concat([m.median]);
+  const lo = Math.min(0, ...fin), hi = Math.max(0, ...fin);
+  const W = 620, rowH = 24, L = 70, R = 70, H = pe.tickers.length * rowH + 26;
+  const x = eqScale(lo, hi, L, W - R);
+  const order = vals.map((v, i) => [v, i]).filter(([v]) => v != null).sort((a, b) => (m.better === "low" ? a[0] - b[0] : b[0] - a[0]));
+  const rank = order.findIndex(([, i]) => i === 0) + 1;
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px" role="img" aria-label="${esc(m.label)}">
+    <line x1="${x(0).toFixed(1)}" x2="${x(0).toFixed(1)}" y1="4" y2="${H - 22}" stroke="var(--line)"/>
+    ${pe.tickers.map((t, i) => {
+      const v = vals[i], yy = 6 + i * rowH, me = i === 0;
+      if (v == null) return `<text x="${L - 8}" y="${yy + 13}" text-anchor="end" class="eq-ax ${me ? "eq-me" : ""}">${esc(t)}</text><text x="${x(0) + 6}" y="${yy + 13}" class="eq-ax">n.s.</text>`;
+      const x0 = Math.min(x(0), x(v)), w = Math.max(1, Math.abs(x(v) - x(0)));
+      return `<text x="${L - 8}" y="${yy + 13}" text-anchor="end" class="eq-ax ${me ? "eq-me" : ""}">${esc(t)}</text>
+        <rect x="${x0.toFixed(1)}" y="${yy + 3}" width="${w.toFixed(1)}" height="${rowH - 9}" fill="${me ? "var(--ink)" : "#c7c7cc"}"><title>${esc(t)} : ${num(v, 1)}</title></rect>
+        <text x="${(v >= 0 ? x(v) + 5 : x(v) - 5).toFixed(1)}" y="${yy + 13}" text-anchor="${v >= 0 ? "start" : "end"}" class="eq-ax ${me ? "eq-me" : ""}">${num(v, v % 1 ? 1 : 0)}</text>`;
+    }).join("")}
+    <line x1="${x(m.median).toFixed(1)}" x2="${x(m.median).toFixed(1)}" y1="2" y2="${H - 22}" stroke="var(--warn)" stroke-dasharray="4 3"/>
+    <text x="${x(m.median).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="eq-lab" fill="var(--warn)">${esc(pe.median_label || "médiane")} ${num(m.median, 1)}</text></svg>`;
+  const opts = pe.metrics.map((mm, i) => `<option value="${i}" ${i === EQ.metric ? "selected" : ""}>${esc(mm.label)}</option>`).join("");
+  const me = vals[0];
+  const vsMed = me == null ? "non significatif" : `${m.better === "low" ? (me <= m.median ? "sous" : "au-dessus de") : (me >= m.median ? "au-dessus de" : "sous")} la médiane (${num(me, 1)} contre ${num(m.median, 1)})`;
+  const good = me != null && (m.better === "low" ? me <= m.median : me >= m.median);
+  return `<div class="eq-ctrl"><select data-eq="metric">${opts}</select>
+      <span class="muted">${esc(n.ticker)} : <b class="${good ? "pos" : "neg"}">${esc(vsMed)}</b>${rank ? ` · ${rank}<sup>e</sup> sur ${order.length} (${m.better === "low" ? "plus bas" : "plus haut"} = mieux)` : ""}</span></div>
+    <div class="eq-two"><div>${svg}</div><div>${table(["", ...pe.tickers.map((t) => `>${t}`), `>${pe.median_label || "Médiane"}`], pe.metrics.map((mm, i) => `<tr class="${i === EQ.metric ? "eq-on" : ""}"><td>${esc(mm.label)}</td>${mm.values.map((v, j) => `<td class="r ${j === 0 ? "eq-me-c" : ""}">${v == null ? "n.s." : num(v, Math.abs(v) < 10 && v % 1 ? 2 : 1)}</td>`).join("")}<td class="r"><b>${num(mm.median, 1)}</b></td></tr>`))}</div></div>
+    <p class="muted">${esc(pe.caption || "")} Source : Capitalis, fondamentaux à la date de la note.</p>`;
+}
+
+// 2 bis · états financiers : exercices et trimestres, marges en lignes
+const EQ_FIN = [["revenue", "Chiffre d'affaires"], ["operating_income", "Résultat opérationnel"], ["net_income", "Résultat net"], ["ebitda", "EBITDA"], ["free_cash_flow", "Flux de trésorerie disponible"]];
+function eqFinancials(f) {
+  if (!f || !f.annual) return `<div class="empty">États financiers absents.</div>`;
+  const big = Math.max(...(f.annual.revenue || []).filter((v) => v != null)) > 5e9;
+  const unit = big ? 1e9 : 1e6, ul = big ? "Mds $" : "M$";
+  const bars = (blk, key, quarterly) => {
+    const idx = blk.dates.map((_, i) => i).filter((i) => blk[key] && blk[key][i] != null);
+    if (!idx.length) return `<div class="empty">Série absente.</div>`;
+    const W = 560, H = 240, L = 44, R = quarterly ? 40 : 10, T = 14, B = 24;
+    const vals = idx.map((i) => blk[key][i] / unit);
+    const lo = Math.min(0, ...vals), hi = Math.max(0, ...vals) * 1.12 || 1;
+    const y = eqScale(lo, hi, H - B, T), bw = (W - L - R) / idx.length;
+    const mg = quarterly ? [["gross_margin", "var(--pos)", "Marge brute"], ["operating_margin", "var(--warn)", "Marge opé."]] : [];
+    const mv = mg.flatMap(([k]) => idx.map((i) => blk[k] && blk[k][i]).filter((v) => v != null));
+    const ym = mv.length ? eqScale(Math.min(0, ...mv), Math.max(...mv) * 1.1, H - B, T) : null;
+    return `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px">
+      ${eqYAxis(eqTicks(lo, hi, 4), y, L, W, R)}
+      <line x1="${L}" x2="${W - R}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="var(--ink)" stroke-width="0.6"/>
+      ${idx.map((i, k) => { const v = blk[key][i] / unit, x0 = L + k * bw + bw * 0.18;
+        const lab = quarterly ? `${blk.dates[i].slice(5, 7)}/${blk.dates[i].slice(2, 4)}` : blk.dates[i].slice(0, 4);
+        return `<rect x="${x0.toFixed(1)}" y="${Math.min(y(v), y(0)).toFixed(1)}" width="${(bw * 0.64).toFixed(1)}" height="${Math.max(1, Math.abs(y(v) - y(0))).toFixed(1)}" fill="${v < 0 ? "var(--neg)" : "#c9d3e0"}" stroke="var(--ink)" stroke-width="0.5"><title>${esc(blk.dates[i])} : ${num(v, 2)} ${ul}</title></rect>
+          <text x="${(x0 + bw * 0.32).toFixed(1)}" y="${(Math.min(y(v), y(0)) - 3).toFixed(1)}" text-anchor="middle" class="eq-ax">${num(v, big ? 1 : 0)}</text>
+          <text x="${(x0 + bw * 0.32).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="eq-ax">${esc(lab)}</text>`; }).join("")}
+      ${ym ? mg.map(([k, col, lab], j) => { const pts = idx.map((i, kk) => [L + kk * bw + bw / 2, blk[k] && blk[k][i] != null ? ym(blk[k][i]) : null]);
+        return `<path d="${eqPath(pts)}" fill="none" stroke="${col}" stroke-width="1.4"/>${pts.filter(([, yy]) => yy != null).map(([xx, yy], q) => `<circle cx="${xx.toFixed(1)}" cy="${yy.toFixed(1)}" r="2.6" fill="${col}"><title>${esc(lab)} ${num(blk[k][idx[q]], 1)} %</title></circle>`).join("")}
+          <text x="${W - R + 3}" y="${T + 10 + j * 12}" class="eq-lab" fill="${col}">${esc(lab.split(" ")[1] || lab)}</text>`; }).join("") : ""}
+    </svg>`;
+  };
+  const seg = `<div class="seg">${EQ_FIN.map(([k, l]) => `<button data-eq="fin" data-v="${k}" class="${EQ.fin === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
+  return `<div class="eq-ctrl">${seg}<span class="muted">en ${ul}</span></div>
+    <div class="eq-two"><div><div class="eq-sub">Exercices annuels</div>${bars(f.annual, EQ.fin, false)}</div>
+    <div><div class="eq-sub">Trimestres, avec marges brute et opérationnelle (%)</div>${bars(f.quarterly, EQ.fin, true)}</div></div>
+    <p class="muted">Source : Capitalis, états financiers (dernier trimestre disponible dans Capitalis, qui peut précéder celui commenté dans la note).</p>`;
+}
+
+// 3 · valorisation : grille BPA × P/E et curseurs, DCF inversé, fourchettes
+function eqGridValue(sc, eps, pe, r = sc.discount_rate || 0) { return (eps * pe) / (1 + r) ** (sc.years || 0); }
+function eqValuation(n) {
+  const sc = n.scenarios;
+  if (!sc) return `<div class="empty">Scénarios absents du manifeste.</div>`;
+  const st = EQ.val[n.id] || (EQ.val[n.id] = { eps: sc.rows[sc.central[0]].eps, pe: sc.pe[sc.central[1]], g: (sc.rows[sc.central[0]].growth ?? null), r: sc.discount_rate || 0 });
+  const px = n.price_ref;
+  const grid = sc.rows.map((row) => sc.pe.map((p) => eqGridValue(sc, row.eps, p)));
+  const growthMode = sc.base_eps != null;
+  const head = `<tr><th>${esc(sc.row_label)}</th>${sc.pe.map((p, j) => `<th class="r">P/E de ${int(p)}${sc.pe_labels && sc.pe_labels[j] ? `<div class="meta">${esc(sc.pe_labels[j])}</div>` : ""}</th>`).join("")}</tr>`;
+  const body = sc.rows.map((row, i) => `<tr><td>${esc(row.label)} <span class="faint">(BPA ${num(row.eps, 2)} $)</span></td>${grid[i].map((v, j) => {
+    const central = i === sc.central[0] && j === sc.central[1];
+    return `<td class="r eq-cell ${central ? "eq-central" : ""} ${v >= px ? "pos" : "neg"}" data-eq="cell" data-eps="${row.eps}" data-pe="${sc.pe[j]}" data-g="${row.growth ?? ""}" title="Reprendre ces hypothèses dans les curseurs">${num(v, 0)}<div class="meta">${eqGap(v, px)}</div></td>`;
+  }).join("")}</tr>`).join("");
+  const [er, ec] = growthMode ? [[0, 0.8], [sc.pe_range[0], sc.pe_range[1]]] : [sc.eps_range, sc.pe_range];
+  const sliders = `<div class="eq-sliders">
+    ${growthMode
+      ? `<label>Croissance du BPA sur deux ans <b data-eq-out="g">${num(st.g * 100, 0)} %/an</b><input type="range" min="${er[0]}" max="${er[1]}" step="0.01" value="${st.g}" data-eq="vg"></label>`
+      : `<label>BPA retenu <b data-eq-out="eps">${num(st.eps, 2)} $</b><input type="range" min="${er[0]}" max="${er[1]}" step="0.05" value="${st.eps}" data-eq="veps"></label>`}
+    <label>Multiple (P/E) <b data-eq-out="pe">${num(st.pe, 1)}</b><input type="range" min="${ec[0]}" max="${ec[1]}" step="0.5" value="${st.pe}" data-eq="vpe"></label>
+    ${growthMode ? `<label>Actualisation sur ${int(sc.years)} ans <b data-eq-out="r">${num(st.r * 100, 1)} %</b><input type="range" min="0.06" max="0.18" step="0.005" value="${st.r}" data-eq="vr"></label>` : ""}
+  </div>`;
+  return `<p class="muted">${esc(sc.caption)} Case encadrée : valeur centrale de la note. Cliquer une case reprend ses hypothèses.</p>
+    <div class="tbl-wrap"><table class="tbl eq-grid"><thead>${head}</thead><tbody>${body}</tbody></table></div>
+    <div class="eq-two eq-sim"><div>${sliders}</div><div id="eq-val-out">${eqValOut(n)}</div></div>`;
+}
+function eqValOut(n) {
+  const sc = n.scenarios, st = EQ.val[n.id], px = n.price_ref;
+  const eps = sc.base_eps != null ? sc.base_eps * (1 + st.g) ** 2 : st.eps;
+  const v = eqGridValue(sc, eps, st.pe, sc.base_eps != null ? st.r : 0);
+  const central = eqGridValue(sc, sc.rows[sc.central[0]].eps, sc.pe[sc.central[1]]);
+  const adverse = eqGridValue(sc, sc.rows[0].eps, sc.pe[0]);
+  const asym = (x) => (px - adverse > 0 ? (x - px) / (px - adverse) : null);
+  const a = asym(v), a0 = asym(central);
+  const rule = (x) => (x == null ? "—" : x >= 1.45 ? "achat possible dès maintenant, une demi-position" : x >= 1 ? "achat au repli seulement, vers la zone d'entrée" : "aucun achat au-dessus du haut de la ligne centrale");
+  return kpis([
+    ["Valeur, vos hypothèses", `<span class="${v >= px ? "pos" : "neg"}">${eqUsd(v, 0)}</span>`, `${eqGap(v, px)} vs cours de référence ${eqUsd(px)}${sc.base_eps != null ? ` · BPA à 3 ans ${num(eps, 2)} $` : ""}`],
+    ["Asymétrie, vos hypothèses", a == null ? "—" : num(a, 2), `gain vers votre valeur ÷ perte vers le scénario défavorable (${eqUsd(adverse, 0)}) : ${esc(rule(a))}`],
+    ["Asymétrie de la note", a0 == null ? "—" : num(a0, 2), `valeur centrale ${eqUsd(central, 0)} · ${esc(rule(a0))} (doctrine §3)`],
+  ], "eq-kpis");
+}
+// DCF inversé : croissance g sur 5 ans, ramenée linéairement à la croissance terminale sur 5 ans, valeur terminale de Gordon
+function eqPv(cf0, g, r, gt) {
+  let v = 0, cf = cf0;
+  for (let t = 1; t <= 10; t++) { const gr = t <= 5 ? g : g + ((gt - g) * (t - 5)) / 5; cf *= 1 + gr; v += cf / (1 + r) ** t; }
+  return v + (cf * (1 + gt)) / (r - gt) / (1 + r) ** 10;
+}
+function eqImplied(cf0, ev, r, gt) {
+  if (!(cf0 > 0) || !(ev > 0) || r <= gt) return null;
+  let lo = -0.5, hi = 2.0;
+  if (eqPv(cf0, hi, r, gt) < ev) return null;
+  for (let k = 0; k < 80; k++) { const m = (lo + hi) / 2; if (eqPv(cf0, m, r, gt) < ev) lo = m; else hi = m; }
+  return (lo + hi) / 2;
+}
+function eqRdcf(n) {
+  const d = n.rdcf;
+  if (!d) return `<div class="empty">DCF inversé absent du manifeste.</div>`;
+  const st = EQ.rdcf[n.id] || (EQ.rdcf[n.id] = { r: d.central_rate, gt: d.terminal, px: n.price_ref });
+  return `<p class="muted">Croissance annuelle du ${esc(d.cf_label)} (${num(d.cf0, d.cf0 < 5 ? 3 : 1)} ${esc(d.unit)}) que le cours suppose sur cinq ans, ramenée ensuite à la croissance terminale sur cinq autres années. Valeur d'entreprise ${num(d.ev, 1)} ${esc(d.unit)} au cours de référence. Taux de la note : ${esc(d.rate_note || "")}.</p>
+    <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Taux d'actualisation</th>${d.rates.map((r) => `<th class="r">${num(r * 100, 0)} %</th>`).join("")}</tr></thead>
+      <tbody><tr><td>Croissance implicite (note)</td>${d.implied.map((g, i) => `<td class="r ${d.rates[i] === d.central_rate ? "eq-central" : ""}">${int(g)} %</td>`).join("")}</tr>
+      <tr><td class="muted">Recalcul ici, même méthode</td>${d.rates.map((r) => { const g = eqImplied(d.cf0, d.ev, r, d.terminal); return `<td class="r muted">${g == null ? "—" : `${num(g * 100, 1)} %`}</td>`; }).join("")}</tr></tbody></table></div>
+    <div class="eq-two eq-sim"><div class="eq-sliders">
+      <label>Taux d'actualisation <b data-eq-out="dr">${num(st.r * 100, 1)} %</b><input type="range" min="0.07" max="0.16" step="0.0025" value="${st.r}" data-eq="dr"></label>
+      <label>Croissance terminale <b data-eq-out="dg">${num(st.gt * 100, 2)} %</b><input type="range" min="0.01" max="0.045" step="0.0025" value="${st.gt}" data-eq="dg"></label>
+      <label>Cours testé <b data-eq-out="dp">${num(st.px, 2)} $</b><input type="range" min="${(n.price_ref * 0.4).toFixed(2)}" max="${(n.price_ref * 1.8).toFixed(2)}" step="0.5" value="${st.px}" data-eq="dp"></label>
+    </div><div id="eq-rdcf-out">${eqRdcfOut(n)}</div></div>`;
+}
+function eqRdcfOut(n) {
+  const d = n.rdcf, st = EQ.rdcf[n.id];
+  const ev = d.ev + (n.mcap_bn || 0) * (st.px / n.price_ref - 1);
+  const g = eqImplied(d.cf0, ev, st.r, st.gt);
+  const rs = []; for (let r = 0.08; r <= 0.1501; r += 0.0025) rs.push(r);
+  const gs = rs.map((r) => eqImplied(d.cf0, ev, r, st.gt));
+  const W = 560, H = 210, L = 38, R = 10, T = 10, B = 22;
+  const ok = gs.filter((v) => v != null);
+  if (!ok.length) return `<div class="empty">Hypothèses hors domaine (le taux doit dépasser la croissance terminale).</div>`;
+  const lo = Math.min(0, ...ok), hi = Math.max(...ok) * 1.1;
+  const x = eqScale(rs[0], rs[rs.length - 1], L, W - R), y = eqScale(lo, hi, H - B, T);
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px">${eqYAxis(eqTicks(lo * 100, hi * 100, 4).map((t) => t / 100), y, L, W, R, (v) => `${num(v * 100, 0)}`)}
+    ${[0.08, 0.1, 0.12, 0.14].map((r) => `<text x="${x(r).toFixed(1)}" y="${H - 6}" text-anchor="middle" class="eq-ax">${num(r * 100, 0)} %</text>`).join("")}
+    <path d="${eqPath(rs.map((r, i) => [x(r), gs[i] == null ? null : y(gs[i])]))}" fill="none" stroke="var(--ink)" stroke-width="1.3"/>
+    ${d.rates.map((r, i) => `<circle cx="${x(r).toFixed(1)}" cy="${y(d.implied[i] / 100).toFixed(1)}" r="3" fill="var(--warn)"><title>note : ${d.implied[i]} % à ${num(r * 100, 0)} %</title></circle>`).join("")}
+    ${g != null && st.r >= rs[0] && st.r <= rs[rs.length - 1] ? `<circle cx="${x(st.r).toFixed(1)}" cy="${y(g).toFixed(1)}" r="4" fill="none" stroke="var(--pos)" stroke-width="1.6"/>` : ""}</svg>`;
+  return `${kpis([["Croissance implicite", g == null ? "—" : `${num(g * 100, 1)} %/an`, g == null ? "" : `flux multiplié par ${num((1 + g) ** 5, 1)} en cinq ans`],
+    ["Valeur d'entreprise testée", `${num(ev, 1)} ${esc(d.unit)}`, `au cours de ${eqUsd(st.px)}`]], "eq-kpis")}
+    ${svg}<p class="muted">Courbe : croissance implicite selon le taux, au cours testé. Points ambre : table de la note. Cercle bleu : vos hypothèses.</p>`;
+}
+function eqFootball(n) {
+  const rows = n.football || [];
+  if (!rows.length) return `<div class="empty">Fourchettes absentes du manifeste.</div>`;
+  const marks = [[n.price_ref, "Cours", "var(--neg)", ""], [n.entry_capitalis, "Zone Capitalis", "var(--warn)", "4 3"], [n.buy_below, "Zone d'achat Horacle", "var(--pos)", "4 3"]].filter((m) => m[0] != null);
+  const hi = Math.max(...rows.map((r) => r[2]), ...marks.map((m) => m[0])) * 1.06;
+  const W = 1100, L = 270, R = 40, rowH = 34, H = rows.length * rowH + 40;
+  const x = eqScale(0, hi, L, W - R);
+  const svg = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px">
+    ${eqTicks(0, hi, 6).map((t) => `<line x1="${x(t).toFixed(1)}" x2="${x(t).toFixed(1)}" y1="4" y2="${H - 30}" stroke="var(--line2)"/><text x="${x(t).toFixed(1)}" y="${H - 16}" text-anchor="middle" class="eq-ax">${num(t, 0)}</text>`).join("")}
+    ${rows.map(([lab, lo, top, mid], i) => { const yy = 8 + i * rowH;
+      return `<text x="${L - 10}" y="${yy + 15}" text-anchor="end" class="eq-ax">${esc(lab)}</text>
+        <rect x="${x(lo).toFixed(1)}" y="${yy + 4}" width="${(x(top) - x(lo)).toFixed(1)}" height="16" fill="#c9d3e0" stroke="var(--ink)" stroke-width="0.6"><title>${esc(lab)} : ${num(lo, 0)} à ${num(top, 0)}${mid != null ? `, centre ${num(mid, 0)}` : ""}</title></rect>
+        <text x="${(x(lo) - 4).toFixed(1)}" y="${yy + 16}" text-anchor="end" class="eq-ax">${num(lo, 0)}</text>
+        <text x="${(x(top) + 4).toFixed(1)}" y="${yy + 16}" class="eq-ax">${num(top, 0)}</text>
+        ${mid != null ? `<line x1="${x(mid).toFixed(1)}" x2="${x(mid).toFixed(1)}" y1="${yy + 1}" y2="${yy + 23}" stroke="var(--ink)" stroke-width="2.4"/><text x="${x(mid).toFixed(1)}" y="${yy}" text-anchor="middle" class="eq-lab">${num(mid, 0)}</text>` : ""}`; }).join("")}
+    ${marks.map(([v, lab, col, dash]) => `<line x1="${x(v).toFixed(1)}" x2="${x(v).toFixed(1)}" y1="2" y2="${H - 30}" stroke="${col}" stroke-dasharray="${dash}" stroke-width="1.2"><title>${esc(lab)} ${num(v, 2)} $</title></line>`).join("")}</svg>`;
+  const legend = marks.map(([v, lab, col, dash]) => `<span class="eq-leg"><i style="background:${dash ? "none" : col};border-top:2px ${dash ? "dashed" : "solid"} ${col};height:0"></i>${esc(lab)} ${eqUsd(v)}</span>`).join("");
+  return `${svg}<div class="eq-legend">${legend}</div><p class="muted">Trait épais : valeur centrale de chaque méthode. Source : Capitalis (cours, objectifs des analystes, simulation à sauts de Merton) et calculs Horacle Capital.</p>`;
+}
+
+// 4 · régimes de taux (refaits sur les historiques Capitalis, même règle que la note)
+function eqRegimes(rg, n) {
+  if (!rg || !rg.series || !rg.series.length) return `<div class="empty">Historiques ^TNX ou du titre absents.</div>`;
+  const labels = (n.regimes && n.regimes.labels) || rg.series.map((s) => s.ticker);
+  const W = 560, H = 250, L = 40, R = 8, T = 16, B = 40;
+  const all = rg.series.flatMap((s) => s.mean.filter((v) => v != null));
+  const lo = Math.min(0, ...all) * 1.15, hi = Math.max(0, ...all) * 1.15 || 1;
+  const y = eqScale(lo, hi, H - B, T), gw = (W - L - R) / 3, bw = (gw * 0.7) / rg.series.length;
+  const cols = ["var(--ink)", "var(--warn)", "var(--faint)"];
+  const bars = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px">${eqYAxis(eqTicks(lo, hi, 4), y, L, W, R)}
+    <line x1="${L}" x2="${W - R}" y1="${y(0).toFixed(1)}" y2="${y(0).toFixed(1)}" stroke="var(--ink)" stroke-width="0.6"/>
+    ${rg.cats.map((c, ci) => rg.series.map((s, si) => { const v = s.mean[ci]; if (v == null) return ""; const x0 = L + ci * gw + gw * 0.15 + si * bw;
+      return `<rect x="${x0.toFixed(1)}" y="${Math.min(y(v), y(0)).toFixed(1)}" width="${(bw - 2).toFixed(1)}" height="${Math.max(1, Math.abs(y(v) - y(0))).toFixed(1)}" fill="${cols[si]}"><title>${esc(labels[si])}, ${esc(c)} : ${signed(v, 1)} % annualisé sur ${int(s.count[ci])} mois</title></rect>
+        <text x="${(x0 + bw / 2 - 1).toFixed(1)}" y="${(v >= 0 ? y(v) - 3 : y(v) + 11).toFixed(1)}" text-anchor="middle" class="eq-ax">${signed(v, 0)}</text>`; }).join("")
+      + `<text x="${(L + ci * gw + gw / 2).toFixed(1)}" y="${H - 22}" text-anchor="middle" class="eq-ax">${esc(c)}</text><text x="${(L + ci * gw + gw / 2).toFixed(1)}" y="${H - 9}" text-anchor="middle" class="eq-ax faint">n = ${int(rg.series[0].count[ci])} mois</text>`).join("")}</svg>`;
+  const t = rg.tnx || { dates: [], values: [] };
+  let line = "";
+  if (t.values.length > 2) {
+    const W2 = 560, lo2 = Math.min(...t.values) * 0.9, hi2 = Math.max(...t.values) * 1.05;
+    const x2 = (i) => L + (i / (t.values.length - 1)) * (W2 - L - 10), y2 = eqScale(lo2, hi2, H - B, T);
+    const svg2 = `<svg viewBox="0 0 ${W2} ${H}" class="eq-svg" style="max-width:${W2}px">${eqYAxis(eqTicks(lo2, hi2, 4), y2, L, W2, 10, (v) => num(v, 1))}
+      ${[0, 0.25, 0.5, 0.75, 1].map((f) => Math.round(f * (t.dates.length - 1))).map((i) => `<text x="${x2(i).toFixed(1)}" y="${H - 22}" text-anchor="middle" class="eq-ax">${esc(t.dates[i].slice(0, 4))}</text>`).join("")}
+      <path d="${eqPath(t.values.map((v, i) => [x2(i), y2(v)]))}" fill="none" stroke="var(--ink)" stroke-width="1.2"/>
+      <line class="eq-guide" y1="${T}" y2="${H - B}" stroke="var(--muted)" style="display:none"/></svg>`;
+    line = eqChart(svg2, { W: W2, xs: t.values.map((_, i) => x2(i)), tip: (i) => `<b>${esc(t.dates[i])}</b><br>10 ans US ${num(t.values[i], 2)} %` });
+  }
+  const leg = rg.series.map((s, si) => `<span class="eq-leg"><i style="background:${cols[si]}"></i>${esc(labels[si])}</span>`).join("");
+  return `<div class="eq-two"><div><div class="eq-sub">Rendement mensuel moyen annualisé (%) selon la variation du 10 ans sur les trois mois précédents ${leg}</div>${bars}</div>
+    <div><div class="eq-sub">Rendement du Treasury 10 ans (%)</div>${line}</div></div>
+    <p class="muted">${esc(rg.start || "")} à ${esc(rg.end || "")}. Régime connu au début de chaque mois, sans information future. Calcul refait ici sur les historiques Capitalis, même règle que la note.</p>`;
+}
+
+// 5 · Monte-Carlo, distribution par modèle, taille conseillée
+function eqMonteCarlo(c, n) {
+  const mc = c.mc, sims = c.sims || [];
+  let cone = `<div class="empty">Cône Monte-Carlo absent.</div>`;
+  if (mc && mc.percentiles && mc.days) {
+    const P = mc.percentiles, k = 1000, days = mc.days;
+    const W = 560, H = 250, L = 40, R = 8, T = 10, B = 26;
+    const lo = Math.min(...P.p5) / k * 0.95, hi = Math.max(...P.p95) / k * 1.03;
+    const x = eqScale(0, days[days.length - 1], L, W - R), y = eqScale(lo, hi, H - B, T);
+    const band = (a, b) => `M${days.map((d, i) => `${x(d).toFixed(1)},${y(P[a][i] / k).toFixed(1)}`).join("L")}L${days.slice().reverse().map((d, i) => `${x(d).toFixed(1)},${y(P[b][days.length - 1 - i] / k).toFixed(1)}`).join("L")}Z`;
+    const svg = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px">${eqYAxis(eqTicks(lo, hi, 5), y, L, W, R)}
+      ${[0, 63, 126, 189, 252].map((d) => `<text x="${x(d).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="eq-ax">${d}</text>`).join("")}
+      <path d="${band("p5", "p95")}" fill="#c9d3e0" opacity="0.45"/><path d="${band("p25", "p75")}" fill="#c9d3e0"/>
+      <path d="${eqPath(days.map((d, i) => [x(d), y(P.p50[i] / k)]))}" fill="none" stroke="var(--ink)" stroke-width="1.3"/>
+      <line x1="${L}" x2="${W - R}" y1="${y((mc.capital || 100000) / k).toFixed(1)}" y2="${y((mc.capital || 100000) / k).toFixed(1)}" stroke="var(--ink)" stroke-width="0.5"/>
+      <line class="eq-guide" y1="${T}" y2="${H - B}" stroke="var(--muted)" style="display:none"/></svg>`;
+    cone = `<div class="eq-sub">Valeur de 100 000 $ investis (milliers), ${int(mc.n)} trajectoires, jours de bourse</div>` + eqChart(svg, { W, xs: days.map((d) => x(d)),
+      tip: (i) => `<b>jour ${int(days[i])}</b><br>95 % ${num(P.p95[i] / k, 0)}<br>75 % ${num(P.p75[i] / k, 0)}<br><b>médiane ${num(P.p50[i] / k, 0)}</b><br>25 % ${num(P.p25[i] / k, 0)}<br>5 % ${num(P.p5[i] / k, 0)}` });
+  }
+  const sel = sims.find((s) => s.key === EQ.sim) || sims[0];
+  let dist = `<div class="empty">Simulations par modèle absentes.</div>`;
+  if (sel && sel.distribution.length) {
+    const D = sel.distribution, cap = sel.kpis.initial_capital || 100000, k = 1000;
+    const W = 560, H = 250, L = 34, R = 8, T = 10, B = 26;
+    const x = eqScale(D[0].lo / k, D[D.length - 1].hi / k, L, W - R), y = eqScale(0, Math.max(...D.map((b) => b.pct)) * 1.1, H - B, T);
+    const p5 = sel.kpis.worst_case_p05;
+    const svg = `<svg viewBox="0 0 ${W} ${H}" class="eq-svg" style="max-width:${W}px">${eqYAxis(eqTicks(0, Math.max(...D.map((b) => b.pct)) * 1.1, 4), y, L, W, R)}
+      ${D.map((b) => `<rect x="${x(b.lo / k).toFixed(1)}" y="${y(b.pct).toFixed(1)}" width="${Math.max(1, x(b.hi / k) - x(b.lo / k) - 1).toFixed(1)}" height="${(y(0) - y(b.pct)).toFixed(1)}" fill="${b.c < cap ? "var(--neg)" : "var(--ink)"}" opacity="0.8"><title>${num(b.lo / k, 0)} à ${num(b.hi / k, 0)} k$ : ${num(b.pct, 1)} % des trajectoires</title></rect>`).join("")}
+      ${eqTicks(D[0].lo / k, D[D.length - 1].hi / k, 5).map((t) => `<text x="${x(t).toFixed(1)}" y="${H - 8}" text-anchor="middle" class="eq-ax">${num(t, 0)}</text>`).join("")}
+      <line x1="${x(cap / k).toFixed(1)}" x2="${x(cap / k).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--ink)"/>
+      ${p5 ? `<line x1="${x(p5 / k).toFixed(1)}" x2="${x(p5 / k).toFixed(1)}" y1="${T}" y2="${H - B}" stroke="var(--warn)" stroke-dasharray="4 3"/><text x="${(x(p5 / k) + 4).toFixed(1)}" y="${T + 10}" class="eq-lab" fill="var(--warn)">quantile 5 % : ${num(p5 / k, 0)}</text>` : ""}</svg>`;
+    dist = `<div class="eq-sub">${esc(sel.label)} : valeur à un an (milliers, rouge = perte), % des trajectoires</div>${svg}`;
+  }
+  const seg = `<div class="seg">${sims.map((s) => `<button data-eq="sim" data-v="${esc(s.key)}" class="${sel && s.key === sel.key ? "on" : ""}">${esc(s.label)}</button>`).join("")}</div>`;
+  const used = new Set(((n.sizing || {}).models || []));
+  const rows = sims.map((s) => { const q = s.kpis; const retained = used.has(s.type);
+    return `<tr class="${sel && s.key === sel.key ? "eq-on" : ""}"><td>${esc(s.label)}${retained ? "" : ` <span class="faint">${(n.sizing && n.sizing.excluded && n.sizing.excluded[s.type]) ? "· exclu de la taille" : "· non retenu pour la taille"}</span>`}</td>
+      <td class="r">${num(q.prob_profit_pct, 1)} %</td><td class="r ${q.median_return_pct >= 0 ? "pos" : "neg"}">${signed(q.median_return_pct, 1)} %</td>
+      <td class="r">${num(q.var_95_pct, 1)} %</td><td class="r"><b>${num(q.cvar_95_pct, 1)} %</b></td><td class="r">${num(q.median_sim_dd_pct, 1)} %</td><td class="r faint">${int(s.n)}</td></tr>`; });
+  return `<div class="eq-two"><div>${cone}</div><div><div class="eq-ctrl">${seg}</div>${dist}</div></div>
+    ${table(["Modèle", ">Prob. de gain", ">Rendement médian", ">VaR 95 %", ">CVaR 95 %", ">Repli médian", ">Trajectoires"], rows)}
+    <p class="muted">Source : Capitalis, simulations sur un an. Lire pour le risque, pas pour le rendement : la tendance estimée sur l'historique d'un titre qui a monté est trop haute.</p>`;
+}
+function eqSizing(c, n) {
+  const sz = n.sizing || {}, sims = c.sims || [];
+  const st = EQ.size[n.id] || (EQ.size[n.id] = { pf: 100000, budget: sz.tail_budget_pct || 2, models: (sz.models || []).slice() });
+  const boxes = sims.map((s) => `<label class="eq-check"><input type="checkbox" data-eq="szm" value="${esc(s.type)}" ${st.models.includes(s.type) ? "checked" : ""}> ${esc(s.label)} <span class="faint">CVaR ${num(s.kpis.cvar_95_pct, 1)} %</span></label>`).join("");
+  return `<div class="eq-two eq-sim"><div class="eq-sliders">
+      <label>Valeur du portefeuille <b data-eq-out="pf">${num(st.pf, 0)} $</b><input type="range" min="10000" max="2000000" step="10000" value="${st.pf}" data-eq="pf"></label>
+      <label>Budget de perte de queue par ligne <b data-eq-out="bud">${num(st.budget, 1)} %</b><input type="range" min="0.5" max="5" step="0.1" value="${st.budget}" data-eq="bud"></label>
+      <div class="eq-checks"><div class="eq-sub">Modèles retenus pour la CVaR</div>${boxes}</div>
+    </div><div id="eq-size-out">${eqSizeOut(c, n)}</div></div>`;
+}
+function eqSizeOut(c, n) {
+  const sz = n.sizing || {}, st = EQ.size[n.id];
+  const cv = (c.sims || []).filter((s) => st.models.includes(s.type)).map((s) => s.kpis.cvar_95_pct).filter((v) => v > 0);
+  if (!cv.length) return `<div class="empty">Cocher au moins un modèle.</div>`;
+  const lo = Math.min(...cv), hi = Math.max(...cv);
+  const eMin = (st.budget / hi) * 100, eMax = (st.budget / lo) * 100;
+  const ret = sz.retained_pct;
+  return `${kpis([
+    ["Exposition maximale", `${num(eMin, 1)} à ${num(eMax, 1)} %`, `${esc(num(st.budget, 1))} % ÷ CVaR 95 % de ${num(lo, 1)} à ${num(hi, 1)} %`],
+    ["Retenu par la note", ret == null ? "—" : `${num(ret, 1)} %`, ret == null ? "" : `soit ${eqUsd((ret / 100) * st.pf, 0)} · perte de queue ${eqUsd((ret / 100) * st.pf * (hi / 100), 0)}`],
+    ["Au bas de la fourchette", eqUsd((eMin / 100) * st.pf, 0), `pour ${eqUsd(st.pf, 0)} de portefeuille`],
+  ], "eq-kpis")}
+  <p><b>Construction</b> : ${esc(sz.tranches || "—")}</p>
+  <p class="muted">Règle de la doctrine (§3, section 5) : perte de queue d'une ligne limitée à ${num(sz.tail_budget_pct || 2, 0)} % du portefeuille ; retenir le bas de la fourchette, l'abaisser si la gouvernance ou le bilan l'exigent.</p>`;
+}
+
+function eqMonitor(n) {
+  const tone = (a) => (/sortie/i.test(a) ? "neg" : /réduction|report/i.test(a) ? "warn" : "pos");
+  const rows = (n.monitor || []).map(([ind, cur, thr, act]) => `<tr><td><b>${esc(ind)}</b></td><td class="nowrap">${esc(cur)}</td><td>${esc(thr)}</td><td><span class="badge ${tone(act)}">${esc(act)}</span></td></tr>`);
+  return `<div class="eq-two"><div><div class="eq-sub">Signaux qui rendraient le régime favorable</div><ul class="dm-list">${(n.signals || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ul></div>
+    <div><div class="eq-sub">Invalidation : nous sortons si</div><ul class="dm-list">${(n.invalidation || []).map((s) => `<li>${esc(s)}</li>`).join("")}</ul></div></div>
+    ${table(["Indicateur", "Niveau à la date de la note", "Seuil", "Action"], rows)}
+    <p class="muted">Niveaux au ${esc(n.prices_asof || "")}. Source : Capitalis, Horacle Hub et presse financière.</p>`;
+}
+
+function eqPdf(n, h = "calc(100vh - 230px)") {
+  const src = `/api/equity/${encodeURIComponent(n.id)}/pdf`;
+  return `<div class="eq-pdf"><div class="eq-ctrl"><span class="muted">Note publiée (PDF)</span><span>
+      <a class="btn btn-ghost btn-sm" href="${src}" target="_blank" rel="noopener">Ouvrir dans un onglet</a>
+      <a class="btn btn-ghost btn-sm" href="${src}" download>Télécharger</a></span></div>
+    <iframe src="${src}#view=FitH&toolbar=1" title="${esc(n.name || n.id)}" style="height:${h}"></iframe></div>`;
+}
+
+function eqHeader(n) {
+  const gapC = n.central_value != null ? eqGap(n.central_value, n.price_ref) : "—";
+  return `<div class="eq-head">
+    <div class="eq-lead"><div class="eq-kicker">${esc(n.exchange || "")} : ${esc(n.ticker || n.id)} · ${esc(n.sector || "")} · ${esc(n.country || "")}</div>
+      <h3 class="eq-title">${esc(n.name)}</h3>
+      <div class="muted">Note mise à jour le ${esc(n.published || "")} avec les cours de clôture du ${esc(n.prices_asof || "")}.</div>
+      <p><b>Notre lecture.</b> ${esc(n.reading || "")}</p><p><b>Notre position.</b> ${esc(n.position || "")}</p></div>
+    <div class="eq-keys">${kpis([
+      ["Cours de référence", eqUsd(n.price_ref), ""],
+      ["Valeur centrale", `<span class="${n.central_value >= n.price_ref ? "pos" : "neg"}">${eqUsd(n.central_value, 0)}</span>`, `${gapC} vs cours`],
+      ["Zone d'entrée Capitalis", eqUsd(n.entry_capitalis), n.buy_below != null ? `zone d'achat Horacle : sous ${eqUsd(n.buy_below, 0)}` : ""],
+      ["Risque conseillé", n.risk_max_pct != null ? `${num(n.risk_max_pct, 1)} %` : "—", "du portefeuille, au maximum"],
+    ], "eq-kpis")}
+    <div class="tbl-wrap"><table class="tbl eq-kv"><tbody>${(n.header || []).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${esc(v)}</td></tr>`).join("")}</tbody></table></div></div></div>`;
+}
+
+function eqChain(ch) {
+  if (!ch || !ch.rows) return "";
+  const rows = ch.rows.map(([seg, soc, pe, g, m, dd]) => `<tr><td>${esc(seg)}</td><td>${esc(soc)}</td><td class="r">${num(pe, 1)}</td><td class="r pos">+${int(g)} %</td><td class="r">${num(m, 1)} %</td><td class="r neg">${num(dd, 1)} %</td></tr>`);
+  return `${table(["Segment", "Société", ">P/E attendu", ">Croiss. CA", ">Marge opé.", ">Depuis plus haut"], rows)}
+    ${ch.ideas ? `<p><b>Idées retenues</b> : ${esc(ch.ideas)}</p>` : ""}<p class="muted">${esc(ch.caption || "")} Source : Capitalis.</p>`;
+}
+
+function eqInteractive(n, c) {
+  const sec = (num_, title, body, tag = "") => card(`${num_}. ${title}`, body, { tag });
+  return `${eqHeader(n)}
+    ${sec(1, "Cours et zones de la note", `<div class="eq-ctrl"><div class="seg">${["1A", "3A", "5A", "10A"].map((r) => `<button data-eq="range" data-v="${r}" class="${EQ.range === r ? "on" : ""}">${r}</button>`).join("")}</div><span class="muted">clôture, moyenne mobile 200 jours (tirets), zones de la note</span></div><div id="eq-price">${eqPrice(c.price, n)}</div>`, "Capitalis")}
+    ${n.chain ? sec(1, "Secteurs rattachés", eqChain(n.chain)) : ""}
+    ${sec(2, "Ratios face au secteur", `<div id="eq-peers">${eqPeers(n.peers, n)}</div>`)}
+    ${sec(2, "Chiffre d'affaires, résultats et marges", `<div id="eq-fin">${eqFinancials(c.financials)}</div>`, "Capitalis")}
+    ${sec(3, "Valorisation : scénarios de bénéfice et de multiple", `<div id="eq-val">${eqValuation(n)}</div>`, "interactif")}
+    ${sec(3, "Ce que le cours suppose : le DCF inversé", `<div id="eq-rdcf">${eqRdcf(n)}</div>`, "interactif")}
+    ${sec(3, "Synthèse des fourchettes", eqFootball(n))}
+    ${sec(4, "Régime macro : rendement selon les taux", eqRegimes(c.regimes, n), "calcul refait")}
+    ${sec(5, "Simulations de Monte-Carlo", `<div id="eq-mc">${eqMonteCarlo(c, n)}</div>`, "Capitalis")}
+    ${sec(5, "Risque conseillé : la taille de la ligne", `<div id="eq-size">${eqSizing(c, n)}</div>`, "interactif")}
+    ${sec(6, "Suivi de la position", eqMonitor(n))}`;
+}
+
+VIEWS.equity = async (el) => {
+  const gen = S.renderGen;
+  el.innerHTML = `<div class="skeleton">Lecture des notes de recherche…</div>`;
+  const list = await api("/api/equity");
+  if (gen !== S.renderGen) return;
+  if (!list.ok) { el.innerHTML = failed(list, "Notes de recherche"); return; }
+  const notes = list.notes || [];
+  const want = location.hash.slice(1).split("/")[2];
+  const cur = notes.find((x) => x.id === want) || notes.find((x) => x.id === EQ.note) || notes[0];
+  EQ.note = cur ? cur.id : null;
+  const chips = notes.map((x) => `<a href="#investissement/equity/${encodeURIComponent(x.id)}" class="eq-note ${cur && x.id === cur.id ? "on" : ""}">
+      <b>${esc(x.ticker || x.id)}</b> <span>${esc(x.name || "")}</span>${x.structured ? `<em>${esc(x.stance || "")}</em>` : `<em>PDF seul</em>`}</a>`).join("");
+  const modes = [["lecture", "Lecture interactive"], ["pdf", "Note PDF"], ["split", "Côte à côte"]];
+  const bar = `<div class="eq-bar"><div class="eq-notes">${chips || '<span class="muted">Aucune note.</span>'}</div>
+    <div class="eq-actions"><div class="seg">${modes.map(([k, l]) => `<button data-eq="mode" data-v="${k}" class="${EQ.mode === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+      <label class="btn btn-ghost btn-sm eq-up">Déposer une note PDF<input type="file" accept="application/pdf" data-eq="upload" hidden></label>
+      <a class="btn btn-ghost btn-sm" href="#investissement/doctrine_invest">Doctrine</a></div></div>`;
+  if (!cur) { el.innerHTML = `${bar}<div class="card"><div class="empty">Aucune note dans data/investment/notes/. Déposer un PDF ou suivre la doctrine.</div></div>`; eqBind(el, null, null); return; }
+  const d = await api(`/api/equity/${encodeURIComponent(cur.id)}`);
+  if (gen !== S.renderGen) return;
+  if (!d.ok) { el.innerHTML = bar + failed(d, cur.id); eqBind(el, null, null); return; }
+  const n = d.note, c = d.charts || {};
+  EQ._pending = [];
+  let main;
+  if (!n.structured) main = n.has_pdf ? eqPdf(n) : `<div class="empty">PDF absent.</div>`;
+  else if (EQ.mode === "pdf") main = n.has_pdf ? eqPdf(n) : `<div class="note note-warn">PDF absent de data/investment/notes/.</div>`;
+  else if (EQ.mode === "split") main = `<div class="eq-split"><div class="eq-split-l">${eqInteractive(n, c)}</div><div class="eq-split-r">${n.has_pdf ? eqPdf(n, "calc(100vh - 120px)") : ""}</div></div>`;
+  else main = eqInteractive(n, c);
+  el.innerHTML = `${bar}<div class="eq-body">${main}</div>`;
+  eqBindHovers(el);
+  eqBind(el, n, c);
+};
+
+function eqBind(el, n, c) {
+  const repaint = (id, html) => { const box = $(`#${id}`, el); if (box) { EQ._pending = []; box.innerHTML = html; eqBindHovers(box); } };
+  const out = (k, v) => { const b = el.querySelector(`[data-eq-out="${k}"]`); if (b) b.textContent = v; };
+  el.onclick = (e) => {
+    const t = e.target.closest("[data-eq]");
+    if (!t || t.tagName === "INPUT" || t.tagName === "SELECT") return;
+    const k = t.dataset.eq, v = t.dataset.v;
+    if (k === "mode") { EQ.mode = v; VIEWS.equity(el); return; }
+    if (!n) return;
+    if (k === "range") { EQ.range = v; el.querySelectorAll('[data-eq="range"]').forEach((b) => b.classList.toggle("on", b.dataset.v === v)); repaint("eq-price", eqPrice(c.price, n)); }
+    if (k === "fin") { EQ.fin = v; repaint("eq-fin", eqFinancials(c.financials)); }
+    if (k === "sim") { EQ.sim = v; repaint("eq-mc", eqMonteCarlo(c, n)); }
+    if (k === "cell") {
+      const st = EQ.val[n.id];
+      st.pe = +t.dataset.pe;
+      if (t.dataset.g !== "") st.g = +t.dataset.g; else st.eps = +t.dataset.eps;
+      st.r = n.scenarios.discount_rate || 0;
+      repaint("eq-val", eqValuation(n));
+    }
+  };
+  el.oninput = (e) => {
+    const t = e.target, k = t.dataset && t.dataset.eq;
+    if (!k || !n) return;
+    const v = +t.value;
+    const vs = EQ.val[n.id], rd = EQ.rdcf[n.id], sz = EQ.size[n.id];
+    if (k === "veps") { vs.eps = v; out("eps", `${num(v, 2)} $`); }
+    if (k === "vg") { vs.g = v; out("g", `${num(v * 100, 0)} %/an`); }
+    if (k === "vpe") { vs.pe = v; out("pe", num(v, 1)); }
+    if (k === "vr") { vs.r = v; out("r", `${num(v * 100, 1)} %`); }
+    if (["veps", "vg", "vpe", "vr"].includes(k)) repaint("eq-val-out", eqValOut(n));
+    if (k === "dr") { rd.r = v; out("dr", `${num(v * 100, 1)} %`); }
+    if (k === "dg") { rd.gt = v; out("dg", `${num(v * 100, 2)} %`); }
+    if (k === "dp") { rd.px = v; out("dp", `${num(v, 2)} $`); }
+    if (["dr", "dg", "dp"].includes(k)) repaint("eq-rdcf-out", eqRdcfOut(n));
+    if (k === "pf") { sz.pf = v; out("pf", `${num(v, 0)} $`); }
+    if (k === "bud") { sz.budget = v; out("bud", `${num(v, 1)} %`); }
+    if (["pf", "bud"].includes(k)) repaint("eq-size-out", eqSizeOut(c, n));
+  };
+  el.onchange = async (e) => {
+    const t = e.target, k = t.dataset && t.dataset.eq;
+    if (k === "metric" && n) { EQ.metric = +t.value; repaint("eq-peers", eqPeers(n.peers, n)); }
+    if (k === "szm" && n) {
+      const sz = EQ.size[n.id];
+      sz.models = [...el.querySelectorAll('[data-eq="szm"]:checked')].map((x) => x.value);
+      repaint("eq-size-out", eqSizeOut(c, n));
+    }
+    if (k === "upload" && t.files && t.files[0]) {
+      const f = t.files[0];
+      try {
+        const r = await api(`/api/equity/upload?name=${encodeURIComponent(f.name)}`, { method: "POST", body: f, headers: { "Content-Type": "application/pdf" } });
+        toast(`Note déposée : ${r.id}`);
+        location.hash = `#investissement/equity/${encodeURIComponent(r.id)}`;
+      } catch (err) { toast(err.message, true); }
+      t.value = "";
+    }
+  };
+}
+
+VIEWS.doctrine_invest = async (el) => {
+  const gen = S.renderGen;
+  el.innerHTML = `<div class="skeleton">Lecture de la doctrine…</div>`;
+  const r = await fetch("/api/equity/doctrine");
+  if (gen !== S.renderGen) return;
+  if (!r.ok) { el.innerHTML = `<div class="note note-bad">Doctrine introuvable (docs/DOCTRINE_INVEST.md).</div>`; return; }
+  const md = await r.text();
+  el.innerHTML = `<div class="eq-bar"><span class="muted">docs/DOCTRINE_INVEST.md · méthode des notes de recherche actions</span>
+      <div class="eq-actions"><a class="btn btn-ghost btn-sm" href="#investissement/equity">Notes publiées</a>
+      <a class="btn btn-ghost btn-sm" href="/api/equity/doctrine" target="_blank" rel="noopener">Texte brut</a></div></div>
+    <article class="an-doc guide-doc"><div class="an-body">${mdDoc(md)}</div></article>`;
+};
 
 VIEWS.capitalis = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("capitalis") + `<div id="v-body" class="skeleton">Lecture des positions, simulations et veille…</div>`;

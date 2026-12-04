@@ -270,6 +270,16 @@ def edge_status(part: str = "decay") -> dict:
 
 
 @mcp.tool()
+def equity_notes(note_id: str = "") -> dict:
+    """Notes de recherche actions d'Horacle Capital (docs/DOCTRINE_INVEST.md). Sans argument : liste des notes
+    publiées (ticker, avis, cours de référence, valeur centrale, zone d'entrée, risque conseillé). Avec note_id
+    (ex. NVDA, BE) : la note structurée (encadré, panel de pairs, grille BPA × P/E, DCF inversé, fourchettes,
+    taille, tableau de suivi) et ses séries (cours, états financiers, régimes de taux, Monte-Carlo par modèle).
+    Le PDF est servi par GET /api/equity/{note_id}/pdf. La doctrine elle-même : GET /api/equity/doctrine."""
+    return _get(f"/api/equity/{note_id}" if note_id else "/api/equity")
+
+
+@mcp.tool()
 def articles_catalog(hours: int = 24, min_score: float = 0, types: str = "", zone: str = "",
                      collapse: bool = False, csv: bool = False) -> dict:
     """Catalogue des articles de Research Platform sur `hours` heures (24 pour un daily, 168 pour un weekly) :
