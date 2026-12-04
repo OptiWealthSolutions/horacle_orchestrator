@@ -70,10 +70,16 @@ orchestrator/
   edge.py                moteur Edge (docs/MOTEUR_EDGE.md) : alpha decay des jambes / paniers PropFirm et des stratégies
                          Thanos ; fenêtre OOS vierge (2026-12-07) rejouée chaque samedi dans le Strategy Tester MT5 du
                          VPS ; /api/edge*, MCP edge_status ; page Trading › Alpha & OOS
+  today.py               Aujourd'hui (Dashboard) : publications qui touchent une devise exposée, plan Capitalis, points de
+                         suivi échus, données périmées, alertes ; /api/today, MCP today_actions
+  alerts.py              boîte d'alertes (squawk, presse, données à fort impact) relevée toutes les 30 s, statut nouvelle /
+                         lue / traitée ; règles dans data/alert_rules.json (Réglages › Alertes) ; /api/alerts*, MCP alerts_inbox
+  scorecard.py           bilan des analyses : thèses jugées au cours de leur terme (table price_marks, relevée chaque heure) ;
+                         /api/scorecard, MCP analysis_scorecard ; page Macro › Bilan
   settings.py            Réglages › Variables : liste fermée de variables (créneaux, intervalles, fenêtres) réglables
                          à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
-                         corriger, journal, notification macOS, bannière UI, blocage du desk ; /api/freshness, MCP freshness_status
+                         corriger, journal, notification macOS, pastille de la ligne d'état, blocage du desk ; /api/freshness, MCP freshness_status
   analyses.py            mémoire des analyses macro (docs/DOCTRINE_ANALYSE.md §11) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
                          daily et weekly macro (doctrine §14, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,

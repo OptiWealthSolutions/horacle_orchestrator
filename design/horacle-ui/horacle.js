@@ -1,4 +1,4 @@
-/* Horacle UI 1.5.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.6.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
@@ -59,9 +59,11 @@
       { id: "theses", label: "Thèses", sub: "macro et tickers", hash: "macro/theses" },
       { id: "daily", label: "Daily", sub: "note du jour", hash: "macro/daily" },
       { id: "weekly", label: "Weekly", sub: "note de la semaine", hash: "macro/weekly" },
+      { id: "bilan", label: "Bilan", sub: "analyses jugées à terme", hash: "macro/bilan" },
     ], apps: [{ id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] }] },
     { id: "recherche", label: "Recherche", ports: ["3001", "8001"], children: [
       { id: "veille", label: "Temps réel", sub: "squawk, calendrier", hash: "recherche/veille" },
+      { id: "alertes", label: "Alertes", sub: "boîte d'alertes", hash: "recherche/alertes" },
       { id: "research", label: "Research Platform", sub: "articles, banques centrales", hash: "recherche/research" },
     ], apps: [{ id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] }] },
     { id: "trading", label: "Trading", children: [

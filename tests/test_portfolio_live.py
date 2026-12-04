@@ -122,3 +122,87 @@ def test_portfolio_api_validation(tmp_path, monkeypatch):
     assert c.post("/api/portfolio/holdings", json={"account": "A", "positions": [{"symbol": "X"}]}).status_code == 422
     r = c.post("/api/portfolio/holdings", json={"account": "A", "positions": [{"symbol": "X", "invested_eur": 5}]})
     assert r.status_code == 200 and r.json()["n"] == 1
+
+
+def test_alert_rules_validation_and_reload(tmp_path, monkeypatch):
+    import pytest
+
+    from orchestrator.bridges import live
+
+    monkeypatch.setattr(live, "RULES_PATH", tmp_path / "alert_rules.json")
+    live._RULES_CACHE["rules"] = None
+    assert live.tag("FED HOLDS RATES")["alert"]  # défaut
+    with pytest.raises(ValueError):
+        live.check_rules([{"label": "x", "pattern": "(unclosed"}])
+    live.save_rules([{"label": "or", "pattern": r"\bGOLD\b", "on": True}], {"presse": False})
+    assert live.tag("GOLD HITS RECORD")["tags"] == ["or"]
+    assert not live.tag("FED HOLDS RATES")["alert"]  # remplacé
+    assert live.load_rules()["sources"]["presse"] is False
+    live.save_rules(reset=True)
+    assert live.tag("FED HOLDS RATES")["alert"]
+
+
+def test_alerts_from_feed_and_calendar():
+    from orchestrator import alerts
+
+    items = [{"id": "tg:1", "kind": "squawk", "title": "FED CUTS RATES", "alert": True, "tags": ["banque centrale"]},
+             {"id": "hub:2", "kind": "news", "title": "TARIFF NEWS", "alert": True, "tags": ["commerce"]},
+             {"id": "tg:3", "kind": "squawk", "title": "nothing", "alert": False}]
+    assert [x["id"] for x in alerts.from_feed(items, {"squawk": True, "presse": False})] == ["tg:1"]
+    now = 1_000_000.0
+    ev = [{"id": "a", "ts": now - 600, "importance": 1, "released": True, "actual": 2.5, "forecast": 2.3, "previous": 2.1,
+           "unit": "%", "scale": "", "ccy": "USD", "title": "CPI", "period": "Nov", "surprise": 0.2},
+          {"id": "b", "ts": now - 600, "importance": 0, "released": True, "actual": 1, "ccy": "EUR", "title": "x"},
+          {"id": "c", "ts": now - 5 * 3600, "importance": 1, "released": True, "actual": 1, "ccy": "EUR", "title": "y"}]
+    out = alerts.from_calendar(ev, now, {"donnees": True})
+    assert [x["id"] for x in out] == ["cal:a"] and "consensus 2.3%" in out[0]["title"]
+    assert alerts.from_calendar(ev, now, {"donnees": False}) == []
+
+
+def test_alert_store_status(tmp_path, monkeypatch):
+    from orchestrator import store
+
+    monkeypatch.setattr(store, "DB_PATH", tmp_path / "o.db")
+    monkeypatch.setattr(store._connect, "__defaults__", (tmp_path / "o.db",))
+    store.init(tmp_path / "o.db")
+    rows = [{"id": "x1", "title": "A", "tags": ["t"]}, {"id": "x2", "title": "B"}]
+    assert store.add_alerts(rows) == 2 and store.add_alerts(rows) == 0  # déjà vues
+    store.set_alert_status(["x1"], "done")
+    assert store.alert_counts() == {"new": 1, "read": 0, "done": 1}
+    store.set_alert_status(None, "read", "new")
+    assert [a["id"] for a in store.alerts("open")] == ["x2"]
+
+
+def test_scorecard_evaluate():
+    from orchestrator import scorecard
+
+    base = {"id": 1, "kind": "these", "day": "2026-11-01", "direction": "long", "price": 100.0, "decision": "PRENDRE"}
+    series = [("2026-11-05", 101.0), ("2026-11-11", 102.0), ("2026-11-20", 99.0)]
+    r = scorecard.evaluate(base, series, "2026-11-30", atr_pct=1.0, horizon_days=10)
+    assert r["horizon"] == "2026-11-11" and r["mark_day"] == "2026-11-11" and r["outcome"] == "juste" and r["move_pct"] == 2.0
+    assert scorecard.evaluate({**base, "decision": "NE_PAS_PRENDRE"}, series, "2026-11-30", 1.0, 10)["outcome"] == "faux"
+    short = scorecard.evaluate({**base, "direction": "short"}, series, "2026-11-30", 1.0, 10)
+    assert short["outcome"] == "faux" and short["move_pct"] == -2.0
+    flat = scorecard.evaluate(base, [("2026-11-12", 100.3)], "2026-11-30", 1.0, 10)
+    assert flat["outcome"] == "neutre"  # 0,3 % < moitié de l'ATR
+    assert scorecard.evaluate(base, series, "2026-11-05", 1.0, 10)["outcome"] == "en cours"
+    lv = {**base, "levels": {"entry": 100, "stop": 98.5, "tp1": 101.5}, "horizon_date": "2026-11-25"}
+    hit = scorecard.evaluate(lv, series, "2026-11-30", 1.0)
+    assert hit["outcome"] == "juste" and hit["level_hit"] == {"level": "objectif", "day": "2026-11-11"}
+    assert scorecard.evaluate({**base, "decision": "PAS_DE_THESE"}, series, "2026-11-30", 1.0) is None
+    assert scorecard.evaluate({**base, "direction": None}, series, "2026-11-30", 1.0) is None
+
+
+def test_today_pure_parts():
+    from orchestrator import today
+
+    assert today.ccys_of("US500.cash") == ["USD"] and today.ccys_of("GBPJPY") == ["GBP", "JPY"]
+    now = 1_000_000.0
+    ev = [{"ts": now + 3600, "importance": 0, "released": False, "ccy": "USD", "title": "ISM", "importance_label": "moyen"},
+          {"ts": now + 3600, "importance": 1, "released": False, "ccy": "NZD", "title": "RBNZ", "importance_label": "fort"},
+          {"ts": now + 50 * 3600, "importance": 1, "released": False, "ccy": "USD", "title": "loin"}]
+    got = today.calendar_items(ev, {"USD": ["VPS US500.cash"]}, now)
+    assert [x["title"] for x in got] == ["USD · ISM"] and "VPS US500.cash" in got[0]["detail"]
+    assert [x["title"] for x in today.calendar_items(ev, {}, now)] == ["NZD · RBNZ"]  # sans exposition : fort seulement
+    w = today.watch_items([{"text": "a", "due": "2026-12-03", "instrument": "EURUSD"}, {"text": "b", "due": "2026-12-09"}], "2026-12-04")
+    assert len(w) == 1 and w[0]["detail"].startswith("échu le")

@@ -38,6 +38,8 @@ SPEC: dict[str, tuple] = {
                       "Dernière analyse de chaque instrument retenue dans la position du jour du daily et du weekly."),
     "board_days": ("Macro et thèses", "Thèses par ticker : fenêtre", ("mod", "analyses", "BOARD_DAYS"), "int", 7, 120, "j",
                    "Dernière analyse par ticker retenue dans la vue Thèses."),
+    "scorecard_horizon_days": ("Macro et thèses", "Bilan : terme par défaut d'une analyse", ("mod", "scorecard", "HORIZON_DAYS"), "int", 1, 90, "j",
+                               "Une thèse sans date d'horizon est jugée à ce nombre de jours après son enregistrement (Macro › Bilan)."),
     "digest_bias": ("Macro et thèses", "Digest : zones et paires citées", ("mod", "digest", "N_BIAS"), "int", 1, 10, "",
                     "Nombre de zones et de paires au biais le plus fort dans le digest quotidien."),
     "idle_limit_s": ("Productivité", "Inactivité après", ("mod", "activity", "IDLE_LIMIT_S"), "int", 60, 1800, "s",
