@@ -232,6 +232,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Horacle Orchestrator", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{REG.port}", f"http://localhost:{REG.port}"}
+if PREVIEW and os.environ.get("PORT", "").isdigit():  # copie de prévisualisation : ses propres écritures passent
+    ALLOWED_ORIGINS |= {f"http://127.0.0.1:{os.environ['PORT']}", f"http://localhost:{os.environ['PORT']}"}
 
 
 @app.middleware("http")

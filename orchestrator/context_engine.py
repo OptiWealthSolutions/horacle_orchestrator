@@ -133,6 +133,63 @@ def _clean_prompt(raw: object) -> str:
     return txt[:88] + ("…" if len(txt) > 88 else "")
 
 
+_CLAUDE_FILE_CACHE: dict[str, tuple[float, int, tuple[float, float, str] | None]] = {}
+
+
+def _claude_file_summary(f: Path, mtime: float, size: int) -> tuple[float, float, str] | None:
+    """(début, fin, premier sujet) d'une session ; mis en cache tant que le fichier ne bouge pas.
+
+    Ne lit que la tête (250 lignes : début et sujet) et la queue (64 Ko : dernier horodatage) :
+    une session de plusieurs Mo ne coûte plus sa lecture entière à chaque affichage.
+    """
+    key = str(f)
+    hit = _CLAUDE_FILE_CACHE.get(key)
+    if hit and hit[0] == mtime and hit[1] == size:
+        return hit[2]
+    t_min: float | None = None
+    t_max: float | None = None
+    topic = ""
+
+    def scan(lines: list[str]) -> None:
+        nonlocal t_min, t_max, topic
+        for ln in lines:
+            if not ln.strip():
+                continue
+            try:
+                obj = json.loads(ln)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(obj, dict):
+                continue
+            ts = _parse_iso_ts(obj.get("timestamp"))
+            if ts is not None:
+                t_min = ts if t_min is None else min(t_min, ts)
+                t_max = ts if t_max is None else max(t_max, ts)
+            if not topic and obj.get("type") == "user":
+                msg = obj.get("message")
+                content = msg.get("content") if isinstance(msg, dict) else msg
+                topic = _clean_prompt(content)
+
+    try:
+        with f.open("r", encoding="utf-8", errors="ignore") as fh:
+            head: list[str] = []
+            for i, ln in enumerate(fh):
+                if i >= 250:
+                    break
+                head.append(ln)
+        scan(head)
+        if size > 64 * 1024:
+            with f.open("rb") as fb:
+                fb.seek(max(0, size - 64 * 1024))
+                tail = fb.read().decode("utf-8", errors="ignore").splitlines()[1:]  # 1re ligne tronquée
+            scan(tail)
+    except OSError:
+        return None
+    res = (t_min, t_max, topic) if t_min is not None and t_max is not None else None
+    _CLAUDE_FILE_CACHE[key] = (mtime, size, res)
+    return res
+
+
 def claude_sessions(days: int = 30, root: Path | None = None) -> dict:
     """Lit les sessions `~/.claude/projects/*/*.jsonl` en lecture seule."""
     root = root or CLAUDE_PROJECTS_DIR
@@ -151,43 +208,27 @@ def claude_sessions(days: int = 30, root: Path | None = None) -> dict:
 
     for pdir in proj_dirs:
         pid = _slug_to_project(pdir.name)
+        stats: list[tuple[Path, float, int]] = []
         try:
-            files = sorted(pdir.glob("*.jsonl"), key=lambda p: p.stat().st_mtime, reverse=True)
+            for f in pdir.glob("*.jsonl"):
+                st = f.stat()
+                stats.append((f, st.st_mtime, st.st_size))
         except OSError:
             continue
-        for f in files[:30]:
-            try:
-                if f.stat().st_mtime < cutoff:
-                    continue
-                lines = f.read_text(encoding="utf-8", errors="ignore").splitlines()
-            except OSError:
+        stats.sort(key=lambda x: x[1], reverse=True)
+        for f, mtime, size in stats[:30]:
+            if mtime < cutoff:
                 continue
-            t_min: float | None = None
-            t_max: float | None = None
-            topic = ""
-            for ln in lines[:250]:
-                if not ln.strip():
-                    continue
-                try:
-                    obj = json.loads(ln)
-                except json.JSONDecodeError:
-                    continue
-                ts = _parse_iso_ts(obj.get("timestamp"))
-                if ts is not None:
-                    t_min = ts if t_min is None else min(t_min, ts)
-                    t_max = ts if t_max is None else max(t_max, ts)
-                if not topic and obj.get("type") == "user":
-                    msg = obj.get("message")
-                    content = msg.get("content") if isinstance(msg, dict) else msg
-                    topic = _clean_prompt(content)
-            if t_min is None or t_max is None:
+            summ = _claude_file_summary(f, mtime, size)
+            if summ is None:
                 continue
+            t_min, t_max, topic = summ
             label = f"Claude : {topic}" if topic else "Session Claude"
             intervals.append((t_min - 300, t_max + 300, pid, label))
             if topic:
-                st = seen_topics.setdefault(pid, set())
-                if topic not in st and len(st) < 4:
-                    st.add(topic)
+                st_ = seen_topics.setdefault(pid, set())
+                if topic not in st_ and len(st_) < 4:
+                    st_.add(topic)
                     topics_by_project.setdefault(pid, []).append(f"Session Claude : {topic}")
 
     intervals.sort(key=lambda x: x[0])

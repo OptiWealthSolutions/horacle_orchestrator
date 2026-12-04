@@ -147,7 +147,7 @@ def test_weekly_needs_no_instrument_and_feeds_macro(db):
 
 
 def test_position_of_the_day_follows_new_analyses(db):
-    analyses.save({"kind": "daily", "decision": "PAS_DE_THESE", "watch": [{"text": "NFP", "due": "2026-12-04"}]})
+    analyses.save({"kind": "daily", "decision": "PAS_DE_THESE", "watch": [{"text": "NFP", "due": "2099-12-04"}]})
     assert analyses.macro("daily")["position"]["theses"] == []
     analyses.save({"kind": "these", "instrument": "USDCAD", "direction": "long", "decision": "NE_PAS_PRENDRE"})
     analyses.save({"kind": "these", "instrument": "USDCAD", "direction": "long", "decision": "ATTENDRE",

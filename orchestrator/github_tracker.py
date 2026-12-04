@@ -9,8 +9,11 @@ Ne lève jamais si `gh` est absent ou hors ligne : l'avancement git local reste 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -63,9 +66,52 @@ def _parse_shortstat(line: str) -> tuple[int, int, int]:
     )
 
 
+_GIT_CACHE: dict[tuple[str, str, int], tuple[tuple, list[dict]]] = {}
+_GIT_LOCK = threading.Lock()
+
+
+def _repo_signature(root: Path) -> tuple:
+    """Empreinte bon marché de l'état des branches : mtime des reflogs et des refs (aucun sous-processus).
+
+    Un commit, une fusion, un fetch ou une nouvelle branche touche au moins un de ces fichiers.
+    """
+    git = root / ".git"
+    sig: list[float] = []
+    for rel in ("logs/HEAD", "packed-refs", "HEAD"):
+        try:
+            sig.append((git / rel).stat().st_mtime)
+        except OSError:
+            sig.append(0.0)
+    for sub in ("logs/refs/heads", "refs/heads"):
+        base = git / sub
+        best = 0.0
+        for dirpath, _dirs, files in os.walk(base):
+            for f in files:
+                try:
+                    best = max(best, os.stat(os.path.join(dirpath, f)).st_mtime)
+                except OSError:
+                    continue
+        sig.append(best)
+    return tuple(sig)
+
+
 def _git_commits(root: Path, project_id: str, days: int) -> list[dict]:
     if not (root / ".git").exists():
         return []
+    # `--since=N.days` glisse avec l'horloge : la clé porte le jour, l'empreinte porte l'état du dépôt.
+    key = (str(root), project_id, days)
+    sig = (_repo_signature(root), datetime.now().strftime("%Y-%m-%d"))
+    with _GIT_LOCK:
+        hit = _GIT_CACHE.get(key)
+    if hit and hit[0] == sig:
+        return [dict(c) for c in hit[1]]
+    out = _git_commits_uncached(root, project_id, days)
+    with _GIT_LOCK:
+        _GIT_CACHE[key] = (sig, out)
+    return [dict(c) for c in out]
+
+
+def _git_commits_uncached(root: Path, project_id: str, days: int) -> list[dict]:
     fmt = "%x1e%H%x1f%ct%x1f%an%x1f%S%x1f%P%x1f%s%x1f%(trailers:key=Co-Authored-By,valueonly,separator=%x2C)"
     try:
         r = subprocess.run(
@@ -118,11 +164,11 @@ def _git_commits(root: Path, project_id: str, days: int) -> list[dict]:
 
 
 def local_git_activity(reg: Registry, days: int = 30) -> list[dict]:
-    commits: list[dict] = []
     seen_roots: set[Path] = set()
     targets: list[tuple[str, Path]] = [("orchestrator", ROOT)]
     for p in reg.projects.values():
         targets.append((p.id, p.root))
+    jobs: list[tuple[str, Path]] = []
     for pid, root in targets:
         try:
             rp = root.resolve()
@@ -131,7 +177,11 @@ def local_git_activity(reg: Registry, days: int = 30) -> list[dict]:
         if rp in seen_roots:
             continue
         seen_roots.add(rp)
-        commits.extend(_git_commits(rp, pid, days))
+        jobs.append((pid, rp))
+    commits: list[dict] = []
+    with ThreadPoolExecutor(max_workers=min(8, max(1, len(jobs)))) as pool:
+        for rows in pool.map(lambda j: _git_commits(j[1], j[0], days), jobs):
+            commits.extend(rows)
     commits.sort(key=lambda c: c["at"], reverse=True)
     return commits
 
