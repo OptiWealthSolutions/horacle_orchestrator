@@ -64,6 +64,9 @@ orchestrator/
   bridges/portfolio.py   plan mensuel du socle Capitalis (socle_regimes/reports/<mois>/plan.json, ordres_par_compte.csv,
                          veille_*.md) face au détenu (data/portfolio/holdings.json : relevé IBKR ou déclaré) ;
                          /api/portfolio*, MCP portfolio_status / portfolio_holdings_save ; page Investissement › Portefeuille
+  bridges/ibkr.py        relevé IBKR en lecture seule par l'API locale de TWS / IB Gateway (ib_async, readonly) toutes les
+                         15 min quand une session écoute ; répartition vers les comptes du plan (data/portfolio/ibkr_map.json) ;
+                         /api/portfolio/ibkr*, MCP portfolio_ibkr_sync
   bridges/live.py        veille temps réel : squawk FinancialJuice + Walter Bloomberg (t.me/s, 20 s), presse du Hub,
                          calendrier économique TradingView (60 s) ; /api/live/feed, /api/live/calendar, MCP live_feed /
                          economic_calendar ; page Recherche › Temps réel et rail du Desk

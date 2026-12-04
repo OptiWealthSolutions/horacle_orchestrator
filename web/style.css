@@ -1347,3 +1347,5 @@ html[data-ho-theme="gris"] .tile-shot.land, html[data-ho-theme="noir"] .tile-sho
   .mn-grid .an-body p { font-size: 16.5px; }
 }
 .pf-act > .badge { align-self: start; justify-self: start; }
+.pf-ib { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 10px 12px; border: 1px solid var(--rule); margin-bottom: 12px; font-size: 12.5px; }
+.pf-ib .btn { margin-left: auto; }
