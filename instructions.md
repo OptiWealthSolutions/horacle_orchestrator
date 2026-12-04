@@ -64,6 +64,8 @@ orchestrator/
   edge.py                moteur Edge (docs/MOTEUR_EDGE.md) : alpha decay des jambes / paniers PropFirm et des stratégies
                          Thanos ; fenêtre OOS vierge (2026-12-07) rejouée chaque samedi dans le Strategy Tester MT5 du
                          VPS ; /api/edge*, MCP edge_status ; page Trading › Alpha & OOS
+  settings.py            Réglages › Variables : liste fermée de variables (créneaux, intervalles, fenêtres) réglables
+                         à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
                          corriger, journal, notification macOS, bannière UI, blocage du desk ; /api/freshness, MCP freshness_status
   analyses.py            mémoire des analyses macro (docs/DOCTRINE_ANALYSE.md §11) : enregistrement, fil par instrument,
@@ -128,7 +130,8 @@ uv run ruff check .
   fusionnée dans `main` une fois tests et lint verts.
 - Lire `docs/PLAN.md` (feuille de route, décisions) avant une évolution.
 - Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`,
-  rangée dans une section de `SECTIONS` (pas de nouvel onglet : la barre garde ses huit sections).
+  rangée dans une section de `SECTIONS` (pas de nouvelle entrée : la barre garde ses sept sections et la roue
+  crantée des Réglages ; un menu de la barre = les onglets de sa page, dans le même ordre).
 - Toute chaîne venue d'un autre projet passe par `esc()` côté UI ; toute URL par `safeUrl()`.
 - Tester une action start/stop sur un service **arrêté au départ** et le remettre dans son état initial.
 - Dire ce qui n'est pas vérifié. Ne pas présenter un service comme « en ligne » sans la sonde.

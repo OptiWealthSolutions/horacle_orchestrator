@@ -32,6 +32,7 @@ from . import (
     refresh,
     registry,
     screentime,
+    settings,
     store,
     track_live,
     vps,
@@ -44,6 +45,7 @@ from .bridges import vps as vps_bridge
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
 REG = registry.load()
+SETTINGS_ERRORS = settings.init(REG)  # Réglages › Variables : data/settings.json par-dessus services.toml
 PREVIEW = bool(os.environ.get("HORACLE_PREVIEW"))  # copie de prévisualisation : pas d'actualisation planifiée
 DIGEST_HOUR = 7  # le digest du jour se construit seul à partir de 07:00 (heure locale)
 CHANGES_EVERY = 300  # journal git + ECOSYSTEM.md toutes les 5 min
@@ -581,10 +583,26 @@ def theses_macro(status: str | None = None):
                                                    for k in ("ouverte", "close", "écartée")}}
 
 
+@app.get("/api/settings")
+def settings_view():
+    return settings.overview() | {"errors": SETTINGS_ERRORS}
+
+
+@app.post("/api/settings")
+async def settings_save(request: Request):
+    body = await _json(request)
+    try:
+        res = settings.save(body)
+    except settings.Invalid as e:
+        raise HTTPException(400, str(e))
+    store.log_event("reglages", "variables", True, ", ".join(f"{k}={v}" for k, v in body.items())[:300])
+    return res
+
+
 @app.get("/api/theses/board")
-def theses_board(days: int = analyses.BOARD_DAYS):
+def theses_board(days: int | None = None):
     """Vue unique des thèses : macro → classes → tickers, analyses par ticker et thèses du Hub, classées."""
-    return analyses.board(max(1, min(days, 365)))
+    return analyses.board(max(1, min(days, 365)) if days else None)
 
 
 @app.get("/api/theses_macro/{subj}")

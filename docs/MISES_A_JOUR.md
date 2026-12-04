@@ -6,6 +6,21 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **G** — **Clarté de la plateforme : barre, Réglages, thèmes, vue Thèses** (`design/horacle-ui/horacle.js` 1.4,
+  `horacle.css`, `web/app.js`, `web/style.css`, `orchestrator/settings.py`, routes `/api/settings`). La barre passe à
+  sept entrées (Dashboard, Macro, Recherche, Trading, Investissement, Perso, Learning) et chaque menu reprend
+  exactement les onglets de sa page, applications externes en pied de menu (↗). Trading regroupe Comptes live, Fonds
+  propres, Alpha & OOS, Thanos, PropFirm Lab et VPS (ses cinq vues en sous-navigation) ; Perso garde Productivité et
+  Apply Tracker. Système devient **Réglages**, derrière une roue crantée à droite : Général (thème blanc, gris, noir ou
+  auto ; page d'accueil ; cache des lectures), Variables (quatorze variables de l'orchestrateur réglables à chaud,
+  écrites dans `data/settings.json`, retour au défaut), Surveillance (services, fraîcheur, sauvegardes, prochaine
+  actualisation, écarts, puis actions et logs), Code et branches, Horacle OS. Couleurs de `style.css` passées en
+  variables pour les thèmes. **Macro › Thèses** ne montre plus que l'essentiel : chaque thèse macro ouverte avec sa
+  mesure, sa lecture et son invalidation, à côté de « comment en tirer profit » (tickers rattachés, étape, niveaux ou
+  phrase d'action) ; classement complet, thèses du Hub, points échus, thèses closes et mode d'emploi sont repliés.
+  Anciennes adresses (`#live`, `#strategies`, `#systeme`, `#vps/…`, `#journal`, `#perso/os`) redirigées. Correctif :
+  le journal des logs ne se rafraîchissait jamais (test sur le mauvais identifiant d'onglet).
+  Orchestrator · `feature/ui-clarity` · Claude.
 - **D** — **Doctrine d'investissement et page Analyses** (`docs/DOCTRINE_INVEST.md`, `orchestrator/bridges/equity.py`,
   routes `/api/equity*`, outil MCP `equity_notes`). La méthode des notes NVIDIA et Bloom Energy devient une
   doctrine : deux avis séparés (entreprise, prix), plan imposé en six sections, trois valorisations (grille BPA × P/E,
