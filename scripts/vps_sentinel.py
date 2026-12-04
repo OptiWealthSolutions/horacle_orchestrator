@@ -14,7 +14,7 @@ Liaison entre les nœuds : petit serveur HTTP sur l'adresse Tailscale du VPS (po
 - GET  /snapshot  positions MT5 du nœud (`mt5_positions.py`, cache 20 s) ;
 - POST /heartbeat {"from": "mac" | id, "ts"} battement d'un membre.
 
-En veille active : commandes /positions, /status, /vps, /help ; notification des ouvertures et clôtures de positions
+En veille active : commandes /positions, /status, /vps, /mobile, /help ; notification des ouvertures et clôtures de positions
 de tous les nœuds. Lecture seule : aucune commande ne touche MT5.
 """
 
@@ -159,8 +159,12 @@ class Handler(BaseHTTPRequestHandler):
             return
         if url.path == "/m/data":
             self._send(200, mobile_data())
+        elif given != vt:
+            # Reconnu par le cookie : le jeton revient dans l'adresse, pour que « Sur l'écran d'accueil » garde
+            # un lien complet (l'app de l'écran d'accueil a ses propres cookies, vides au premier lancement).
+            self._redirect(f"/m?k={vt}")
         else:
-            self._send_html(MOBILE_HTML, cookie=vt if given == vt else None)
+            self._send_html(MOBILE_HTML, cookie=vt)
 
     def _redirect(self, to: str) -> None:
         self.send_response(302)
@@ -172,6 +176,16 @@ class Handler(BaseHTTPRequestHandler):
         url = urllib.parse.urlsplit(self.path)
         if url.path in ("/m", "/m/", "/m/data"):
             self._mobile(url)
+            return
+        if url.path in ("/m/icon.png", "/apple-touch-icon.png", "/apple-touch-icon-precomposed.png", "/m/manifest.json"):
+            png = url.path.endswith(".png")
+            body = ICON_PNG if png else MANIFEST.encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png" if png else "application/manifest+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "max-age=86400")
+            self.end_headers()
+            self.wfile.write(body)
             return
         if url.path not in ("/health", "/snapshot"):
             # Adresse tapée à la main (racine, /m oublié) : vers la page mobile, jeton éventuel conservé
@@ -304,6 +318,45 @@ def all_snapshots_cached() -> list[dict]:
     return data
 
 
+def mirrors() -> list[dict]:
+    """Liens de la page mobile sur chaque veille (celle-ci d'abord) : si l'une tombe, l'autre répond."""
+    vt = CFG.get("view_token") or ""
+    me = {"label": CFG.get("label") or CFG.get("node_id"), "host": CFG.get("bind"), "port": CFG.get("listen_port")}
+    nodes = [me, *[{"label": p.get("label") or p["id"], "host": p["host"], "port": p.get("port", CFG.get("listen_port"))}
+                   for p in CFG.get("peers") or []]]
+    return [{"label": n["label"], "url": f"http://{n['host']}:{n['port']}/m?k={vt}"} for n in nodes if n["host"] and vt]
+
+
+def text_mobile() -> str:
+    links = mirrors()
+    if not links:
+        return "Page mobile indisponible : pas de jeton de lecture dans la configuration de la veille."
+    lines = [f"{m['label']}{' (secours)' if i else ''} : {m['url']}" for i, m in enumerate(links)]
+    return ("Horacle mobile, lecture seule, via Tailscale :\n" + "\n".join(lines)
+            + "\nSur iPhone : ouvrir le premier lien dans Safari, puis Partager › Sur l'écran d'accueil. "
+              "Le second sert si le premier serveur ne répond pas.")
+
+
+def _png(size: int = 180) -> bytes:
+    """Icône de l'écran d'accueil : carré blanc sur fond noir (la marque de la barre Horacle), sans dépendance."""
+    import struct
+    import zlib
+    a, b = size * 3 // 8, size * 5 // 8
+    rows = b"".join(b"\x00" + b"".join(b"\xff\xff\xff" if a <= x < b and a <= y < b else b"\x00\x00\x00"
+                                        for x in range(size)) for y in range(size))
+
+    def chunk(t: bytes, d: bytes) -> bytes:
+        return struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 9)) + chunk(b"IEND", b""))
+
+
+ICON_PNG = _png()
+MANIFEST = json.dumps({"name": "Horacle", "short_name": "Horacle", "display": "standalone",
+                       "background_color": "#000000", "theme_color": "#000000",
+                       "icons": [{"src": "/m/icon.png", "sizes": "180x180", "type": "image/png"}]})
+
+
 def mobile_data() -> dict:
     """Comptes, positions et infos importantes, à plat pour la page mobile. Chiffres de MT5 tels quels."""
     accounts, positions, offline = [], [], []
@@ -326,6 +379,7 @@ def mobile_data() -> dict:
     with _lock:
         brief, brief_at = _brief["data"], _brief["at"]
     return {"ok": True, "node": CFG["node_id"], "label": CFG.get("label"), "leader": _state["leader"], "mac": mac_txt(),
+            "mirrors": mirrors(),
             "now": time.time(), "accounts": accounts, "positions": positions, "offline": offline,
             "totals": {"equity": sum(float(a["equity"] or 0) for a in accounts),
                        "balance": sum(float(a["balance"] or 0) for a in accounts),
@@ -427,7 +481,7 @@ def text_vps() -> str:
 
 HELP = ("Mode veille : le Mac est fermé, les serveurs répondent.\n"
         "/positions · positions de tous les comptes\n/status · soldes, broker, AutoTrading\n"
-        "/vps · état de la veille et des nœuds\n/help · cette aide\n"
+        "/vps · état de la veille et des nœuds\n/mobile · liens de la page mobile\n/help · cette aide\n"
         "Les autres commandes (backtests, logs, écosystème, redémarrage MT5) attendent le retour du Mac.")
 
 
@@ -442,10 +496,12 @@ def handle(text: str) -> str | None:
         return text_status(all_snapshots())
     if c == "vps":
         return text_vps()
+    if c in ("mobile", "lien", "liens", "app"):
+        return text_mobile()
     if c in ("help", "aide"):
         return HELP
     if c in ("backtests", "jobs", "logs", "ea", "ecosystem", "services", "apply", "restart_mt5", "mute", "temp"):
-        return f"/{c} indisponible en veille : le Mac est {mac_txt()}. Disponibles : /positions /status /vps /help"
+        return f"/{c} indisponible en veille : le Mac est {mac_txt()}. Disponibles : /positions /status /vps /mobile /help"
     return None
 
 

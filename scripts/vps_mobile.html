@@ -6,6 +6,11 @@
 <meta name="robots" content="noindex">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Horacle">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="/m/icon.png">
+<link rel="icon" href="/m/icon.png">
+<link rel="manifest" href="/m/manifest.json">
 <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
 <title>Horacle</title>
@@ -33,7 +38,8 @@
   .it.warn { border-left-color: var(--warn); } .it.neg { border-left-color: var(--neg); }
   .it small { display: block; color: var(--muted); font-size: 12px; }
   .empty { color: var(--muted); font-size: 14px; padding: 6px 0; }
-  footer { margin-top: 26px; font-size: 11.5px; color: var(--muted); }
+  footer { margin-top: 26px; font-size: 11.5px; color: var(--muted); line-height: 2; }
+  footer a { color: var(--ink); }
   button { font: inherit; font-size: 13px; background: var(--bg); color: var(--ink); border: 1px solid var(--ink); padding: 6px 12px; border-radius: 0; }
 </style>
 </head>
@@ -79,16 +85,24 @@ function paint(d) {
     $("brief").innerHTML = (today || "") + (ev ? `<h2>Publications</h2>${ev}` : "") + (al ? `<h2>Alertes · ${b.alerts_new || 0} nouvelles</h2>${al}` : "")
       || `<div class="empty">Rien d'important.</div>`;
   }
-  $("ft").innerHTML = `Lecture seule · relu ${new Date(d.now * 1000).toLocaleTimeString("fr-FR")}${d.brief_age_s != null ? ` · infos du Mac il y a ${d.brief_age_s < 120 ? `${d.brief_age_s} s` : `${Math.round(d.brief_age_s / 60)} min`}` : ""} · <button onclick="load()">Relire</button>`;
+  try { localStorage.setItem("horacle.mirrors", JSON.stringify(d.mirrors || [])); } catch { /* stockage indisponible */ }
+  const sec = (d.mirrors || []).filter((m) => !m.url.startsWith(location.origin));
+  $("ft").innerHTML = `${sec.length ? `Secours : ${sec.map((m) => `<a href="${esc(m.url)}">${esc(m.label)}</a>`).join(" · ")} · ` : ""}Lecture seule · relu ${new Date(d.now * 1000).toLocaleTimeString("fr-FR")}${d.brief_age_s != null ? ` · infos du Mac il y a ${d.brief_age_s < 120 ? `${d.brief_age_s} s` : `${Math.round(d.brief_age_s / 60)} min`}` : ""} · <button onclick="load()">Relire</button>`;
 }
 async function load() {
   try {
     const r = await fetch("/m/data", { credentials: "same-origin", cache: "no-store" });
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     paint(await r.json());
-  } catch (e) { $("st").textContent = `injoignable (${e.message})`; }
+  } catch (e) {
+    $("st").textContent = `injoignable (${e.message})`;
+    // Serveur muet : proposer l'autre veille (liens retenus de la dernière lecture réussie)
+    let ms = [];
+    try { ms = JSON.parse(localStorage.getItem("horacle.mirrors") || "[]"); } catch { /* stockage indisponible */ }
+    const other = ms.filter((m) => !m.url.startsWith(location.origin));
+    if (other.length) $("ft").innerHTML = `Ce serveur ne répond pas. ${other.map((m) => `<a href="${esc(m.url)}">Ouvrir ${esc(m.label)}</a>`).join(" · ")} · <button onclick="load()">Relire</button>`;
+  }
 }
-if (location.search) history.replaceState(null, "", "/m");  // le jeton quitte l'adresse : il vit dans le cookie
 load();
 setInterval(() => { if (!document.hidden) load(); }, 30000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
