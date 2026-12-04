@@ -156,6 +156,8 @@ Register-ScheduledTask -TaskName '{TASK}' -Action $act -Trigger $trg -Settings $
 if (-not (Get-NetFirewallRule -DisplayName 'Horacle Sentinel' -ErrorAction SilentlyContinue)) {{
   New-NetFirewallRule -DisplayName 'Horacle Sentinel' -Direction Inbound -Protocol TCP -LocalPort {int(port)} -RemoteAddress 100.64.0.0/10 -Action Allow | Out-Null
 }}
+# Windows n'installe une racine (GoDaddy pour api.telegram.org) qu'à la première connexion SChannel : Python ne la voit pas avant
+try {{ Invoke-WebRequest -UseBasicParsing -Uri 'https://api.telegram.org' -TimeoutSec 15 | Out-Null }} catch {{}}
 Start-ScheduledTask -TaskName '{TASK}'
 Write-Output ('ok ' + $py)
 """)
