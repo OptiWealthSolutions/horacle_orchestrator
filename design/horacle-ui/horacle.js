@@ -1,4 +1,4 @@
-/* Horacle UI 1.6.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
+/* Horacle UI 1.7.0 — barre d'écosystème commune. Source : Horacle Orchestrator/design/horacle-ui/ (copie exacte
    dans chaque projet). Injecte en haut de <body> la MÊME barre partout : marque et sections du desk.
    Une section mène soit à une vue de l'orchestrateur (:8700/#…), soit directement à une application.
    La section active est reconnue par le port (ou <script data-app="…">) et, dans l'orchestrateur, par l'ancre.
@@ -84,6 +84,8 @@
       { id: "doctrine_invest", label: "Doctrine", sub: "méthode", hash: "investissement/doctrine_invest" },
     ], apps: [{ id: "capitalis_app", label: "Capitalis", sub: ":3002 ↗", url: "http://127.0.0.1:3002/", ports: ["3002", "8003"] }] },
     { id: "perso", label: "Perso", children: [
+      { id: "taches", label: "Tâches", sub: "matrice, capture", hash: "perso/taches" },
+      { id: "objectifs", label: "Objectifs", sub: "objectifs, habitudes", hash: "perso/objectifs" },
       { id: "activity", label: "Productivité", sub: "temps, livrables", hash: "perso/activity" },
       { id: "apply", label: "Apply Tracker", sub: "candidatures", hash: "perso/apply" },
     ], apps: [{ id: "apply_app", label: "Apply Tracker", sub: ":8002 ↗", url: "http://127.0.0.1:8002/", ports: ["8002", "5173"] }] },

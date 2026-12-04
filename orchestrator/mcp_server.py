@@ -511,8 +511,56 @@ if __name__ == "__main__":
 @mcp.tool()
 def today_actions() -> dict:
     """Aujourd'hui : publications du calendrier qui touchent une devise exposée (VPS, desk, thèses actives), plan
-    Capitalis (tranche, reste à placer, plan périmé), points de suivi échus, données périmées, alertes non traitées."""
+    Capitalis (tranche, reste à placer, plan périmé), points de suivi échus, tâches Perso en retard ou du jour,
+    données périmées, alertes non traitées."""
     return _get("/api/today")
+
+
+def _send(path: str, body: dict) -> dict:
+    r = httpx.post(f"{BASE}{path}", json=body, timeout=30)
+    if r.status_code >= 400:
+        return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
+    return r.json()
+
+
+@mcp.tool()
+def perso_tasks() -> dict:
+    """Tâches Perso (matrice d'Eisenhower) : ouvertes par quadrant Q1 urgent et important, Q2 important, Q3 urgent,
+    Q4 ni l'un ni l'autre ; boîte de capture à trier ; tâches finies sur 7 jours ; compteurs (retard, du jour)."""
+    return _get("/api/perso/tasks")
+
+
+@mcp.tool()
+def perso_task_save(task: dict) -> dict:
+    """Crée une tâche Perso, ou la modifie si task.id est donné. Champs : title (requis), notes, quadrant (Q1..Q4) ou
+    important / urgent (booléens), context (GENERAL, TRADING, EDHEC, HORACLE…), due_date (AAAA-MM-JJ),
+    estimated_min, goal_id (objectif lié, voir perso_goals)."""
+    return _send("/api/perso/tasks", task)
+
+
+@mcp.tool()
+def perso_task_status(task_id: int, status: str) -> dict:
+    """Change l'état d'une tâche Perso : status ∈ {TODO, IN_PROGRESS, DONE, ARCHIVED}."""
+    return _send(f"/api/perso/tasks/{task_id}/status", {"status": status})
+
+
+@mcp.tool()
+def perso_capture(body: str, context: str = "GENERAL") -> dict:
+    """Dépose une idée brute dans la boîte de capture Perso ; elle sera triée (tâche, réglée, écartée) depuis l'UI."""
+    return _send("/api/perso/captures", {"body": body, "context": context})
+
+
+@mcp.tool()
+def perso_goals() -> dict:
+    """Objectifs Perso (horizon 1W..3Y, mesure NUMERIC / LEVEL / MILESTONE) avec avancement, retard sur le délai
+    (pace < 0 = en retard), relevés, tâches liées ; habitudes avec coches des 28 derniers jours et score de la semaine."""
+    return _get("/api/perso/goals")
+
+
+@mcp.tool()
+def perso_goal_checkin(goal_id: int, value: float, day: str = "", note: str = "") -> dict:
+    """Relève la valeur d'un objectif Perso (day AAAA-MM-JJ, aujourd'hui par défaut) ; met à jour sa valeur courante."""
+    return _send(f"/api/perso/goals/{goal_id}/checkin", {"value": value, "day": day or None, "note": note})
 
 
 @mcp.tool()
