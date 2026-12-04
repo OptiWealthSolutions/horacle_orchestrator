@@ -53,10 +53,11 @@ const sg = (v, d = 2) => (v == null ? "—" : `${v > 0 ? "+" : ""}${n(v, d)}`);
 const cls = (v) => (v > 0 ? "pos" : v < 0 ? "neg" : "");
 const hm = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "");
 function paint(d) {
-  const t = d.totals;
+  const t = d.totals;  // totaux bruts : affichés seulement à défaut de comptes typés
   $("st").textContent = `${d.label} · Mac ${d.mac}`;
-  $("tot").innerHTML = `<div><small>Équité</small><b>${n(t.equity, 0)}</b></div><div><small>Flottant</small><b class="${cls(t.floating)}">${sg(t.floating)}</b></div>
-    <div><small>Solde</small><b>${n(t.balance, 0)}</b></div><div><small>Positions</small><b>${t.n_positions}</b></div>`;
+  $("tot").innerHTML = (d.by_type || []).map((g) => `<div><small>Équité ${esc(g.type.toLowerCase())} · ${g.n_accounts} compte${g.n_accounts > 1 ? "s" : ""}</small><b>${n(g.equity, 0)}</b></div>
+    <div><small>Flottant · ${g.n_positions} pos. · jour <span class="${cls(g.realized_today)}">${sg(g.realized_today, 0)}</span></small><b class="${cls(g.floating)}">${sg(g.floating)}</b></div>`).join("")
+    || `<div><small>Positions</small><b>${t.n_positions}</b></div><div><small>Flottant</small><b class="${cls(t.floating)}">${sg(t.floating)}</b></div>`;
   $("pos").innerHTML = d.positions.length ? d.positions.sort((a, b) => (b.time || 0) - (a.time || 0)).map((p) => `<div class="row">
       <div class="l1"><span>${esc(p.symbol)} <span class="${p.type === "BUY" ? "pos" : "neg"}">${esc(p.type)}</span> ${n(p.volume)}</span><span class="${cls(p.profit)}">${sg(p.profit)}</span></div>
       <div class="l2"><span>${esc(p.node)} #${esc(p.login)}</span><span>${esc(p.price_open)} → ${esc(p.price_current)}</span></div>

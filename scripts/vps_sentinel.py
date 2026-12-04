@@ -307,7 +307,27 @@ def mobile_data() -> dict:
             "totals": {"equity": sum(float(a["equity"] or 0) for a in accounts),
                        "balance": sum(float(a["balance"] or 0) for a in accounts),
                        "floating": sum(float(p["profit"] or 0) for p in positions), "n_positions": len(positions)},
+            "by_type": by_type(accounts, positions),
             "brief": brief, "brief_age_s": None if brief_at is None else round(time.time() - brief_at)}
+
+
+def by_type(accounts: list[dict], positions: list[dict]) -> list[dict]:
+    """Totaux séparés par nature de compte : additionner un compte démo et un compte réel ne veut rien dire."""
+    out = {}
+    kind = {a["login"]: a.get("type") or "—" for a in accounts}
+    for a in accounts:
+        t = out.setdefault(a.get("type") or "—", {"type": a.get("type") or "—", "equity": 0.0, "balance": 0.0, "floating": 0.0,
+                                                   "realized_today": 0.0, "n_accounts": 0, "n_positions": 0})
+        t["equity"] += float(a["equity"] or 0)
+        t["balance"] += float(a["balance"] or 0)
+        t["realized_today"] += float(a["realized_today"] or 0)
+        t["n_accounts"] += 1
+    for p in positions:
+        t = out.get(kind.get(p["login"], "—"))
+        if t:
+            t["floating"] += float(p["profit"] or 0)
+            t["n_positions"] += 1
+    return sorted(out.values(), key=lambda t: (t["type"] != "Réel", t["type"]))
 
 
 def all_snapshots() -> list[dict]:
