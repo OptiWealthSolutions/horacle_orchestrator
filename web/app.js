@@ -6001,10 +6001,12 @@ async function sentinelPaint() {
     <td>${n.reachable ? `<span class="badge ${n.leader ? "warn" : "ink"}">${n.leader ? "répond au bot" : "en attente"}</span>` : `<span class="badge neg">non installée</span><div class="meta">${esc(n.error || "")}</div>`}</td>
     <td class="muted">${n.reachable ? `Mac ${esc(age((n.beats_age_s || {}).mac))}${Object.entries(n.beats_age_s || {}).filter(([k]) => k !== "mac").map(([k, v]) => ` · ${esc(k)} ${esc(age(v))}`).join("")}` : "—"}</td>
     <td class="muted">${n.reachable ? `${int(n.handled || 0)} réponse(s)${n.last_error ? ` · ${esc(n.last_error)}` : ""}` : ""}</td>
+    <td>${n.reachable ? `<a href="${esc(n.mobile_url)}" target="_blank" rel="noopener">page mobile</a>` : ""}</td>
     <td class="nowrap r">${btn(n.reachable ? "Redéployer" : "Installer", { act: "sentinel-deploy", node: n.id }, "btn-ghost btn-xs")}${n.reachable ? btn("Retirer", { act: "sentinel-remove", node: n.id }, "btn-ghost btn-xs") : ""}</td></tr>`);
   host.innerHTML = card("Veille Telegram sur les VPS", `
     <div class="muted" style="font-size:12px;margin-bottom:8px">Le Mac répond au bot tant qu'il est allumé et bat toutes les ${int(d.every_s)} s vers chaque veille (dernier battement ${d.last_beat_at ? esc(ago(d.last_beat_at)) : "jamais"}). Sans battement depuis ${int(d.stale_s)} s, la veille la plus prioritaire prend le bot : /positions, /status, /vps, /help, ouvertures et clôtures. Elle le rend dès que le Mac revient. Liaison Tailscale, jeton partagé, lecture seule.</div>
-    ${table(["Nœud", "Veille", "Battements reçus", "Activité", ">"], rows, "Aucun VPS Windows actif dans le registre.")}`, { tag: "Mac › Honor › OVH" });
+    ${table(["Nœud", "Veille", "Battements reçus", "Activité", "Téléphone", ">"], rows, "Aucun VPS Windows actif dans le registre.")}
+    <div class="muted" style="font-size:12px;margin-top:8px">Page mobile en lecture seule (positions, soldes, infos importantes), servie par chaque veille sur Tailscale : le téléphone doit être dans le même réseau Tailscale. Elle marche Mac fermé. ${btn("Envoyer les liens sur Telegram", { act: "sentinel-links" }, "btn-ghost btn-xs")}</div>`, { tag: "Mac › Honor › OVH" });
 }
 
 // ── routage, actions ──────────────────────────────────────────────────────────
@@ -6199,6 +6201,9 @@ async function onAction(t) {
     } else if (a === "pf-acc") {
       PF.acc = t.dataset.acc;
       render();
+    } else if (a === "sentinel-links") {
+      const r = await post("/api/vps/sentinel/send_links");
+      toast(r.ok ? "Liens envoyés sur Telegram" : `Envoi impossible : ${r.error || "—"}`, !r.ok);
     } else if (a === "sentinel-deploy" || a === "sentinel-remove") {
       const rm = a === "sentinel-remove";
       if (!confirm(rm ? `Retirer la veille de ${t.dataset.node} (tâche planifiée, pare-feu, configuration) ?`

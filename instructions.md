@@ -32,7 +32,9 @@ code : `./start.sh` (redémarre le service) ou `scripts/orchestrator_service.sh 
    kickstart), jamais par `kill` : launchd le relancerait aussitôt.
 4. **Arrêter un process = seulement le sien.** On ne tue qu'un PID qui écoute sur le port déclaré **et** dont la
    ligne de commande contient `match`. Jamais `kill -9` sur un port à l'aveugle.
-5. **Boucle locale uniquement.** Tout écoute sur 127.0.0.1. Les écritures (POST) venant d'une autre origine
+5. **Boucle locale uniquement sur le Mac.** Tout écoute sur 127.0.0.1. Seule exception, hors du Mac : la veille des VPS
+   (`scripts/vps_sentinel.py`) écoute sur l'adresse Tailscale du VPS, derrière un jeton, et sert la page mobile en
+   lecture seule (`/m`, lien de lecture distinct du jeton entre nœuds). Les écritures (POST) venant d'une autre origine
    navigateur sont refusées (CSRF). Pas d'authentification à ajouter tant que l'on reste en local.
 6. **Bases des autres projets : jamais d'écriture, jamais de restauration automatique.** Les sauvegardes les lisent
    en `mode=ro` ; restaurer se fait à la main, application arrêtée (README). **Base Horacle OS : jamais d'écriture.** L'app Swift possède le schéma (migrations versionnées). Pour alimenter

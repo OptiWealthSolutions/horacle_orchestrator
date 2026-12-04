@@ -32,6 +32,7 @@ from . import vps, vps_positions
 PATH = vps_positions.VPS_DATA_DIR / "sentinel.json"
 ROOT = Path(__file__).resolve().parents[1]
 AGENT = ROOT / "scripts" / "vps_sentinel.py"
+MOBILE = ROOT / "scripts" / "vps_mobile.html"
 PROBE = ROOT / "scripts" / "mt5_positions.py"
 REMOTE_DIR = r"C:\HoracleVPS\sentinel"
 REMOTE_PROBE = r"C:\HoracleVPS\scripts\mt5_positions.py"
@@ -47,8 +48,9 @@ def load_cfg() -> dict:
     except (OSError, ValueError):
         c = {}
     c = {**DEFAULTS, **c}
-    if not c.get("token"):
-        c["token"] = secrets.token_urlsafe(24)
+    if not c.get("token") or not c.get("view_token"):
+        c["token"] = c.get("token") or secrets.token_urlsafe(24)
+        c["view_token"] = c.get("view_token") or secrets.token_urlsafe(18)  # lien de lecture de la page mobile
         PATH.parent.mkdir(parents=True, exist_ok=True)
         PATH.write_text(json.dumps(c, indent=1), encoding="utf-8")
         PATH.chmod(0o600)
@@ -64,7 +66,8 @@ def members() -> list[dict]:
 def node_config(node: dict, nodes: list[dict], cfg: dict, tg: dict) -> dict:
     """Configuration écrite sur un VPS. Pure : testable sans réseau."""
     return {"node_id": node["id"], "label": node.get("label") or node["id"], "priority": node["priority"],
-            "bind": node["host"], "listen_port": cfg["port"], "token": cfg["token"], "stale_s": cfg["stale_s"],
+            "bind": node["host"], "listen_port": cfg["port"], "token": cfg["token"], "view_token": cfg.get("view_token"),
+            "stale_s": cfg["stale_s"],
             "announce": cfg["announce"], "bot_token": tg["bot_token"], "chat_id": tg["chat_id"],
             "peers": [{"id": n["id"], "label": n.get("label") or n["id"], "host": n["host"], "port": cfg["port"],
                        "priority": n["priority"]} for n in nodes if n["id"] != node["id"]]}
@@ -82,14 +85,50 @@ def _call(node: dict, path: str, cfg: dict, data: dict | None = None, timeout: f
         return json.loads(r.read().decode("utf-8"))
 
 
+BRIEF_EVERY_S = 120
+_brief: dict = {"at": 0.0, "data": None}
+
+
+def brief() -> dict:
+    """Infos importantes pour la page mobile : Aujourd'hui, publications fortes des 24 h, alertes nouvelles.
+    Repris tels quels des modules du Mac (rien de recalculé)."""
+    from . import store, today
+    from .bridges import live
+
+    t = today.build()
+    items = []
+    for k in ("donnees", "publications", "suivi", "capitalis"):
+        for x in (t["parts"].get(k) or {}).get("items") or []:
+            items.append({"title": x["title"], "detail": x.get("detail"), "level": x.get("level"), "part": k, "ts": x.get("ts")})
+    now = time.time()
+    cal = live.calendar(0, 2)
+    events = [{"ts": e["ts"], "ccy": e.get("ccy"), "title": e.get("title"), "importance": e.get("importance"),
+               "forecast": e.get("forecast"), "unit": f"{e.get('scale') or ''}{e.get('unit') or ''}"}
+              for e in (cal.get("events") or []) if e.get("importance") == 1 and not e.get("released")
+              and e.get("ts") and 0 <= e["ts"] - now <= 86400] if cal.get("ok") else []
+    alerts = [{"title": a["title"], "source": a.get("source"), "ts": a.get("ts")} for a in store.alerts("new", limit=6, days=2)]
+    return {"generated_at": now, "today": items[:12], "events": events[:8], "alerts": alerts,
+            "alerts_new": store.alert_counts(2).get("new", 0)}
+
+
+def _brief_cached() -> dict | None:
+    if time.time() - _brief["at"] > BRIEF_EVERY_S:
+        try:
+            _brief.update(at=time.time(), data=brief())
+        except Exception:  # le battement part même sans infos
+            _brief["at"] = time.time()
+    return _brief["data"]
+
+
 def heartbeat() -> dict:
-    """Le Mac bat vers chaque veille. Ne lève jamais."""
+    """Le Mac bat vers chaque veille (avec les infos importantes pour la page mobile). Ne lève jamais."""
     cfg = load_cfg()
     nodes = members()
+    b = _brief_cached()
 
     def one(n):
         try:
-            h = _call(n, "/heartbeat", cfg, {"from": "mac", "ts": time.time()}, timeout=4)
+            h = _call(n, "/heartbeat", cfg, {"from": "mac", "ts": time.time(), "brief": b}, timeout=6)
             return n["id"], {"ok": True, "leader": h.get("leader"), "at": time.time()}
         except Exception as e:
             return n["id"], {"ok": False, "error": f"{type(e).__name__}: {e}"[:160], "at": time.time()}
@@ -117,8 +156,28 @@ def status() -> dict:
 
     with ThreadPoolExecutor(max(1, len(nodes))) as ex:
         rows = list(ex.map(one, nodes))
+    for r in rows:
+        r["mobile_url"] = mobile_url(r, cfg)
     return {"ok": True, "nodes": rows, "port": cfg["port"], "stale_s": cfg["stale_s"], "last_beat_at": _last["beat_at"],
             "beats": _last["results"], "every_s": EVERY_S}
+
+
+def mobile_url(node: dict, cfg: dict | None = None) -> str:
+    cfg = cfg or load_cfg()
+    return f"http://{node['host']}:{cfg['port']}/m?k={cfg['view_token']}"
+
+
+def send_links() -> dict:
+    """Envoie les liens de la page mobile sur le chat Telegram autorisé (le tien)."""
+    cfg = load_cfg()
+    nodes = members()
+    if not nodes:
+        return {"ok": False, "error": "aucun VPS dans le registre"}
+    text = ("Horacle mobile (lecture seule, via Tailscale) :\n"
+            + "\n".join(f"{n.get('label') or n['id']} : {mobile_url(n, cfg)}" for n in nodes)
+            + "\nOuvrir une fois le lien, puis l'ajouter à l'écran d'accueil.")
+    r = vps_positions.send_telegram(text, force=True)
+    return {"ok": bool(r.get("ok")), "sent": len(nodes), "error": r.get("error")}
 
 
 # ── déploiement par SSH ─────────────────────────────────────────────────────────────────────────────────
@@ -200,7 +259,8 @@ def deploy(node_id: str) -> dict:
         steps = []
         r = _ssh(node, f"New-Item -ItemType Directory -Force -Path '{REMOTE_DIR}','C:\\HoracleVPS\\scripts' | Out-Null; 'ok'")
         steps.append(("dossiers", r.returncode == 0, (r.stderr or r.stdout).strip()[-200:]))
-        for local, remote in ((AGENT, rf"{REMOTE_DIR}\vps_sentinel.py"), (PROBE, REMOTE_PROBE)):
+        for local, remote in ((AGENT, rf"{REMOTE_DIR}\vps_sentinel.py"), (MOBILE, rf"{REMOTE_DIR}\mobile.html"),
+                              (PROBE, REMOTE_PROBE)):
             r = _scp(node, local, remote)
             steps.append((local.name, r.returncode == 0, (r.stderr or "").strip()[-200:]))
         with tempfile.TemporaryDirectory() as td:

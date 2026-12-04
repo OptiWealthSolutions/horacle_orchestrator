@@ -67,3 +67,24 @@ def test_commands_and_positions_text():
     assert "indisponible en veille" in m.handle("/backtests")
     assert m.handle("bonjour") is None
     assert "/positions" in m.handle("/help")
+
+
+def test_mobile_data_flattens_accounts_and_brief(monkeypatch):
+    m = _agent({"node_id": "honor", "label": "Honor", "priority": 1, "peers": [], "view_token": "v"})
+    snaps = [{"node": "honor", "label": "Honor", "ok": True, "instances": [
+        {"ok": True, "account": {"login": 7, "account_type": "Démo", "balance": 100.0, "equity": 95.0, "profit": -5.0},
+         "terminal": {"connected": True, "trade_allowed": False}, "today": {"realized_pnl": 2.0, "opened_count": 1},
+         "positions": [{"symbol": "EURUSD", "type": "SELL", "volume": 1, "profit": -5.0, "ticket": 3}]}]},
+             {"node": "ovh", "label": "OVH", "ok": False, "error": "injoignable", "instances": []}]
+    monkeypatch.setattr(m, "all_snapshots_cached", lambda: snaps)
+    m.set_brief.__globals__["BRIEF"] = Path("/nonexistent/brief.json")  # écriture refusée : ignorée
+    m.set_brief({"today": [{"title": "x"}]})
+    d = m.mobile_data()
+    assert d["totals"] == {"equity": 95.0, "balance": 100.0, "floating": -5.0, "n_positions": 1}
+    assert d["accounts"][0]["autotrading"] is False and d["positions"][0]["login"] == 7
+    assert d["offline"] == [{"label": "OVH", "error": "injoignable"}] and d["brief"]["today"][0]["title"] == "x"
+
+
+def test_mobile_url_carries_view_token():
+    url = sentinel.mobile_url({"host": "100.1.1.1"}, {"port": 8790, "view_token": "abc"})
+    assert url == "http://100.1.1.1:8790/m?k=abc"

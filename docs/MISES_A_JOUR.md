@@ -6,6 +6,12 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **C · G** — **Page mobile en lecture seule** (`scripts/vps_mobile.html`, routes `/m` et `/m/data` de la veille,
+  `sentinel.brief()`, bouton « Envoyer les liens sur Telegram »). Servie par la veille de Honor et d'OVH sur Tailscale,
+  elle marche Mac fermé : équité, flottant, solde, positions de tous les comptes MT5, état broker et AutoTrading,
+  et les infos importantes que le Mac joint à son battement toutes les 2 min (Aujourd'hui, publications fortes des
+  24 h, alertes nouvelles). Lien de lecture à jeton propre, posé en cookie à la première ouverture. Le Mac reste en
+  boucle locale (règle 5 précisée). Orchestrator · `feature/mobile-veille` · Claude.
 - **C · G** — **Veille Telegram sur les VPS** (`scripts/vps_sentinel.py`, `orchestrator/sentinel.py`, routes
   `/api/vps/sentinel*`, outil MCP `vps_sentinel`, carte dans Trading › VPS › Connexion). Le bot répond même Mac fermé :
   chaque VPS Windows (Honor, OVH) fait tourner une veille (tâche planifiée `HoracleSentinel`, bibliothèque standard,
