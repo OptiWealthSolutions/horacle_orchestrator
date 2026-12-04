@@ -177,14 +177,14 @@ def _node(node_id: str) -> dict:
 
 def _ssh(node: dict, ps: str, timeout: int = 60) -> subprocess.CompletedProcess:
     cfg = vps_positions._node_to_vps_cfg(node)
-    return subprocess.run(vps.build_ssh_argv(cfg, vps_positions._ps_encoded(ps)), capture_output=True, text=True,
+    return subprocess.run(vps.build_ssh_argv(cfg, vps_positions._ps_encoded(ps)), capture_output=True, text=True, encoding="utf-8", errors="replace",
                           timeout=timeout, check=False)
 
 
 def _scp(node: dict, local: Path, remote: str) -> subprocess.CompletedProcess:
     cfg = vps_positions._node_to_vps_cfg(node)
     dst = f"{vps._target_spec(cfg)}:{vps._scp_remote_path(remote, True)}"
-    return subprocess.run(vps.build_scp_argv(cfg, str(local), dst), capture_output=True, text=True, timeout=60, check=False)
+    return subprocess.run(vps.build_scp_argv(cfg, str(local), dst), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60, check=False)
 
 
 def deploy(node_id: str) -> dict:
