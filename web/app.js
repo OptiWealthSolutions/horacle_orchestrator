@@ -4562,7 +4562,8 @@ function pfActions(d, a) {
 }
 VIEWS.portefeuille = async (el, { refresh = false } = {}) => {
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du plan Capitalis et du détenu…</div>`;
-  const d = await apiFetch(`/api/portfolio${refresh ? "?refresh=1" : ""}`).catch((e) => ({ ok: false, error: e.message }));
+  const [d, ib] = await Promise.all([apiFetch(`/api/portfolio${refresh ? "?refresh=1" : ""}`).catch((e) => ({ ok: false, error: e.message })),
+    apiFetch("/api/portfolio/ibkr").catch(() => ({ ok: false }))]);
   if (!d.ok) { $("#v-body", el).outerHTML = `<div id="v-body">${failed(d, "Portefeuille")}</div>`; return; }
   const accs = d.accounts;
   if (PF.acc !== "tous" && !accs.some((a) => a.name === PF.acc)) PF.acc = "tous";
@@ -4591,6 +4592,12 @@ VIEWS.portefeuille = async (el, { refresh = false } = {}) => {
       <div><span>Veille</span><b>${esc((d.veille || {}).date || "—")}</b><i>${int(((d.veille || {}).items || []).length)} constats</i></div>
     </div>
     ${p.stale ? `<div class="note note-warn">Plan de ${esc(p.month)} : le plan mensuel suivant n'est pas encore produit dans Capitalis. Les cibles ci-dessous sont celles du ${esc(p.date)}.</div>` : ""}
+    <div class="pf-ib">
+      <span class="badge ${ib.listening ? "pos" : ""}">IBKR</span>
+      <span>${ib.listening ? `${esc(ib.listening.app)} ${esc(ib.listening.mode)} ouvert (port ${int(ib.listening.port)}) · relevé automatique toutes les 15 min` : "TWS ou IB Gateway fermé : ouvrir IB Gateway et se connecter avec l'identifiant du compte investi (API en lecture seule)"}</span>
+      <span class="muted">${ib.last ? `dernier relevé ${esc(ib.last.asof || "")} · ${Object.entries(ib.last.ib_accounts || {}).map(([k, v]) => `${esc(k)} ${num(v.net_liq, 0)} ${esc(v.base || "")}`).join(" · ")}` : "aucun relevé"} · comptes du plan alimentés : ${esc(Object.values(ib.mapping || {}).flat().join(", "))}</span>
+      ${btn("Relever IBKR", { act: "pf-ibkr" }, ib.listening ? "btn btn-sm" : "btn-ghost btn-sm")}
+    </div>
     ${noHold ? `<div class="note note-info">Aucun détenu enregistré. Déclarez une poche achetée (bouton par poche, compte choisi) ou faites relever le compte par un agent : connecteur IBKR puis outil MCP <span class="mono">portfolio_holdings_save</span>.</div>` : ""}
     <div class="pf-bar"><div class="seg">${[["tous", `Tous · ${num(accs.reduce((s, x) => s + x.capital_eur, 0), 0)} €`], ...accs.map((x) => [x.name, `${x.name} · ${num(x.capital_eur, 0)} €`])].map(([k, l]) => `<button data-act="pf-acc" data-acc="${esc(k)}" class="${PF.acc === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
       <span class="muted">détenu ${a.holdings_asof ? `au ${esc(a.holdings_asof)}` : "non relevé"}</span></div>
@@ -5964,6 +5971,11 @@ async function onAction(t) {
       render();
     } else if (a === "pf-acc") {
       PF.acc = t.dataset.acc;
+      render();
+    } else if (a === "pf-ibkr") {
+      const r = await post("/api/portfolio/ibkr/sync");
+      if (r.ok === false) toast(r.error || "relevé impossible", true);
+      else toast(`Relevé IBKR ${r.asof} : ${Object.entries(r.plan_accounts || {}).map(([k, v]) => `${k} ${v} ligne(s)`).join(" · ")}`);
       render();
     } else if (a === "pf-pocket" || a === "pf-line") {
       const pf = S.pf && S.pf.a;

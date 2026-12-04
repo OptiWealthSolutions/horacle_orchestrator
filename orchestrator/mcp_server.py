@@ -128,6 +128,13 @@ def portfolio_holdings_save(account: str, positions: list[dict], source: str = "
 
 
 @mcp.tool()
+def portfolio_ibkr_sync() -> dict:
+    """Relève le compte IBKR ouvert dans TWS ou IB Gateway sur ce Mac (API locale, lecture seule) et remplace le détenu
+    des comptes du plan (correspondance dans data/portfolio/ibkr_map.json). Sans session TWS/Gateway : erreur explicite."""
+    return _post("/api/portfolio/ibkr/sync")
+
+
+@mcp.tool()
 def live_feed(limit: int = 60, alerts_only: bool = False) -> dict:
     """Fil d'annonces temps réel : squawk FinancialJuice et Walter Bloomberg (relu toutes les 20 s) et flux RSS du
     Hub, du plus récent au plus ancien ; `alert` et `tags` selon la règle de mots-clés, `data` pour un chiffre publié."""

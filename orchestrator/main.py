@@ -47,6 +47,7 @@ from .bridges import (
     facts,
     horacle_os,
     hub,
+    ibkr,
     live,
     portfolio,
     proplab,
@@ -230,6 +231,18 @@ async def _edge_loop():
         await asyncio.sleep(300)
 
 
+async def _ibkr_loop():
+    """Relevé IBKR (15 min) : seulement si TWS ou IB Gateway écoute déjà ; rien ne se lance ni ne se connecte sinon."""
+    await asyncio.sleep(60)
+    while True:
+        try:
+            if not PREVIEW and await asyncio.to_thread(ibkr.listening):
+                await asyncio.to_thread(ibkr.sync)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("ibkr")
+        await asyncio.sleep(900)
+
+
 async def _apply_reminder_loop():
     """Rappel quotidien ApplyTracker (09 h matin + 18 h si objectif 2/3 non atteint)."""
     while True:
@@ -251,6 +264,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_telegram_cmd_loop()),
         asyncio.create_task(_apply_reminder_loop()),
         asyncio.create_task(_edge_loop()),
+        asyncio.create_task(_ibkr_loop()),
     ]
     try:
         yield
@@ -767,6 +781,19 @@ async def portfolio_holdings(request: Request):
     except (ValueError, TypeError) as e:
         raise HTTPException(422, str(e))
     store.log_event("portfolio", "holdings", True, f"{r['account']} · {r['n']} ligne(s) · {b.get('source') or 'déclaré'}")
+    return r
+
+
+@app.get("/api/portfolio/ibkr")
+def portfolio_ibkr_status():
+    return ibkr.status()
+
+
+@app.post("/api/portfolio/ibkr/sync")
+def portfolio_ibkr_sync():
+    """Relevé IBKR en lecture seule par TWS / IB Gateway ouvert sur ce Mac, puis remplacement du détenu."""
+    r = ibkr.sync()
+    store.log_event("portfolio", "ibkr_sync", bool(r.get("ok")), str(r.get("error") or r.get("plan_accounts"))[:300])
     return r
 
 
