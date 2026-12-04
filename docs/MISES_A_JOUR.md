@@ -6,6 +6,18 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **G** — **Perso › Tâches et Objectifs** (`orchestrator/perso.py`, tables `perso_*` de `data/orchestrator.db`, routes
+  `/api/perso/*`, outils MCP `perso_tasks`, `perso_task_save`, `perso_task_status`, `perso_capture`, `perso_goals`,
+  `perso_goal_checkin`, barre 1.7). Réplique propre de Horacle OS pour tout avoir sur une plate-forme : matrice
+  d'Eisenhower (ajout en une ligne, glisser d'un quadrant à l'autre, cocher, modifier sur place), boîte de capture à
+  trier (tâche Q1 / Q2, réglée, écartée), objectifs mesurés (chiffre, niveau, jalon) avec avancement face au délai
+  écoulé et relevés, habitudes cochées sur 28 jours. Import depuis la base Horacle OS en lecture seule, relançable :
+  une ligne importée suit l'app tant qu'on ne la modifie pas ici. Les tâches du jour et en retard remontent dans
+  Dashboard › Aujourd'hui. Orchestrator · `feature/perso-objectifs-taches` · Claude.
+- **G** — **UI allégée** : toute carte se replie d'un clic sur son en-tête, état retenu par page ; cartes d'outillage
+  repliées d'office. Dashboard : Aujourd'hui d'abord (trois lignes par groupe), digest et serveurs repliés avec une
+  ligne de synthèse, serveurs rouverts d'office si un projet tombe, journal retiré (Réglages › Surveillance).
+  Orchestrator · `feature/ui-allegement` · Claude.
 - **C · G** — **Page mobile en lecture seule** (`scripts/vps_mobile.html`, routes `/m` et `/m/data` de la veille,
   `sentinel.brief()`, bouton « Envoyer les liens sur Telegram »). Servie par la veille de Honor et d'OVH sur Tailscale,
   elle marche Mac fermé : équité, flottant, solde, positions de tous les comptes MT5, état broker et AutoTrading,

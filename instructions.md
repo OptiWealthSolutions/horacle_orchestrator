@@ -80,6 +80,9 @@ orchestrator/
                          /api/scorecard, MCP analysis_scorecard ; page Macro › Bilan
   sentinel.py            veille Telegram des VPS : battement du Mac (30 s) vers scripts/vps_sentinel.py déployé sur Honor et
                          OVH (tâche HoracleSentinel, Tailscale :8790) ; sans Mac, la veille répond au bot ; /api/vps/sentinel*
+  perso.py               Perso › Tâches (matrice d'Eisenhower, capture) et › Objectifs (objectifs mesurés, habitudes), tables
+                         perso_* ; import de la base Horacle OS en lecture seule, relançable (source_ref hos:<table>:<id>,
+                         une ligne modifiée ici garde la version locale) ; /api/perso/*, MCP perso_* ; tâches dans Aujourd'hui
   settings.py            Réglages › Variables : liste fermée de variables (créneaux, intervalles, fenêtres) réglables
                          à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où

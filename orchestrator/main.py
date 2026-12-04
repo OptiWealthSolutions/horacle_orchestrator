@@ -30,6 +30,7 @@ from . import (
     github_tracker,
     health,
     learning,
+    perso,
     refresh,
     registry,
     scorecard,
@@ -1042,6 +1043,82 @@ async def edge_oos_target(leg: str, request: Request):
         return {"ok": True, "target": await asyncio.to_thread(edge.save_target, leg, b)}
     except KeyError as exc:
         raise HTTPException(404, f"jambe inconnue : {leg}") from exc
+
+
+# ── Perso : objectifs, habitudes, tâches, capture (orchestrator/perso.py) ──────────────────────
+
+async def _perso(fn, *args):
+    try:
+        return await asyncio.to_thread(fn, *args)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    except KeyError as exc:
+        raise HTTPException(404, f"introuvable : {exc}") from exc
+
+
+@app.get("/api/perso/goals")
+async def perso_goals():
+    return await asyncio.to_thread(perso.goals_view)
+
+
+@app.post("/api/perso/goals")
+async def perso_goal_save(request: Request):
+    return await _perso(perso.save_goal, await _json(request))
+
+
+@app.post("/api/perso/goals/{goal_id}/checkin")
+async def perso_goal_checkin(goal_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(perso.checkin_goal, goal_id, b.get("value"), b.get("day"), b.get("note") or "")
+
+
+@app.post("/api/perso/goals/{goal_id}/status")
+async def perso_goal_status(goal_id: int, request: Request):
+    return await _perso(perso.set_goal_status, goal_id, (await _json(request)).get("status"))
+
+
+@app.post("/api/perso/habits")
+async def perso_habit_save(request: Request):
+    return await _perso(perso.save_habit, await _json(request))
+
+
+@app.post("/api/perso/habits/{habit_id}/toggle")
+async def perso_habit_toggle(habit_id: int, request: Request):
+    return await _perso(perso.toggle_habit, habit_id, (await _json(request)).get("day"))
+
+
+@app.get("/api/perso/tasks")
+async def perso_tasks():
+    return await asyncio.to_thread(perso.tasks_view)
+
+
+@app.post("/api/perso/tasks")
+async def perso_task_save(request: Request):
+    return await _perso(perso.save_task, await _json(request))
+
+
+@app.post("/api/perso/tasks/{task_id}/status")
+async def perso_task_status(task_id: int, request: Request):
+    return await _perso(perso.set_task_status, task_id, (await _json(request)).get("status"))
+
+
+@app.post("/api/perso/captures")
+async def perso_capture_add(request: Request):
+    b = await _json(request)
+    return await _perso(perso.add_capture, b.get("body"), b.get("context") or "GENERAL")
+
+
+@app.post("/api/perso/captures/{capture_id}/process")
+async def perso_capture_process(capture_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(perso.process_capture, capture_id, b.get("action"), b.get("quadrant"), b.get("due_date"))
+
+
+@app.post("/api/perso/import_hos")
+async def perso_import_hos():
+    res = await asyncio.to_thread(perso.import_hos)
+    store.log_event("perso", "import_hos", bool(res.get("ok")), str(res.get("tables") or res.get("error"))[:500])
+    return res
 
 
 # ── Learning & PolyGlot ─────────────────────────────────────────────────────

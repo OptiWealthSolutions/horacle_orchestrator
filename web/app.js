@@ -10,14 +10,14 @@ const SECTIONS = [
   { id: "recherche", label: "Recherche", tabs: ["veille", "alertes", "research"], scene: "research", sub: "annonces et calendrier en temps réel, boîte d'alertes, Research Platform : articles, banques centrales, arXiv" },
   { id: "trading", label: "Trading", tabs: ["track", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
-  { id: "perso", label: "Perso", tabs: ["activity", "apply"], scene: "apply", sub: "productivité (temps par projet, écran, livrables) et candidatures" },
+  { id: "perso", label: "Perso", tabs: ["taches", "objectifs", "activity", "apply"], scene: "apply", sub: "tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
   { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "PolyGlot FR→EN/ES et futurs modules" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
 const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
-  activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot",
+  taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 const VPS_TABS = ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"];
 // Anciennes adresses (#live, #strategies, #systeme, #vps/vps_results, #journal…) → nouvelle section/onglet
@@ -78,7 +78,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
 const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
-const API_NOCACHE = /^\/api\/(ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
+const API_NOCACHE = /^\/api\/(perso\/|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
 async function apiFetch(path, opts) {
@@ -5865,7 +5865,7 @@ async function pollAlertCount() {
 }
 
 // ── Aujourd'hui : ce qui demande une action dans la journée (Dashboard) ───────────────────────────────────
-const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["suivi", "Points de suivi échus"],
+const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["taches", "Tâches du jour et en retard"], ["suivi", "Points de suivi échus"],
   ["capitalis", "Plan Capitalis"], ["donnees", "Données périmées"], ["alertes", "Alertes non traitées"]];
 const TD_SHOW = 3;
 function todayHtml(d) {
@@ -5875,6 +5875,7 @@ function todayHtml(d) {
   const row = (x) => `<li class="td-it ${esc(x.level || "")}${x.ts ? " has-t" : ""}">
       ${x.ts ? `<span class="td-when">${lvTime(x.ts)}</span>` : ""}
       <div class="td-main"><a class="td-title" href="${esc(x.href || "#")}">${esc(x.title)}</a>${x.detail ? `<div class="td-detail">${esc(x.detail)}</div>` : ""}</div>
+      ${x.kind === "tache" ? `<span class="td-acts">${btn("Faite", { act: "td-task-done", id: x.id }, "btn-ghost btn-xs")}</span>` : ""}
       ${x.kind === "alerte" ? `<span class="td-acts">${x.url ? link(x.url, "source") : ""}${btn("Traitée", { act: "al-mark", ids: x.id, status: "done" }, "btn-ghost btn-xs")}</span>` : ""}</li>`;
   const groups = TD_PARTS.map(([k, label]) => {
     const p = P[k] || { items: [] };
@@ -6177,6 +6178,11 @@ async function onAction(t) {
   if (a === "st-open") { S.stOpen = S.stOpen === t.dataset.key ? null : t.dataset.key; paintStatus(); return; }
   if (a === "al-filter") { AL.status = t.dataset.status; render(); return; }
   if (a === "td-reload") { loadToday(); return; }
+  if (a === "td-task-done") {
+    try { await post(`/api/perso/tasks/${t.dataset.id}/status`, { status: "DONE" }); toast("Tâche faite"); } catch (e) { toast(e.message, true); }
+    loadToday();
+    return;
+  }
   if (a === "td-more") {
     const g = t.closest(".td-group");
     (S.tdOpen ||= {})[g.dataset.td] = true;
@@ -6427,6 +6433,275 @@ async function onAction(t) {
   }
 }
 
+// ── Perso › Tâches : matrice d'Eisenhower et boîte de capture (orchestrator/perso.py) ──────────────────────
+const PT_Q = { Q1: ["Urgent et important", "faire maintenant"], Q2: ["Important, pas urgent", "planifier"],
+  Q3: ["Urgent, pas important", "expédier ou déléguer"], Q4: ["Ni urgent ni important", "abandonner"] };
+const PT = { edit: null, data: null };
+const ptDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("fr-FR", { day: "numeric", month: "short" }) : "");
+const ptQOpts = (sel) => Object.entries(PT_Q).map(([q, [l]]) => `<option value="${q}" ${q === sel ? "selected" : ""}>${q} · ${esc(l)}</option>`).join("");
+
+function ptTask(t, d) {
+  if (PT.edit === t.id) {
+    return `<li class="pt-task pt-editing" data-id="${t.id}"><form class="pt-edit" data-id="${t.id}">
+      <input class="input" name="title" value="${esc(t.title)}" required>
+      <textarea class="input" name="notes" rows="2" placeholder="notes">${esc(t.notes || "")}</textarea>
+      <div class="pt-row"><select class="input" name="quadrant">${ptQOpts(t.quadrant)}</select>
+        <input class="input" type="date" name="due_date" value="${esc(t.due_date || "")}">
+        <input class="input" name="context" list="pt-ctx" value="${esc(t.context || "")}" placeholder="contexte">
+        <select class="input" name="goal_id"><option value="">sans objectif</option>${d.goals.map((g) => `<option value="${g.id}" ${g.id === t.goal_id ? "selected" : ""}>${esc(g.title)}</option>`).join("")}</select>
+        <select class="input" name="status"><option value="TODO">à faire</option><option value="IN_PROGRESS" ${t.status === "IN_PROGRESS" ? "selected" : ""}>en cours</option></select></div>
+      <div class="pt-row"><button class="btn btn-sm" type="submit">Enregistrer</button><button class="btn btn-ghost btn-sm" type="button" data-pt="cancel">Annuler</button></div>
+    </form></li>`;
+  }
+  const meta = [t.context && t.context !== "GENERAL" ? esc(t.context.toLowerCase()) : "",
+    t.due_date ? `<span class="${t.overdue ? "neg" : t.due_today ? "warn" : ""}">${t.overdue ? "en retard · " : t.due_today ? "aujourd'hui · " : ""}${esc(ptDay(t.due_date))}</span>` : "",
+    t.goal_title ? `objectif : ${esc(t.goal_title)}` : "", t.status === "IN_PROGRESS" ? "<b>en cours</b>" : "", t.notes ? "notes" : ""].filter(Boolean).join(" · ");
+  return `<li class="pt-task${t.overdue ? " late" : ""}" draggable="true" data-id="${t.id}">
+    <button class="pt-check" data-pt="done" title="Marquer faite" aria-label="Marquer faite"></button>
+    <div class="pt-body"><div class="pt-title" data-pt="edit" title="Modifier">${esc(t.title)}</div>${meta ? `<div class="pt-meta">${meta}</div>` : ""}</div>
+    <button class="pt-x" data-pt="archive" title="Archiver" aria-label="Archiver">×</button></li>`;
+}
+
+function ptHtml(d) {
+  const c = d.counts;
+  const inbox = d.inbox.length ? card("Boîte de capture", `<ul class="pt-inbox">${d.inbox.map((x) => `<li data-id="${x.id}">
+      <div class="pt-body"><div class="pt-cap">${esc(x.body.length > 280 ? `${x.body.slice(0, 280)}…` : x.body)}</div>
+        <div class="pt-meta">${esc(ago(x.created_at))}${x.context && x.context !== "GENERAL" ? ` · ${esc(x.context.toLowerCase())}` : ""}</div></div>
+      <div class="pt-cap-acts"><button class="btn btn-ghost btn-xs" data-pt="cap-task" data-q="Q1">Tâche Q1</button><button class="btn btn-ghost btn-xs" data-pt="cap-task" data-q="Q2">Tâche Q2</button>
+        <button class="btn btn-ghost btn-xs" data-pt="cap-done">Réglée</button><button class="btn btn-ghost btn-xs" data-pt="cap-archive">Écarter</button></div></li>`).join("")}</ul>`,
+  { tag: `${int(d.inbox.length)} à trier` }) : "";
+  const quad = (q) => {
+    const items = d.quadrants[q] || [];
+    return `<section class="pt-q ${q.toLowerCase()}" data-q="${q}"><h4><b>${q}</b>${esc(PT_Q[q][0])}<span>${int(items.length)}</span><em>${esc(PT_Q[q][1])}</em></h4>
+      <ul class="pt-list">${items.map((t) => ptTask(t, d)).join("") || `<li class="pt-empty">Rien ici.</li>`}</ul></section>`;
+  };
+  const done = card("Faites · 7 jours", d.done.length ? `<ul class="pt-done">${d.done.map((t) => `<li data-id="${t.id}"><span>${esc(t.title)}</span>
+      <span class="pt-meta">${esc(t.quadrant)} · ${esc(ago(t.completed_at))}</span><button class="btn btn-ghost btn-xs" data-pt="reopen">Rouvrir</button></li>`).join("")}</ul>` : `<div class="empty">Aucune tâche finie sur 7 jours.</div>`,
+  { tag: `${int(c.done_7d)} faites` });
+  return `<datalist id="pt-ctx">${d.contexts.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    <form class="pt-add" id="pt-add">
+      <input class="input pt-add-title" name="title" placeholder="Nouvelle tâche, ou une idée à capturer…" autocomplete="off">
+      <select class="input" name="quadrant">${ptQOpts("Q2")}</select>
+      <input class="input" type="date" name="due_date" title="échéance">
+      <input class="input" name="context" list="pt-ctx" placeholder="contexte">
+      <button class="btn btn-sm" type="submit">Ajouter</button>
+      <button class="btn btn-ghost btn-sm" type="button" data-pt="capture" title="Dépose le texte dans la boîte de capture, à trier plus tard">Capturer</button>
+    </form>
+    ${inbox}
+    <div class="pt-matrix">${["Q1", "Q2", "Q3", "Q4"].map(quad).join("")}</div>
+    <p class="pt-hint muted">Glisser une tâche d'un quadrant à l'autre pour la reclasser ; cliquer son titre pour la modifier.</p>
+    ${done}
+    <div class="pt-foot muted">Horacle OS reste lisible en lecture seule : ${btn("Importer depuis Horacle OS", { pt: "import" }, "btn-ghost btn-sm")}
+      <span>une ligne importée suit l'app tant qu'elle n'est pas modifiée ici.</span></div>`;
+}
+
+async function ptLoad(root) {
+  const d = PT.data = await api("/api/perso/tasks");
+  const c = d.counts;
+  setPageStatus([
+    { key: "pt-open", label: "Ouvertes", value: int(c.open) },
+    c.overdue ? { key: "pt-late", label: "En retard", value: int(c.overdue), tone: "neg" } : null,
+    c.due_today ? { key: "pt-today", label: "Aujourd'hui", value: int(c.due_today), tone: "warn" } : null,
+    c.inbox ? { key: "pt-inbox", label: "À trier", value: int(c.inbox), tone: "warn" } : null,
+  ]);
+  const keep = root.querySelector(".pt-add-title");
+  const draft = keep ? keep.value : "";
+  root.innerHTML = ptHtml(d);
+  if (draft) root.querySelector(".pt-add-title").value = draft;
+}
+
+const ptForm = (f) => Object.fromEntries([...new FormData(f).entries()].map(([k, v]) => [k, typeof v === "string" ? v.trim() : v]));
+
+VIEWS.taches = async (el) => {
+  el.innerHTML = `<div class="pt" id="pt-root"><div class="skeleton">Lecture des tâches…</div></div>`;
+  const root = $("#pt-root", el);
+  const run = async (fn, msg) => {
+    try { await fn(); if (msg) toast(msg); } catch (e) { toast(e.message, true); }
+    await ptLoad(root).catch((e) => toast(e.message, true));
+  };
+  root.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target;
+    if (f.id === "pt-add") {
+      const b = ptForm(f);
+      if (!b.title) return;
+      run(() => post("/api/perso/tasks", b).then(() => { f.reset(); }), "Tâche ajoutée");
+    } else if (f.classList.contains("pt-edit")) {
+      const b = ptForm(f);
+      PT.edit = null;
+      run(() => post("/api/perso/tasks", { ...b, id: +f.dataset.id, goal_id: b.goal_id || null, due_date: b.due_date || null }), "Tâche modifiée");
+    }
+  });
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-pt]");
+    if (!t) return;
+    const li = t.closest("[data-id]");
+    const id = li ? +li.dataset.id : null;
+    const a = t.dataset.pt;
+    if (a === "done") run(() => post(`/api/perso/tasks/${id}/status`, { status: "DONE" }), "Faite");
+    else if (a === "archive") run(() => post(`/api/perso/tasks/${id}/status`, { status: "ARCHIVED" }), "Archivée");
+    else if (a === "reopen") run(() => post(`/api/perso/tasks/${id}/status`, { status: "TODO" }));
+    else if (a === "edit") { PT.edit = id; root.innerHTML = ptHtml(PT.data); root.querySelector(".pt-edit input")?.focus(); }
+    else if (a === "cancel") { PT.edit = null; root.innerHTML = ptHtml(PT.data); }
+    else if (a === "capture") {
+      const f = $("#pt-add", root), body = f.title.value.trim();
+      if (!body) { f.title.focus(); return; }
+      run(() => post("/api/perso/captures", { body, context: f.context.value.trim() || "GENERAL" }).then(() => { f.reset(); }), "Capturée");
+    } else if (a.startsWith("cap-")) {
+      const action = { "cap-task": "task", "cap-done": "done", "cap-archive": "archive" }[a];
+      run(() => post(`/api/perso/captures/${id}/process`, { action, quadrant: t.dataset.q }), action === "task" ? "Devenue une tâche" : "");
+    } else if (a === "import") {
+      run(async () => {
+        const r = await post("/api/perso/import_hos");
+        if (!r.ok) throw new Error(r.error);
+        const tb = r.tables;
+        toast(`Horacle OS : ${tb.tasks.inserted} tâches, ${tb.captures.inserted} captures, ${tb.goals.inserted} objectifs, ${tb.habits.inserted} habitudes nouvelles`);
+      });
+    }
+  });
+  // Glisser-déposer entre quadrants
+  root.addEventListener("dragstart", (e) => {
+    const li = e.target.closest?.(".pt-task[draggable]");
+    if (li) { e.dataTransfer.setData("text/plain", li.dataset.id); e.dataTransfer.effectAllowed = "move"; li.classList.add("dragging"); }
+  });
+  root.addEventListener("dragend", (e) => { e.target.classList?.remove("dragging"); root.querySelectorAll(".pt-q.over").forEach((x) => x.classList.remove("over")); });
+  root.addEventListener("dragover", (e) => {
+    const q = e.target.closest(".pt-q");
+    if (!q) return;
+    e.preventDefault();
+    root.querySelectorAll(".pt-q.over").forEach((x) => x !== q && x.classList.remove("over"));
+    q.classList.add("over");
+  });
+  root.addEventListener("drop", (e) => {
+    const q = e.target.closest(".pt-q");
+    const id = +e.dataTransfer.getData("text/plain");
+    if (!q || !id) return;
+    e.preventDefault();
+    const cur = Object.values(PT.data.quadrants).flat().find((t) => t.id === id);
+    if (cur && cur.quadrant === q.dataset.q) { q.classList.remove("over"); return; }
+    run(() => post("/api/perso/tasks", { id, quadrant: q.dataset.q }));
+  });
+  await ptLoad(root);
+};
+
+// ── Perso › Objectifs : objectifs mesurés et habitudes (orchestrator/perso.py) ──────────────────────────────
+const OG_H = { "1W": "1 semaine", "1M": "1 mois", "3M": "3 mois", "1Y": "1 an", "3Y": "3 ans" };
+const OG_M = { NUMERIC: "chiffre", LEVEL: "niveau", MILESTONE: "jalon" };
+const OG = { data: null };
+
+function ogPace(g) {
+  if (g.status !== "ACTIVE") return g.status === "DONE" ? `<span class="pos">atteint</span>` : "";
+  if (g.pace == null) return "";
+  const pts = Math.round(Math.abs(g.pace) * 100);
+  if (g.pace >= -0.05) return g.pace > 0.05 ? `<span class="pos">en avance de ${pts} pts</span>` : "dans les temps";
+  return `<span class="${g.pace > -0.2 ? "warn" : "neg"}">en retard de ${pts} pts</span>`;
+}
+
+function ogGoal(g) {
+  const val = g.metric === "MILESTONE" ? (g.progress >= 1 ? "franchi" : "à franchir")
+    : `${num(g.current_value, g.current_value % 1 ? 1 : 0)} / ${num(g.target_value, g.target_value % 1 ? 1 : 0)}${g.unit ? ` ${esc(g.unit)}` : ""}`;
+  const left = g.days_left == null ? "" : g.days_left < 0 ? `<span class="neg">échu depuis ${int(-g.days_left)} j</span>` : `${int(g.days_left)} j restants`;
+  const check = g.status !== "ACTIVE" ? ""
+    : g.metric === "MILESTONE" ? `<button class="btn btn-ghost btn-sm" data-og="milestone">${g.progress >= 1 ? "Rouvrir le jalon" : "Jalon franchi"}</button>`
+      : `<form class="og-check" data-id="${g.id}"><input class="input" name="value" inputmode="decimal" placeholder="${esc(num(g.current_value, 1))}" aria-label="nouvelle valeur"><button class="btn btn-sm" type="submit">Relever</button></form>`;
+  return `<div class="og-goal ${g.status.toLowerCase()}" data-id="${g.id}">
+    <div class="og-main"><b>${esc(g.title)}</b>
+      <div class="meta">${esc(g.domain.toLowerCase())} · ${esc(OG_H[g.horizon] || g.horizon)} · ${esc(OG_M[g.metric] || g.metric)} · échéance ${esc(ptDay(g.due_day))}${left ? ` · ${left}` : ""}${g.tasks.n ? ` · tâches ${int(g.tasks.done)}/${int(g.tasks.n)}` : ""}</div></div>
+    <div class="og-prog"><div class="og-bar"><i style="width:${(g.progress || 0) * 100}%"></i>${g.elapsed != null && g.status === "ACTIVE" ? `<u style="left:${g.elapsed * 100}%" title="part du délai écoulée : ${pct(g.elapsed, 0)}"></u>` : ""}</div>
+      <div class="meta"><b>${val}</b> · ${pct(g.progress, 0)} ${ogPace(g) ? `· ${ogPace(g)}` : ""}</div></div>
+    <div class="og-acts">${check}
+      <span class="og-more">${g.status === "ACTIVE" ? `<button class="btn btn-ghost btn-xs" data-og="edit">Modifier</button><button class="btn btn-ghost btn-xs" data-og="DONE">Atteint</button>` : `<button class="btn btn-ghost btn-xs" data-og="ACTIVE">Rouvrir</button>`}
+        <button class="btn btn-ghost btn-xs" data-og="ARCHIVED">Archiver</button></span></div>
+  </div>`;
+}
+
+function ogForm(g = {}) {
+  const sel = (name, opts, v) => `<select class="input" name="${name}">${Object.entries(opts).map(([k, l]) => `<option value="${k}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  return `<form class="og-form" id="og-form">${g.id ? `<input type="hidden" name="id" value="${g.id}">` : ""}
+    <label class="og-f og-wide"><span>Objectif</span><input class="input" name="title" value="${esc(g.title || "")}" placeholder="ex. 10 k€ avant juin 2027 via les propfirms" required></label>
+    <label class="og-f"><span>Domaine</span><input class="input" name="domain" list="og-dom" value="${esc(g.domain || "PERSO")}"></label>
+    <label class="og-f"><span>Horizon</span>${sel("horizon", OG_H, g.horizon || "3M")}</label>
+    <label class="og-f"><span>Mesure</span>${sel("metric", OG_M, g.metric || "NUMERIC")}</label>
+    <label class="og-f"><span>Départ</span><input class="input" name="start_value" inputmode="decimal" value="${g.start_value ?? 0}"></label>
+    <label class="og-f"><span>Cible</span><input class="input" name="target_value" inputmode="decimal" value="${g.target_value ?? 1}"></label>
+    <label class="og-f"><span>Unité</span><input class="input" name="unit" value="${esc(g.unit || "")}" placeholder="€, h, niveau…"></label>
+    <label class="og-f"><span>Échéance</span><input class="input" type="date" name="due_day" value="${esc(g.due_day || "")}" title="vide : selon l'horizon"></label>
+    <div class="og-f og-btns"><button class="btn btn-sm" type="submit">${g.id ? "Enregistrer" : "Créer l'objectif"}</button>${g.id ? `<button class="btn btn-ghost btn-sm" type="button" data-og="form-cancel">Annuler</button>` : ""}</div>
+  </form>`;
+}
+
+function ogHtml(d, editing) {
+  const active = d.goals.filter((g) => g.status === "ACTIVE"), done = d.goals.filter((g) => g.status === "DONE");
+  const doms = [...new Set(d.goals.map((g) => g.domain))];
+  const dayL = (k) => new Date(`${k}T12:00:00`).toLocaleDateString("fr-FR", { weekday: "narrow", day: "numeric" });
+  const habits = card("Habitudes", `${d.habits.length ? `<div class="og-habits">${d.habits.map((h) => `<div class="og-h" data-id="${h.id}">
+        <div class="og-h-name">${esc(h.name)}<div class="meta">${esc(h.pillar.toLowerCase())} · ${int(h.target_per_week)} / semaine</div></div>
+        <div class="og-h-days">${h.days.map((v, i) => `<button class="og-d${v ? " on" : ""}${i === h.days.length - 1 ? " today" : ""}" data-og="hday" data-day="${d.days[i]}" title="${esc(dayL(d.days[i]))}${v ? " · fait" : ""}" aria-label="${esc(d.days[i])}"></button>`).join("")}</div>
+        <div class="og-h-week ${h.week >= h.target_per_week ? "pos" : ""}"><b>${int(h.week)}</b>/${int(h.target_per_week)}<span>semaine</span></div></div>`).join("")}</div>` : `<div class="empty">Aucune habitude. En créer une ci-dessous, ou importer celles de Horacle OS.</div>`}
+    <form class="og-hadd" id="og-hadd"><input class="input" name="name" placeholder="Nouvelle habitude" required><input class="input" name="pillar" placeholder="pilier" list="og-dom">
+      <select class="input" name="target_per_week">${[7, 6, 5, 4, 3, 2, 1].map((n) => `<option value="${n}">${n} / semaine</option>`).join("")}</select><button class="btn btn-sm" type="submit">Ajouter</button></form>`,
+  { tag: "28 jours · cliquer une case pour cocher ce jour" });
+  return `<datalist id="og-dom">${doms.map((x) => `<option value="${esc(x)}">`).join("")}</datalist>
+    ${card(`Objectifs en cours`, active.length ? `<div class="og-list">${active.map(ogGoal).join("")}</div>` : `<div class="empty">Aucun objectif en cours.</div>`,
+      { tag: "barre : avancement · trait : délai écoulé" })}
+    <section class="card" id="og-new"><div class="card-head"><div class="card-title">${editing ? "Modifier l'objectif" : "Nouvel objectif"}</div></div>${ogForm(editing || {})}</section>
+    ${habits}
+    ${done.length ? card("Objectifs atteints", `<div class="og-list">${done.map(ogGoal).join("")}</div>`, { tag: `${int(done.length)}` }) : ""}
+    <div class="pt-foot muted">${int(d.n_archived)} objectif${d.n_archived > 1 ? "s" : ""} archivé${d.n_archived > 1 ? "s" : ""} · ${btn("Importer depuis Horacle OS", { og: "import" }, "btn-ghost btn-sm")}</div>`;
+}
+
+async function ogLoad(root, editing = null) {
+  const d = OG.data = await api("/api/perso/goals");
+  const active = d.goals.filter((g) => g.status === "ACTIVE");
+  const late = active.filter((g) => g.pace != null && g.pace < -0.05).length;
+  const hToday = d.habits.filter((h) => h.today).length;
+  setPageStatus([
+    { key: "og-active", label: "Objectifs en cours", value: int(active.length) },
+    late ? { key: "og-late", label: "En retard sur le délai", value: int(late), tone: "warn" } : null,
+    d.habits.length ? { key: "og-h", label: "Habitudes du jour", value: `${int(hToday)}/${int(d.habits.length)}`, tone: hToday === d.habits.length ? "" : "warn" } : null,
+  ]);
+  root.innerHTML = ogHtml(d, editing);
+}
+
+VIEWS.objectifs = async (el) => {
+  el.innerHTML = `<div class="og" id="og-root"><div class="skeleton">Lecture des objectifs…</div></div>`;
+  const root = $("#og-root", el);
+  const run = async (fn, msg, editing = null) => {
+    try { await fn(); if (msg) toast(msg); } catch (e) { toast(e.message, true); }
+    await ogLoad(root, editing).catch((e) => toast(e.message, true));
+  };
+  root.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target, b = ptForm(f);
+    if (f.id === "og-form") run(() => post("/api/perso/goals", { ...b, id: b.id ? +b.id : undefined, due_day: b.due_day || (b.id ? undefined : null) }), b.id ? "Objectif modifié" : "Objectif créé");
+    else if (f.id === "og-hadd") run(() => post("/api/perso/habits", b), "Habitude ajoutée");
+    else if (f.classList.contains("og-check")) {
+      if (b.value === "") return;
+      run(() => post(`/api/perso/goals/${f.dataset.id}/checkin`, { value: b.value.replace(",", ".") }), "Relevé enregistré");
+    }
+  });
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-og]");
+    if (!t) return;
+    const a = t.dataset.og, host = t.closest("[data-id]"), id = host ? +host.dataset.id : null;
+    const g = OG.data?.goals.find((x) => x.id === id);
+    if (a === "hday") run(() => post(`/api/perso/habits/${id}/toggle`, { day: t.dataset.day }));
+    else if (["DONE", "ACTIVE", "ARCHIVED"].includes(a)) run(() => post(`/api/perso/goals/${id}/status`, { status: a }), { DONE: "Objectif atteint", ARCHIVED: "Archivé", ACTIVE: "Rouvert" }[a]);
+    else if (a === "milestone" && g) run(() => post(`/api/perso/goals/${id}/checkin`, { value: g.progress >= 1 ? g.start_value : g.target_value }));
+    else if (a === "edit" && g) { root.innerHTML = ogHtml(OG.data, g); $("#og-new", root).scrollIntoView({ block: "center" }); }
+    else if (a === "form-cancel") root.innerHTML = ogHtml(OG.data, null);
+    else if (a === "import") {
+      run(async () => {
+        const r = await post("/api/perso/import_hos");
+        if (!r.ok) throw new Error(r.error);
+        const tb = r.tables;
+        toast(`Horacle OS : ${tb.goals.inserted} objectifs, ${tb.habits.inserted} habitudes, ${tb.habit_logs.inserted} coches, ${tb.tasks.inserted} tâches nouvelles`);
+      });
+    }
+  });
+  await ogLoad(root);
+};
+
 // ── Replis : une carte (.card > .card-head) ou un bloc [data-fold] se replie d'un clic sur son en-tête ─────────
 // État retenu par page (localStorage horacle.fold). Repliées d'office : les cartes d'outillage de FOLD_CLOSED et
 // les blocs data-fold-default="closed", tant qu'on ne les a pas ouverts. data-fold-force="open" l'emporte (panne).
@@ -6435,7 +6710,7 @@ const FOLD_CLOSED = new Set(["Tâches de fond", "Importer un résultat local (te
   "Importer un relevé MT5 pour un compte hors ligne (ex. Fond propre Blueberry)", "Tunnels Port-Forwarding (ssh -N -L)",
   "Paramètres Strategy Tester MetaTrader 5", "Processus distants (MT5 / Python / Syncthing)", "Explorateur de fichiers du VPS",
   "Historique des jobs VPS", "Noter une modification", "Sauvegardes des bases", "Veille Telegram sur les VPS",
-  "Dernière sonde VPS", "Historique des séances PolyGlot"]);
+  "Dernière sonde VPS", "Historique des séances PolyGlot", "Nouvel objectif", "Faites · 7 jours"]);
 const foldHead = (n) => n.querySelector(n.classList.contains("card") ? ":scope > .card-head" : ":scope > .block-head");
 const foldTitle = (n) => (foldHead(n)?.querySelector(".card-title, h3")?.textContent || "").trim();
 function foldKey(n) {

@@ -18,7 +18,7 @@ import re
 import time
 from datetime import UTC, date, datetime, timedelta
 
-from . import analyses, freshness, store, vps_positions
+from . import analyses, freshness, perso, store, vps_positions
 from .bridges import live, portfolio
 
 WINDOW_H = 36
@@ -139,6 +139,17 @@ def stale_items(st: dict) -> list[dict]:
              "href": "#reglages/surveillance"} for i in st.get("stale") or []]
 
 
+def task_items(rows: list[dict], today: str) -> list[dict]:
+    out = []
+    for t in rows:
+        due = t.get("due_date")
+        when = "sans échéance" if not due else f"en retard depuis le {due}" if due < today else "aujourd'hui"
+        out.append({"kind": "tache", "level": "neg" if due and due < today else "warn" if t["quadrant"] == "Q1" else "info",
+                    "title": t["title"], "detail": " · ".join(x for x in (t["quadrant"], t.get("context") or "", when) if x),
+                    "href": "#perso/taches", "id": t["id"]})
+    return out
+
+
 def _part(fn):
     try:
         return {"ok": True, "items": fn()}
@@ -163,6 +174,7 @@ def build() -> dict:
         "publications": _part(cal),
         "capitalis": _part(lambda: capitalis_items(portfolio.overview(), today)),
         "suivi": _part(lambda: watch_items(store.watch_items(), today)),
+        "taches": _part(lambda: task_items(perso.today_items(), today)),
         "donnees": _part(lambda: stale_items(freshness.state())),
     }
     counts = store.alert_counts()
