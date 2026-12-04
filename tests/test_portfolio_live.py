@@ -122,33 +122,3 @@ def test_portfolio_api_validation(tmp_path, monkeypatch):
     assert c.post("/api/portfolio/holdings", json={"account": "A", "positions": [{"symbol": "X"}]}).status_code == 422
     r = c.post("/api/portfolio/holdings", json={"account": "A", "positions": [{"symbol": "X", "invested_eur": 5}]})
     assert r.status_code == 200 and r.json()["n"] == 1
-
-
-def test_ibkr_allocate_splits_by_plan_targets():
-    from orchestrator.bridges import ibkr
-
-    plan = {"accounts": {"A": 20000.0, "B": 10000.0, "R": 7500.0},
-            "lines": [{"symbol": "NVDA", "targets": {"A": 224.0, "B": 112.0, "R": 84.0}},
-                      {"symbol": "ASML.AS", "targets": {"A": 224.0, "B": 112.0, "R": 84.0}}]}
-    snap = {"accounts": {"U1": {"positions": [
-        {"symbol": "NVDA", "qty": 3, "avg_price": 200, "currency": "USD", "market_value_eur": 600.0},
-        {"symbol": "ASML", "qty": 1, "avg_price": 700, "currency": "EUR", "market_value_eur": 300.0},
-        {"symbol": "TSLA", "qty": 1, "avg_price": 300, "currency": "USD", "market_value_eur": 270.0},
-        {"symbol": "OLD", "qty": 0, "avg_price": 1, "currency": "USD", "market_value_eur": 0.0}]}}}
-    out = ibkr.allocate(snap, plan, {"*": ["A", "B"]})
-    a = {x["symbol"]: x for x in out["A"]}
-    b = {x["symbol"]: x for x in out["B"]}
-    assert a["NVDA"]["market_value_eur"] == 400.0 and b["NVDA"]["market_value_eur"] == 200.0  # 2/3, 1/3
-    assert "ASML.AS" in a  # symbole IBKR rapproché du plan
-    assert a["TSLA"]["market_value_eur"] == 180.0  # hors plan : au prorata du capital
-    assert "OLD" not in a and "R" not in out  # position soldée ignorée ; compte non relié intact
-    assert ibkr.allocate(snap, plan, {"U9": ["A"]}) == {}  # compte IBKR non relié
-
-
-def test_ibkr_snapshot_without_gateway(monkeypatch):
-    from orchestrator.bridges import ibkr
-
-    monkeypatch.setattr(ibkr, "listening", lambda: None)
-    r = ibkr.snapshot()
-    assert r["ok"] is False and "IB Gateway" in r["error"]
-    assert ibkr.sync()["ok"] is False  # un pont ne lève jamais

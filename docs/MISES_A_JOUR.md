@@ -6,14 +6,6 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
-- **D** — **Relevé IBKR automatique, en lecture seule** (`orchestrator/bridges/ibkr.py`, dépendance `ib_async`,
-  routes `GET /api/portfolio/ibkr` et `POST /api/portfolio/ibkr/sync`, outil MCP `portfolio_ibkr_sync`, bouton
-  « Relever IBKR » dans Investissement › Portefeuille). Le connecteur IBKR de Claude ne voit que le compte choisi à son
-  autorisation ; le relevé passe donc par l'API locale de TWS ou d'IB Gateway (ports 4001, 7496, puis papier 4002,
-  7497), connexion `readonly=True`, aucun ordre possible. Positions et valeurs d'IBKR converties en euros par les taux
-  du compte, réparties entre les comptes du plan au prorata des cibles (`data/portfolio/ibkr_map.json`, défaut
-  IBKR_20k + IBKR_10k), écrites comme détenu « relevé IBKR ». Relevé toutes les 15 min tant qu'une session écoute ;
-  rien ne se lance ni ne s'authentifie depuis l'orchestrateur. Orchestrator · `feature/ibkr-releve` · Claude.
 - **D · B · G** — **Portefeuille, veille temps réel, Desk recomposé** (`orchestrator/bridges/portfolio.py`,
   `orchestrator/bridges/live.py`, routes `/api/portfolio*` et `/api/live/*`, outils MCP `portfolio_status`,
   `portfolio_holdings_save`, `live_feed`, `economic_calendar`, `web/app.js`, `web/style.css`, barre 1.5).
