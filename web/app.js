@@ -11,13 +11,13 @@ const SECTIONS = [
   { id: "trading", label: "Trading", tabs: ["track", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["taches", "objectifs", "activity", "apply"], scene: "apply", sub: "tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
-  { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "PolyGlot FR→EN/ES et futurs modules" },
+  { id: "learning", label: "Learning", tabs: ["apprendre", "polyglot"], scene: "research", sub: "hub d'apprentissage d'une idée (plan, ressources, questions, cartes), PolyGlot FR→EN/ES" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
 const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
-  taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot",
+  taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", apprendre: "Apprendre", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 const VPS_TABS = ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"];
 // Anciennes adresses (#live, #strategies, #systeme, #vps/vps_results, #journal…) → nouvelle section/onglet
@@ -78,7 +78,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
 const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
-const API_NOCACHE = /^\/api\/(perso\/|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
+const API_NOCACHE = /^\/api\/(perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
 async function apiFetch(path, opts) {
@@ -2391,7 +2391,7 @@ async function macroGuideView(el, nav) {
     <div class="subtab-body"><article class="an-doc guide-doc"><div class="an-body">${mdDoc(md)}</div></article></div>`;
 }
 
-VIEWS.hub = async (el, { refresh = false } = {}) => {
+VIEWS.apprendre = async (el, { refresh = false } = {}) => {
   let sub = (location.hash.slice(1).split("/")[1] || "");
   if (sub === "scoreboard") sub = "desk";  // ancienne adresse
   const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
@@ -5865,7 +5865,7 @@ async function pollAlertCount() {
 }
 
 // ── Aujourd'hui : ce qui demande une action dans la journée (Dashboard) ───────────────────────────────────
-const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["taches", "Tâches du jour et en retard"], ["suivi", "Points de suivi échus"],
+const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["taches", "Tâches du jour et en retard"], ["apprendre", "À réviser"], ["suivi", "Points de suivi échus"],
   ["capitalis", "Plan Capitalis"], ["donnees", "Données périmées"], ["alertes", "Alertes non traitées"]];
 const TD_SHOW = 3;
 function todayHtml(d) {
@@ -6701,6 +6701,187 @@ VIEWS.objectifs = async (el) => {
   });
   await ogLoad(root);
 };
+
+// ── Learning › Apprendre : hub d'apprentissage d'une idée (orchestrator/learn_hub.py) ───────────────────────
+const LH_ST = { EN_COURS: "En cours", IDEE: "Idées", PAUSE: "En pause", ACQUIS: "Acquis" };
+const LH_ST1 = { EN_COURS: "en cours", IDEE: "idée", PAUSE: "en pause", ACQUIS: "acquis" };
+const LH = { sel: +lsGet("horacle.learnTopic", "0") || null, ov: null, t: null, rv: null };
+
+function lhList(ov) {
+  const row = (t) => `<li class="lh-it${t.id === LH.sel ? " on" : ""}" data-lh="open" data-id="${t.id}">
+      <b>${esc(t.title)}</b>
+      <div class="meta">${[t.domain ? esc(t.domain) : "", t.n_steps ? `plan ${int(t.n_steps_done)}/${int(t.n_steps)}` : "",
+        t.n_cards ? `${int(t.n_cards)} cartes` : "", t.n_due ? `<span class="warn">${int(t.n_due)} dues</span>` : "",
+        t.n_open_q ? `${int(t.n_open_q)} question${t.n_open_q > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</div></li>`;
+  const groups = Object.keys(LH_ST).map((s) => {
+    const ts = ov.topics.filter((t) => t.status === s);
+    return ts.length ? `<div class="lh-grp"><h5>${esc(LH_ST[s])}<span>${int(ts.length)}</span></h5><ul>${ts.map(row).join("")}</ul></div>` : "";
+  }).join("");
+  return `<form class="lh-new" id="lh-new"><input class="input" name="title" placeholder="Une idée à apprendre…" autocomplete="off" required>
+      <button class="btn btn-sm" type="submit">Créer</button></form>
+    ${ov.due ? `<button class="lh-due" data-lh="review"><b>${int(ov.due)}</b> carte${ov.due > 1 ? "s" : ""} à réviser<span>Réviser</span></button>` : ""}
+    ${groups || `<div class="empty">Aucun sujet. Écrire une idée ci-dessus, ou demander à un agent d'en bâtir un (outil MCP learn_topic_save).</div>`}
+    <div class="pt-foot muted">${btn("Importer depuis Horacle OS", { lh: "import" }, "btn-ghost btn-sm")}</div>`;
+}
+
+function lhTopic(t) {
+  const steps = t.steps.map((s) => `<li class="lh-step${s.done ? " done" : ""}" data-id="${s.id}">
+      <button class="pt-check${s.done ? " on" : ""}" data-lh="step" aria-label="Étape faite"></button>
+      <div><span>${esc(s.title)}</span>${s.detail ? `<div class="meta">${esc(s.detail)}</div>` : ""}</div>
+      <button class="pt-x" data-lh="del" data-kind="step" aria-label="Retirer">×</button></li>`).join("");
+  const res = t.resources.map((r) => `<li class="lh-res${r.done ? " done" : ""}" data-id="${r.id}">
+      <button class="pt-check${r.done ? " on" : ""}" data-lh="res-done" title="lue" aria-label="Marquer lue"></button>
+      <div>${r.url ? link(r.url, esc(r.title)) : esc(r.title)}${r.body ? `<div class="meta">${esc(r.body)}</div>` : ""}</div>
+      <button class="pt-x" data-lh="del" data-kind="item" aria-label="Retirer">×</button></li>`).join("");
+  const qs = t.questions.map((q) => `<li class="lh-q${q.done ? " done" : ""}" data-id="${q.id}">
+      <div class="lh-q-head"><b>${esc(q.title)}</b><button class="pt-x" data-lh="del" data-kind="item" aria-label="Retirer">×</button></div>
+      <textarea class="input lh-save" data-save="answer" rows="${q.body ? 3 : 1}" placeholder="Réponse, quand elle est trouvée">${esc(q.body || "")}</textarea></li>`).join("");
+  const pctPlan = t.steps.length ? t.steps.filter((s) => s.done).length / t.steps.length : null;
+  return `<div class="lh-head">
+      <h3>${esc(t.title)}</h3>
+      <div class="lh-head-meta">
+        <select class="input" data-lh-field="status">${Object.keys(LH_ST1).map((s) => `<option value="${s}" ${s === t.status ? "selected" : ""}>${esc(LH_ST1[s])}</option>`).join("")}</select>
+        <input class="input" data-lh-field="domain" value="${esc(t.domain || "")}" placeholder="domaine">
+        ${pctPlan != null ? `<span class="muted">plan ${pct(pctPlan, 0)}</span>` : ""}
+        ${t.n_due ? `<button class="btn btn-sm" data-lh="review-topic">Réviser ${int(t.n_due)} carte${t.n_due > 1 ? "s" : ""}</button>` : ""}
+      </div></div>
+    <label class="lh-lab">Pourquoi l'apprendre</label>
+    <textarea class="input lh-save" data-save="why" rows="2" placeholder="Ce que ça change pour toi, ce que tu veux savoir faire au bout">${esc(t.why || "")}</textarea>
+    <div class="lh-cols">
+      <section><h4>Plan<span>${int(t.steps.filter((s) => s.done).length)}/${int(t.steps.length)}</span></h4>
+        <ul class="lh-ul">${steps || `<li class="pt-empty">Aucune étape. Découper l'idée en 3 à 7 étapes.</li>`}</ul>
+        <form class="lh-add" data-add="step"><input class="input" name="title" placeholder="Nouvelle étape" required><button class="btn btn-ghost btn-sm" type="submit">Ajouter</button></form></section>
+      <section><h4>Ressources<span>${int(t.resources.length)}</span></h4>
+        <ul class="lh-ul">${res || `<li class="pt-empty">Aucune ressource.</li>`}</ul>
+        <form class="lh-add" data-add="resource"><input class="input" name="title" placeholder="Titre" required><input class="input" name="url" placeholder="https://…" inputmode="url"><button class="btn btn-ghost btn-sm" type="submit">Ajouter</button></form></section>
+    </div>
+    <section class="lh-sec"><h4>Questions<span>${int(t.questions.filter((q) => !q.done).length)} ouvertes</span></h4>
+      <ul class="lh-ul">${qs || `<li class="pt-empty">Aucune question. Noter ce qu'on ne comprend pas encore.</li>`}</ul>
+      <form class="lh-add" data-add="question"><input class="input" name="title" placeholder="Une question" required><button class="btn btn-ghost btn-sm" type="submit">Ajouter</button></form></section>
+    <section class="lh-sec"><h4>Notes</h4>
+      <textarea class="input lh-save lh-notes" data-save="notes" rows="8" placeholder="Ce que tu as compris, avec tes mots">${esc(t.notes || "")}</textarea></section>
+    <section class="lh-sec"><h4>Cartes<span>${int(t.cards.length)} · ${int(t.n_due)} dues</span></h4>
+      <form class="lh-add lh-card-add" data-add="card"><input class="input" name="front" placeholder="Recto : une question précise" required><input class="input" name="back" placeholder="Verso : réponse courte" required><button class="btn btn-ghost btn-sm" type="submit">Ajouter</button></form>
+      ${t.cards.length ? `<details class="lh-cards"><summary>Voir les ${int(t.cards.length)} cartes</summary>${table(["Recto", "Verso", "Prochaine"], t.cards.map((c) => `<tr data-id="${c.id}">
+        <td>${esc(c.front)}</td><td class="muted">${esc(c.back)}</td><td class="nowrap">${esc(ptDay(c.due))} <button class="pt-x" data-lh="del" data-kind="card" aria-label="Retirer">×</button></td></tr>`))}</details>` : ""}</section>`;
+}
+
+function lhReview() {
+  const r = LH.rv, c = r.cards[r.i];
+  if (!c) {
+    return `<div class="lh-rv"><div class="lh-rv-top"><span>Révision terminée · ${int(r.done)} carte${r.done > 1 ? "s" : ""}</span>${btn("Fermer", { lh: "rv-close" }, "btn-ghost btn-sm")}</div>
+      <div class="empty">Plus rien de dû${r.topic ? " sur ce sujet" : ""}. Les cartes reviennent selon l'intervalle choisi.</div></div>`;
+  }
+  return `<div class="lh-rv"><div class="lh-rv-top"><span>${int(r.i + 1)} / ${int(r.cards.length)} · ${esc(c.topic)}</span>${btn("Fermer", { lh: "rv-close" }, "btn-ghost btn-sm")}</div>
+    <div class="lh-rv-front">${esc(c.front)}</div>
+    ${r.shown ? `<div class="lh-rv-back">${esc(c.back)}</div>
+      <div class="lh-rv-grades">${[["again", "À revoir", "1"], ["hard", "Difficile", "2"], ["good", "Bien", "3"], ["easy", "Facile", "4"]].map(([g, l, k]) =>
+        `<button class="btn ${g === "good" ? "" : "btn-ghost"}" data-lh="grade" data-g="${g}">${l}<kbd>${k}</kbd></button>`).join("")}</div>`
+      : `<button class="btn lh-rv-show" data-lh="show">Afficher la réponse<kbd>espace</kbd></button>`}</div>`;
+}
+
+async function lhLoad(root, { list = true, topic = true } = {}) {
+  if (list) {
+    LH.ov = await api("/api/learn");
+    if (LH.sel && !LH.ov.topics.some((t) => t.id === LH.sel)) LH.sel = null;
+    if (!LH.sel && LH.ov.topics.length) LH.sel = LH.ov.topics[0].id;
+    setPageStatus([
+      { key: "lh-en", label: "En cours", value: int(LH.ov.counts.EN_COURS) },
+      LH.ov.counts.IDEE ? { key: "lh-idee", label: "Idées", value: int(LH.ov.counts.IDEE) } : null,
+      LH.ov.due ? { key: "lh-due", label: "Cartes à réviser", value: int(LH.ov.due), tone: "warn" } : null,
+      LH.ov.reviewed_today ? { key: "lh-rev", label: "Révisées aujourd'hui", value: int(LH.ov.reviewed_today) } : null,
+    ]);
+    $("#lh-list", root).innerHTML = lhList(LH.ov);
+  }
+  const main = $("#lh-main", root);
+  if (LH.rv) { main.innerHTML = lhReview(); return; }
+  if (topic) {
+    if (!LH.sel) { main.innerHTML = `<div class="empty">Choisir ou créer un sujet.</div>`; return; }
+    LH.t = (await api(`/api/learn/topics/${LH.sel}`)).topic;
+    main.innerHTML = lhTopic(LH.t);
+  }
+}
+
+VIEWS.apprendre = async (el) => {
+  el.innerHTML = `<div class="lh" id="lh-root"><aside class="lh-side" id="lh-list"><div class="skeleton">Lecture…</div></aside><div class="lh-main" id="lh-main"></div></div>`;
+  const root = $("#lh-root", el);
+  const run = async (fn, msg, opts) => {
+    try { await fn(); if (msg) toast(msg); } catch (e) { toast(e.message, true); }
+    await lhLoad(root, opts).catch((e) => toast(e.message, true));
+  };
+  const startReview = async (topicId) => {
+    const d = await api(`/api/learn/review${topicId ? `?topic_id=${topicId}` : ""}`);
+    LH.rv = { cards: d.cards, i: 0, shown: false, done: 0, topic: topicId };
+    $("#lh-main", root).innerHTML = lhReview();
+  };
+  const grade = async (g) => {
+    const c = LH.rv.cards[LH.rv.i];
+    try { await post(`/api/learn/cards/${c.id}/review`, { grade: g }); } catch (e) { toast(e.message, true); return; }
+    if (g === "again") LH.rv.cards.push(c);  // revient en fin de séance
+    LH.rv.i += 1; LH.rv.done += 1; LH.rv.shown = false;
+    $("#lh-main", root).innerHTML = lhReview();
+  };
+  root.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target, b = ptForm(f);
+    if (f.id === "lh-new") {
+      run(async () => { const r = await post("/api/learn/topics", { title: b.title, status: "IDEE" }); LH.sel = r.topic.id; lsSet("horacle.learnTopic", String(LH.sel)); }, "Sujet créé");
+      return;
+    }
+    const kind = f.dataset.add, id = LH.sel;
+    if (kind === "step") run(() => post(`/api/learn/topics/${id}/steps`, b));
+    else if (kind === "resource" || kind === "question") run(() => post(`/api/learn/topics/${id}/items`, { ...b, kind }));
+    else if (kind === "card") run(() => post(`/api/learn/topics/${id}/cards`, b), "Carte ajoutée");
+  });
+  root.addEventListener("click", (e) => {
+    const t = e.target.closest("[data-lh]");
+    if (!t) return;
+    const a = t.dataset.lh, host = t.closest("[data-id]"), id = host ? +host.dataset.id : null;
+    if (a === "open") { LH.sel = id; LH.rv = null; lsSet("horacle.learnTopic", String(id)); root.querySelectorAll(".lh-it").forEach((x) => x.classList.toggle("on", +x.dataset.id === id)); lhLoad(root, { list: false }); }
+    else if (a === "step") run(() => post(`/api/learn/steps/${id}/toggle`));
+    else if (a === "res-done") run(() => post(`/api/learn/items/${id}`, { done: !host.classList.contains("done") }));
+    else if (a === "del") run(() => api(`/api/learn/${t.dataset.kind}/${id}`, { method: "DELETE" }));
+    else if (a === "review") startReview(0);
+    else if (a === "review-topic") startReview(LH.sel);
+    else if (a === "show") { LH.rv.shown = true; $("#lh-main", root).innerHTML = lhReview(); }
+    else if (a === "grade") grade(t.dataset.g);
+    else if (a === "rv-close") { LH.rv = null; run(() => Promise.resolve()); }
+    else if (a === "import") {
+      run(async () => {
+        const r = await post("/api/learn/import_hos");
+        if (!r.ok) throw new Error(r.error);
+        toast(`Horacle OS : ${r.topics} sujets, ${r.cards} cartes, ${r.steps} étapes nouvelles`);
+      });
+    }
+  });
+  // Textes longs : enregistrés à la sortie du champ, sans repeindre (le curseur reste où l'on clique ensuite)
+  root.addEventListener("change", async (e) => {
+    const f = e.target;
+    try {
+      if (f.dataset.lhField) { await post("/api/learn/topics", { id: LH.sel, [f.dataset.lhField]: f.value }); await lhLoad(root, { topic: false }); }
+      else if (f.dataset.save === "answer") await post(`/api/learn/items/${f.closest("[data-id]").dataset.id}`, { body: f.value });
+      else if (f.dataset.save) await post("/api/learn/topics", { id: LH.sel, [f.dataset.save]: f.value });
+      else return;
+      toast("Enregistré");
+    } catch (err) { toast(err.message, true); }
+  });
+  LH.root = root;
+  LH.grade = grade;
+  await lhLoad(root);
+};
+
+// Révision au clavier : espace révèle, 1 à 4 notent, Échap ferme (un seul écouteur, avant les raccourcis de section)
+document.addEventListener("keydown", (e) => {
+  const root = LH.root;
+  if (!LH.rv || !root || !root.isConnected || e.target.matches("input, textarea, select")) return;
+  const keys = { 1: "again", 2: "hard", 3: "good", 4: "easy" };
+  if (e.key === " " && !LH.rv.shown && LH.rv.cards[LH.rv.i]) { LH.rv.shown = true; $("#lh-main", root).innerHTML = lhReview(); }
+  else if (LH.rv.shown && keys[e.key]) LH.grade(keys[e.key]);
+  else if (e.key === "Escape") { LH.rv = null; lhLoad(root); }
+  else return;
+  e.preventDefault();
+  e.stopPropagation();
+}, true);
 
 // ── Replis : une carte (.card > .card-head) ou un bloc [data-fold] se replie d'un clic sur son en-tête ─────────
 // État retenu par page (localStorage horacle.fold). Repliées d'office : les cartes d'outillage de FOLD_CLOSED et

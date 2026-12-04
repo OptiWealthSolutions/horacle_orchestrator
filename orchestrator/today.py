@@ -18,7 +18,7 @@ import re
 import time
 from datetime import UTC, date, datetime, timedelta
 
-from . import analyses, freshness, perso, store, vps_positions
+from . import analyses, freshness, learn_hub, perso, store, vps_positions
 from .bridges import live, portfolio
 
 WINDOW_H = 36
@@ -150,6 +150,13 @@ def task_items(rows: list[dict], today: str) -> list[dict]:
     return out
 
 
+def learn_items(n_due: int) -> list[dict]:
+    if not n_due:
+        return []
+    return [{"kind": "apprendre", "level": "info", "title": f"{n_due} carte{'s' if n_due > 1 else ''} à réviser",
+             "detail": "révision espacée, Learning › Apprendre", "href": "#learning/apprendre"}]
+
+
 def _part(fn):
     try:
         return {"ok": True, "items": fn()}
@@ -175,6 +182,7 @@ def build() -> dict:
         "capitalis": _part(lambda: capitalis_items(portfolio.overview(), today)),
         "suivi": _part(lambda: watch_items(store.watch_items(), today)),
         "taches": _part(lambda: task_items(perso.today_items(), today)),
+        "apprendre": _part(lambda: learn_items(learn_hub.due_count())),
         "donnees": _part(lambda: stale_items(freshness.state())),
     }
     counts = store.alert_counts()

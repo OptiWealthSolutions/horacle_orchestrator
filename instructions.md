@@ -83,6 +83,9 @@ orchestrator/
   perso.py               Perso › Tâches (matrice d'Eisenhower, capture) et › Objectifs (objectifs mesurés, habitudes), tables
                          perso_* ; import de la base Horacle OS en lecture seule, relançable (source_ref hos:<table>:<id>,
                          une ligne modifiée ici garde la version locale) ; /api/perso/*, MCP perso_* ; tâches dans Aujourd'hui
+  learn_hub.py           Learning › Apprendre : sujets d'apprentissage (pourquoi, plan, ressources, questions, notes, cartes
+                         à révision espacée), tables learn_* ; import Anki et curriculum quant de Horacle OS en lecture
+                         seule ; /api/learn*, MCP learn_* ; cartes dues dans Aujourd'hui (learning.py reste PolyGlot)
   settings.py            Réglages › Variables : liste fermée de variables (créneaux, intervalles, fenêtres) réglables
                          à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
