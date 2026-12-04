@@ -8,7 +8,7 @@ import logging
 import os
 import re
 import time
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
@@ -24,6 +24,7 @@ from . import (
     control,
     digest,
     drift,
+    edge,
     freshness,
     github_tracker,
     health,
@@ -201,6 +202,18 @@ async def _telegram_cmd_loop():
             await asyncio.sleep(5)
 
 
+async def _edge_loop():
+    """Moteur Edge (5 min) : rapatrie les backtests OOS vierge terminés, met en file la jambe suivante le samedi."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            if not PREVIEW:
+                await asyncio.to_thread(edge.tick)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("edge")
+        await asyncio.sleep(300)
+
+
 async def _apply_reminder_loop():
     """Rappel quotidien ApplyTracker (09 h matin + 18 h si objectif 2/3 non atteint)."""
     while True:
@@ -221,6 +234,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_vps_positions_loop()),
         asyncio.create_task(_telegram_cmd_loop()),
         asyncio.create_task(_apply_reminder_loop()),
+        asyncio.create_task(_edge_loop()),
     ]
     try:
         yield
@@ -789,6 +803,48 @@ def facts_view():
 @app.get("/api/os")
 def os_view(refresh: bool = False):
     return horacle_os.overview(refresh=refresh)
+
+
+# ── Moteur Edge : alpha decay & OOS vierge ──────────────────────────────────
+
+@app.get("/api/edge")
+async def edge_view(refresh: bool = False):
+    return await asyncio.to_thread(edge.overview, refresh)
+
+
+@app.get("/api/edge/oos")
+async def edge_oos_view():
+    return await asyncio.to_thread(edge.oos_overview)
+
+
+@app.post("/api/edge/oos/run")
+async def edge_oos_run(request: Request):
+    """Met en file (ou prépare, `dry_run`) une semaine de la fenêtre OOS vierge, une jambe à la fois."""
+    b = await _json(request)
+    week = str(b.get("week") or "")
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", week):
+        raise HTTPException(400, "week attendu au format AAAA-MM-JJ (lundi)")
+    monday = date.fromisoformat(week)
+    if monday.weekday() != 0:
+        raise HTTPException(400, "week doit être un lundi")
+    if monday < date.fromisoformat(edge.load_config()["start"]):
+        raise HTTPException(400, "semaine antérieure à l'ouverture de la fenêtre OOS vierge")
+    if monday + timedelta(days=5) > date.today():
+        raise HTTPException(400, "semaine pas encore close : rejouable à partir du samedi")
+    legs = [str(x) for x in (b.get("legs") or [])] or None
+    res = await asyncio.to_thread(edge.queue_week, monday, dry_run=bool(b.get("dry_run", False)), legs=legs,
+                                  max_jobs=int(b.get("max_jobs") or 1))
+    store.log_event("edge", "oos_run", True, f"{week} {len(res)} jambe(s)")
+    return {"ok": True, "queued": res}
+
+
+@app.post("/api/edge/oos/targets/{leg}")
+async def edge_oos_target(leg: str, request: Request):
+    b = await _json(request)
+    try:
+        return {"ok": True, "target": await asyncio.to_thread(edge.save_target, leg, b)}
+    except KeyError as exc:
+        raise HTTPException(404, f"jambe inconnue : {leg}") from exc
 
 
 # ── Learning & PolyGlot ─────────────────────────────────────────────────────

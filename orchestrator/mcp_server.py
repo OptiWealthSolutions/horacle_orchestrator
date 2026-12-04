@@ -261,6 +261,15 @@ def macro_note(kind: str = "daily", id: int = 0) -> dict:
 
 
 @mcp.tool()
+def edge_status(part: str = "decay") -> dict:
+    """Moteur Edge (docs/MOTEUR_EDGE.md). part = decay : usure de l'alpha de chaque jambe et panier du PropFirm Lab
+    et de chaque stratégie Thanos (statut intact / érosion / épuisé / sans avantage, IS contre OOS, 12 mois, pente,
+    rupture CUSUM) ; part = oos : fenêtre OOS vierge ouverte le 2026-12-07, résultats hebdomadaires MT5 en R par
+    jambe et par panier, prochaine passe."""
+    return _get("/api/edge/oos" if part == "oos" else "/api/edge")
+
+
+@mcp.tool()
 def articles_catalog(hours: int = 24, min_score: float = 0, types: str = "", zone: str = "",
                      collapse: bool = False, csv: bool = False) -> dict:
     """Catalogue des articles de Research Platform sur `hours` heures (24 pour un daily, 168 pour un weekly) :

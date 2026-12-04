@@ -10,13 +10,13 @@ const SECTIONS = [
   { id: "live", label: "Live", tabs: ["track", "fonds_propres"], scene: "track", sub: "comptes MT5 du VPS (Track Record) et paniers Fonds propres" },
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk de trading, daily macro, thèses et scoreboard du Hub" },
   { id: "recherche", label: "Recherche", parts: ["research"], scene: "research", sub: "Research Platform : articles, banques centrales, arXiv" },
-  { id: "strategies", label: "Stratégies", parts: ["thanos", "proplab"], scene: "thanos", sub: "backtests Thanos et banc PropFirm Research Lab" },
+  { id: "strategies", label: "Stratégies", tabs: ["edge", "thanos", "proplab"], scene: "thanos", sub: "usure de l'alpha et fenêtre OOS vierge (moteur Edge), backtests Thanos et banc PropFirm Research Lab" },
   { id: "vps", label: "VPS", tabs: ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"], scene: "vps", sub: "pont SSH sécurisé vers le VPS, explorateur de fichiers, backtests MetaTrader 5 à distance, tâches déléguées et résultats JSON / CSV" },
   { id: "perso", label: "Perso", tabs: ["activity", "os", "apply"], scene: "apply", sub: "Productivité & Rendement (temps par projet, Temps d'écran Mac/iPhone, GitHub & livrables), Horacle OS et Apply Tracker" },
   { id: "learning", label: "Learning", tabs: ["polyglot"], scene: "research", sub: "Hub d'apprentissage (PolyGlot FR→EN/ES et futurs modules), conjugué avec Productivité & Apply Tracker" },
   { id: "systeme", label: "Système", parts: ["code", "journal"], scene: "proplab", sub: "branches, écarts, journal des agents, actions, logs, sauvegardes" },
 ];
-const PART_TITLE = { capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
+const PART_TITLE = { edge: "Alpha & OOS vierge", capitalis: "Capitalis", track: "Comptes live (Track Record)", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Research Lab",
   vps_bridge: "Connexion & Tunnels SSH", vps_files: "Explorateur & Transfert SSH", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats & Logs",
   activity: "Productivité & Rendement", os: "Horacle OS", apply: "Apply Tracker", polyglot: "PolyGlot", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 // Anciennes adresses (#thanos, #journal…) → section/partie
@@ -577,6 +577,101 @@ function stratPick(r, rank) {
     ${params ? `<div class="pick-params mono" title="${esc(params)}">${esc(params)}</div>` : ""}
   </article>`;
 }
+
+// ── Moteur Edge : alpha decay & OOS vierge (docs/MOTEUR_EDGE.md) ─────────────────────────────────────────────
+const EDGE_CLS = { intact: "pos", erosion: "warn", epuise: "neg", sans_avantage: "", insuffisant: "" };
+const edgeBadge = (d, labels) => `<span class="badge ${EDGE_CLS[d?.status] ?? ""}">${esc((labels || {})[d?.status] || d?.status || "—")}</span>`;
+const edgeSpark = (d) => sparkSvg((d?.spark || []).map((p) => p[1]).filter((v) => v != null), 140, 26);
+const tStat = (t) => (t == null ? "—" : `<span class="${t < -1.65 ? "neg" : t > 1.65 ? "pos" : ""}">${num(t, 1)}</span>`);
+const edgeWhy = (d) => `<div class="meta">${(d?.why || []).map(esc).join(" · ")}</div>`;
+
+VIEWS.edge = async (el, { refresh = false } = {}) => {
+  const gen = S.renderGen;
+  el.innerHTML = `<div class="skeleton">Mesure de l'usure de l'alpha sur les trades du banc et les runs Thanos…</div>`;
+  const [d, o] = await Promise.all([api(`/api/edge${refresh ? "?refresh=1" : ""}`), api("/api/edge/oos")]);
+  if (gen !== S.renderGen) return;
+  if (!d.ok) { el.innerHTML = failed(d, "Moteur Edge"); return; }
+  const L = d.status_label || {};
+  const c = d.counts || {};
+  const lab = d.lab || {}, th = d.thanos || {};
+  const basketRows = (lab.baskets || []).map((b) => {
+    const x = b.decay || {};
+    return `<tr><td><b>${esc(b.id)}</b><div class="meta">${esc(b.name || "")}</div></td>
+      <td>${edgeBadge(x, L)}${edgeWhy(x)}</td>
+      <td class="r">${num(x.sharpe_is, 2)}</td><td class="r">${num(x.sharpe_oos, 2)}</td><td class="r">${num(x.sharpe_12m, 2)}</td>
+      <td class="r">${tStat(x.slope_t)}</td><td class="nowrap">${esc(x.break_date || "—")}</td>
+      <td style="min-width:140px">${edgeSpark(x)}</td></tr>`;
+  });
+  const legRows = (lab.legs || []).map((g) => {
+    const x = g.decay || {};
+    return `<tr><td><b>${esc(g.id)}</b><div class="meta">${esc(g.name || "")}</div></td>
+      <td class="nowrap">${esc(g.asset)} · ${esc(g.tf)}<div class="meta">${esc((g.baskets || []).join(", "))}</div></td>
+      <td>${edgeBadge(x, L)}${edgeWhy(x)}</td>
+      <td class="r">${int(x.n)}</td><td class="r">${num(x.e_is, 3)}</td><td class="r">${num(x.e_oos, 3)}</td><td class="r">${num(x.e_12m, 3)}</td>
+      <td class="r">${tStat(x.slope_t)}</td><td class="nowrap">${esc(x.break_date || "—")}${x.end_date ? `<div class="meta">fin projetée ${esc(x.end_date)}</div>` : ""}</td>
+      <td style="min-width:140px">${edgeSpark(x)}</td>
+      <td class="faint">${esc(g.lab_status || "")}</td></tr>`;
+  });
+  const thRows = (th.strategies || []).map((t) => {
+    const x = t.decay || {};
+    return `<tr><td><b>${esc(t.strategy)}</b> <span class="faint">v${esc(t.version)}</span><div class="meta">${esc(t.symbol || "")} · run ${esc(t.run_id || "")}</div></td>
+      <td>${edgeBadge(x, L)}${edgeWhy(x)}</td>
+      <td class="r">${num(x.sharpe_is, 2)}</td><td class="r">${t.oos_start ? num(x.sharpe_oos, 2) : '<span class="faint">pas d’OOS</span>'}</td>
+      <td class="r">${num(x.sharpe_12m, 2)}</td><td class="r">${tStat(x.slope_t)}</td><td class="nowrap">${esc(x.break_date || "—")}</td>
+      <td style="min-width:140px">${edgeSpark(x)}</td><td class="r faint">${num(t.ledger_sharpe, 2)}</td></tr>`;
+  });
+
+  // Fenêtre OOS vierge : jambes × semaines
+  const weeks = o.weeks || [];
+  const cell = (cx) => {
+    if (!cx) return `<td class="r faint">·</td>`;
+    if (cx.status === "done") return `<td class="r ${cx.R_sum > 0 ? "pos" : cx.R_sum < 0 ? "neg" : ""}" title="${int(cx.trades)} trade(s) · ${num(cx.pnl, 0)} $">${cx.contaminated ? "* " : ""}${num(cx.R_sum, 2)} R</td>`;
+    if (cx.status === "skipped") return `<td class="r faint" title="${esc(cx.error || "")}">hors MT5</td>`;
+    if (cx.status === "failed") return `<td class="r neg" title="${esc(cx.error || "")}">échec</td>`;
+    return `<td class="r warn">${esc(cx.status)}</td>`;
+  };
+  const oosLegRows = (o.legs || []).map((g) => `<tr><td><b>${esc(g.id)}</b><div class="meta">${esc(g.symbol || "")} · ${esc(g.timeframe || "")}${g.enabled ? "" : ` · ${esc(g.note || "désactivée")}`}</div></td>
+      ${weeks.map((w) => cell((g.cells || {})[w])).join("")}
+      <td class="r"><b>${num(g.R_sum, 2)} R</b><div class="meta">${int(g.n)} trade(s)</div></td>
+      <td class="r">${num(g.e, 3)}<div class="meta">IS ${num(g.e_is, 3)}</div></td>
+      <td>${g.verdict ? `<span class="badge ${g.verdict.startsWith("conforme") ? "pos" : "neg"}">${esc(g.verdict)}</span><div class="meta">z = ${num(g.z_vs_is, 1)}</div>` : '<span class="faint">≥ 5 trades requis</span>'}</td></tr>`);
+  const oosBasketRows = (o.baskets || []).map((b) => `<tr><td><b>${esc(b.id)}</b><div class="meta">${esc((b.legs || []).join(" + "))}</div></td>
+      ${b.weekly.map((w) => `<td class="r ${w.R > 0 ? "pos" : w.R < 0 ? "neg" : ""}">${w.complete ? "" : '<span class="faint" title="jambes manquantes">~</span>'}${num(w.R, 2)}</td>`).join("")}
+      <td class="r"><b>${num(b.R_sum, 2)} R</b></td></tr>`);
+  const nr = o.next_run;
+  const oosBody = weeks.length
+    ? `${table(["Jambe", ...weeks.map((w) => `>${w.slice(5)}`), ">Cumul OOS vierge", ">E[R] OOS / IS", "Verdict"], oosLegRows)}
+       <div class="block-head">Paniers (R pondéré, semaines complètes)</div>
+       ${table(["Panier", ...weeks.map((w) => `>${w.slice(5)}`), ">Cumul"], oosBasketRows)}`
+    : `<div class="empty">Fenêtre ouverte le <b>${esc(o.start)}</b> : aucune semaine close pour l'instant.
+        ${nr ? `Première passe le <b>${esc(nr.at.replace("T", " à "))}</b> (semaine du ${esc(nr.week)}), une jambe à la fois sur le VPS.` : ""}</div>
+       ${table(["Jambe", "Expert", "Symbole", "UT", "État"], (o.legs || []).map((g) => `<tr><td><b>${esc(g.id)}</b></td><td class="mono">${esc(g.expert || "—")}</td>
+         <td class="mono">${esc(g.symbol || "")}</td><td>${esc(g.timeframe || "")}</td><td>${g.enabled ? '<span class="badge pos">prête</span>' : `<span class="faint">${esc(g.note || "désactivée")}</span>`}</td></tr>`))}`;
+
+  el.innerHTML = `
+    ${kpis([
+      ["Intact", int(c.intact || 0), "pas d'écart significatif à l'IS", "pos"],
+      ["Érosion", int(c.erosion || 0), "un signe d'usure significatif", (c.erosion ? "warn" : "")],
+      ["Épuisé", int(c.epuise || 0), "12 mois ≤ 0 et usure confirmée", (c.epuise ? "neg" : "")],
+      ["Sans avantage IS", int(c.sans_avantage || 0), "rien à user"],
+      ["OOS vierge", esc(o.start || "—"), nr ? `prochaine passe ${esc(nr.at.replace("T", " "))}` : ""],
+      ["Dernier trade du banc", esc(lab.last_trade || "—"), esc(lab.source || "")],
+    ])}
+    <details class="card edge-method"><summary class="card-title">Méthode (docs/MOTEUR_EDGE.md)</summary>
+      <ul class="list">
+        <li><b>Référence</b> : IS du laboratoire (2022 → 2025) ; OOS du laboratoire = 2026 → dernier trade. Thanos : <span class="mono">oos_start</span> du run, sinon tout l'historique.</li>
+        <li><b>Signes d'usure</b>, comptés seulement s'ils sont significatifs (z ou t &lt; −1,65) : OOS sous la moitié de l'IS ; douze derniers mois sous la moitié de l'IS ; pente de l'espérance (trades) ou des rendements quotidiens (paniers, Thanos) ; rupture CUSUM en cours sur le segment surveillé (z ≥ 2,5).</li>
+        <li><b>Statut</b> : intact (aucun signe), érosion (au moins un), épuisé (douze mois nuls ou négatifs et un signe significatif), sans avantage (IS ≤ 0). Calibré sur tirages simulés : ≈ 10 % de fausses alertes, ≥ 90 % des avantages disparus signalés.</li>
+        <li><b>OOS vierge</b> : ouverte le ${esc(o.start || "")} pour toutes les stratégies. Chaque samedi 06:00, la semaine close est rejouée dans le Strategy Tester MT5 du VPS (ticks réels, réglages gelés, risque fixe ${esc(o.risk_pct)} % par trade sur ${int(o.deposit)} $ : 1 R = ${num((o.deposit || 0) * (o.risk_pct || 0) / 100, 0)} $). Registre en ajout seul ; un réglage modifié marque les semaines suivantes (*) et les sort du cumul.</li>
+        <li>Ces mesures sont celles du moteur Edge de l'orchestrateur : elles ne remplacent pas le statut que le laboratoire donne à une ligne (colonne « labo »).</li>
+      </ul></details>
+    ${card("Paniers actifs", table(["Panier", "Usure", ">Sharpe IS", ">OOS labo", ">12 mois", ">Pente t", "Rupture", "Sharpe glissant 1 an"], basketRows), { tag: "R quotidien pondéré · banc PropFirm" })}
+    ${card("Jambes des paniers", table(["Jambe", "Actif · paniers", "Usure", ">Trades", ">E[R] IS", ">OOS labo", ">12 mois", ">Pente t", "Rupture", "Espérance glissante", "labo"], legRows), { tag: esc(lab.source || "") })}
+    ${card("Fenêtre OOS vierge", oosBody, { tag: "MT5 Strategy Tester · VPS · data/edge/oos_ledger.jsonl" })}
+    ${card("Stratégies Thanos", (th.ok === false ? failed(th, "Thanos") : table(["Stratégie", "Usure", ">Sharpe IS", ">OOS", ">12 mois", ">Pente t", "Rupture", "Sharpe glissant", ">Sharpe ledger"], thRows)),
+      { tag: "dernier run enregistré par version · runs/ledger.jsonl" })}
+    <div class="note note-info">${esc(o.thanos_note || "")}</div>`;
+};
 
 VIEWS.thanos = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("thanos") + `<div id="v-body" class="skeleton">Lecture du dépôt…</div>`;
