@@ -512,6 +512,7 @@ if __name__ == "__main__":
 def today_actions() -> dict:
     """Aujourd'hui : publications du calendrier qui touchent une devise exposée (VPS, desk, thèses actives), plan
     Capitalis (tranche, reste à placer, plan périmé), points de suivi échus, tâches Perso en retard ou du jour,
+    cartes à réviser,
     données périmées, alertes non traitées."""
     return _get("/api/today")
 
@@ -561,6 +562,48 @@ def perso_goals() -> dict:
 def perso_goal_checkin(goal_id: int, value: float, day: str = "", note: str = "") -> dict:
     """Relève la valeur d'un objectif Perso (day AAAA-MM-JJ, aujourd'hui par défaut) ; met à jour sa valeur courante."""
     return _send(f"/api/perso/goals/{goal_id}/checkin", {"value": value, "day": day or None, "note": note})
+
+
+@mcp.tool()
+def learn_topics() -> dict:
+    """Hub d'apprentissage (Learning › Apprendre) : sujets avec statut (IDEE, EN_COURS, ACQUIS, PAUSE), avancement du
+    plan, cartes et cartes dues, questions ouvertes ; nombre de cartes à réviser aujourd'hui."""
+    return _get("/api/learn")
+
+
+@mcp.tool()
+def learn_topic(topic_id: int) -> dict:
+    """Un sujet d'apprentissage en entier : pourquoi, plan (étapes), ressources, questions, notes, cartes."""
+    return _get(f"/api/learn/topics/{topic_id}")
+
+
+@mcp.tool()
+def learn_topic_save(topic: dict) -> dict:
+    """Crée un sujet à partir d'une idée, ou modifie les champs fournis si topic.id est donné. Champs : title (requis à
+    la création), domain, why (pourquoi l'apprendre), status (IDEE | EN_COURS | ACQUIS | PAUSE), notes (markdown),
+    steps (liste de titres ou de {title, detail}) : étapes ajoutées au plan, dans l'ordre. Pour bâtir un parcours :
+    créer le sujet avec why et steps, puis learn_add pour les ressources et questions, learn_cards_add pour les cartes."""
+    return _send("/api/learn/topics", topic)
+
+
+@mcp.tool()
+def learn_add(topic_id: int, kind: str, title: str, url: str = "", body: str = "") -> dict:
+    """Ajoute à un sujet une ressource (kind=resource : title, url http(s) facultative, body = pourquoi la lire) ou une
+    question ouverte (kind=question : title = la question, body = la réponse si elle est connue)."""
+    return _send(f"/api/learn/topics/{topic_id}/items", {"kind": kind, "title": title, "url": url, "body": body})
+
+
+@mcp.tool()
+def learn_cards_add(topic_id: int, cards: list[dict]) -> dict:
+    """Ajoute des cartes de révision espacée à un sujet : [{front, back}]. Une idée par carte, question précise au recto,
+    réponse courte au verso. Elles sont dues dès aujourd'hui."""
+    return _send(f"/api/learn/topics/{topic_id}/cards", {"cards": cards})
+
+
+@mcp.tool()
+def learn_review_due(topic_id: int = 0, limit: int = 20) -> dict:
+    """Cartes dues aujourd'hui (toutes, ou d'un sujet) avec recto et verso, pour faire réviser en conversation."""
+    return _get("/api/learn/review", topic_id=topic_id, limit=limit)
 
 
 @mcp.tool()

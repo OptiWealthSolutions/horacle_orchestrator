@@ -29,6 +29,7 @@ from . import (
     freshness,
     github_tracker,
     health,
+    learn_hub,
     learning,
     perso,
     refresh,
@@ -1118,6 +1119,74 @@ async def perso_capture_process(capture_id: int, request: Request):
 async def perso_import_hos():
     res = await asyncio.to_thread(perso.import_hos)
     store.log_event("perso", "import_hos", bool(res.get("ok")), str(res.get("tables") or res.get("error"))[:500])
+    return res
+
+
+# ── Learning › Apprendre : hub d'apprentissage (orchestrator/learn_hub.py) ─────────────────────
+
+@app.get("/api/learn")
+async def learn_overview():
+    return await asyncio.to_thread(learn_hub.overview)
+
+
+@app.get("/api/learn/review")
+async def learn_review_due(topic_id: int = 0, limit: int = 50):
+    return await asyncio.to_thread(learn_hub.due_cards, topic_id or None, limit)
+
+
+@app.get("/api/learn/topics/{topic_id}")
+async def learn_topic(topic_id: int):
+    return await _perso(learn_hub.topic, topic_id)
+
+
+@app.post("/api/learn/topics")
+async def learn_topic_save(request: Request):
+    return await _perso(learn_hub.save_topic, await _json(request))
+
+
+@app.post("/api/learn/topics/{topic_id}/steps")
+async def learn_step_add(topic_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(learn_hub.add_step, topic_id, b.get("title"), b.get("detail") or "")
+
+
+@app.post("/api/learn/steps/{step_id}/toggle")
+async def learn_step_toggle(step_id: int):
+    return await _perso(learn_hub.toggle_step, step_id)
+
+
+@app.post("/api/learn/topics/{topic_id}/items")
+async def learn_item_add(topic_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(learn_hub.add_item, topic_id, b.get("kind"), b.get("title"), b.get("url") or "", b.get("body") or "")
+
+
+@app.post("/api/learn/items/{item_id}")
+async def learn_item_update(item_id: int, request: Request):
+    return await _perso(learn_hub.update_item, item_id, await _json(request))
+
+
+@app.post("/api/learn/topics/{topic_id}/cards")
+async def learn_cards_add(topic_id: int, request: Request):
+    b = await _json(request)
+    cards = b.get("cards") if isinstance(b.get("cards"), list) else [b]
+    return await _perso(learn_hub.add_cards, topic_id, cards)
+
+
+@app.post("/api/learn/cards/{card_id}/review")
+async def learn_card_review(card_id: int, request: Request):
+    return await _perso(learn_hub.review, card_id, (await _json(request)).get("grade"))
+
+
+@app.delete("/api/learn/{kind}/{entry_id}")
+async def learn_delete(kind: str, entry_id: int):
+    return await _perso(learn_hub.delete_entry, kind, entry_id)
+
+
+@app.post("/api/learn/import_hos")
+async def learn_import_hos():
+    res = await asyncio.to_thread(learn_hub.import_hos)
+    store.log_event("learning", "import_hos", bool(res.get("ok")), str({k: res.get(k) for k in ("topics", "cards", "steps", "error")})[:300])
     return res
 
 

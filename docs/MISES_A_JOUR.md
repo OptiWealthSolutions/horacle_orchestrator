@@ -6,6 +6,13 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-04
 
+- **G** — **Learning › Apprendre : hub d'apprentissage** (`orchestrator/learn_hub.py`, tables `learn_*`, routes
+  `/api/learn*`, outils MCP `learn_topics`, `learn_topic`, `learn_topic_save`, `learn_add`, `learn_cards_add`,
+  `learn_review_due`). N'importe quelle idée devient un sujet (idée, en cours, en pause, acquis) : pourquoi, plan par
+  étapes, ressources, questions ouvertes avec leur réponse, notes, cartes de révision espacée (SM-2 simplifié,
+  révision au clavier : espace, 1 à 4). Un agent peut bâtir le parcours entier par MCP. Import en lecture seule depuis
+  Horacle OS : paquets Anki (un sujet par paquet) et curriculum quant (un sujet, son plan). Les cartes dues remontent
+  dans Dashboard › Aujourd'hui. Orchestrator · `feature/learning-hub` · Claude.
 - **G** — **Perso › Tâches et Objectifs** (`orchestrator/perso.py`, tables `perso_*` de `data/orchestrator.db`, routes
   `/api/perso/*`, outils MCP `perso_tasks`, `perso_task_save`, `perso_task_status`, `perso_capture`, `perso_goals`,
   `perso_goal_checkin`, barre 1.7). Réplique propre de Horacle OS pour tout avoir sur une plate-forme : matrice

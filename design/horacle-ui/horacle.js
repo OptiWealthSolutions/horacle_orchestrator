@@ -89,12 +89,15 @@
       { id: "activity", label: "Productivité", sub: "temps, livrables", hash: "perso/activity" },
       { id: "apply", label: "Apply Tracker", sub: "candidatures", hash: "perso/apply" },
     ], apps: [{ id: "apply_app", label: "Apply Tracker", sub: ":8002 ↗", url: "http://127.0.0.1:8002/", ports: ["8002", "5173"] }] },
-    { id: "learning", label: "Learning", hash: "learning" },
+    { id: "learning", label: "Learning", children: [
+      { id: "apprendre", label: "Apprendre", sub: "sujets, plan, cartes", hash: "learning/apprendre" },
+      { id: "polyglot", label: "PolyGlot", sub: "FR → EN / ES", hash: "learning/polyglot" },
+    ] },
   ];
   var GEAR = { id: "reglages", label: "Réglages", hash: "reglages" };
   // Ancres de l'orchestrateur → id d'item ou de sous-item ; les enfants s'ajoutent d'eux-mêmes plus bas.
   var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "daily", analyses: "theses", guide: "theses", scoreboard: "desk", modeles: "desk",
-    live: "track", strategies: "edge", polyglot: "learning",
+    live: "track", strategies: "edge",
     vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",
     code: "reglages", journal: "reglages", os: "reglages" };
