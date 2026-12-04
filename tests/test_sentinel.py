@@ -90,3 +90,45 @@ def test_mobile_data_flattens_accounts_and_brief(monkeypatch):
 def test_mobile_url_carries_view_token():
     url = sentinel.mobile_url({"host": "100.1.1.1"}, {"port": 8790, "view_token": "abc"})
     assert url == "http://100.1.1.1:8790/m?k=abc"
+
+
+def test_http_routes_redirect_to_mobile_and_keep_token(monkeypatch):
+    import threading
+    import urllib.error
+    import urllib.request
+
+    mod = _agent({"view_token": "vt"})
+    monkeypatch.setattr(mod, "mobile_data", lambda: {"ok": True})
+    monkeypatch.setattr(mod, "log", lambda msg: None)
+    monkeypatch.setattr(mod, "health", lambda: {"ok": True})
+    srv = mod.ThreadingHTTPServer(("127.0.0.1", 0), mod.Handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_address[1]}"
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *a, **k):
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+
+    def get(path, headers=None):
+        try:
+            r = opener.open(urllib.request.Request(base + path, headers=headers or {}), timeout=5)
+            return r.status, dict(r.headers), r.read().decode()
+        except urllib.error.HTTPError as e:
+            return e.code, dict(e.headers), e.read().decode()
+
+    try:
+        code, h, _ = get("/?k=vt")  # adresse sans /m : renvoyée vers la page, jeton conservé
+        assert code == 302 and h["Location"] == "/m?k=vt"
+        assert get("/favicon.ico")[1]["Location"] == "/m"
+        code, h, body = get("/m")
+        assert code == 403 and "Lien de lecture requis" in body and "text/html" in h["Content-Type"]
+        code, h, _ = get("/m?k=vt")
+        assert code == 200 and "hk=vt" in h["Set-Cookie"]
+        assert get("/m/data", {"Cookie": "hk=vt"})[0] == 200
+        assert get("/m/data")[0] == 403
+        assert get("/health")[0] == 403  # routes entre nœuds : toujours le jeton partagé
+        assert get("/health", {"X-Horacle-Token": "t"})[0] == 200
+    finally:
+        srv.shutdown()
