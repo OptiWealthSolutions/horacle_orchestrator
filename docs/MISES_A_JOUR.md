@@ -6,6 +6,15 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-05
 
+- **D** — **Doctrine d'Horacle Capital en trois documents, seuls à porter des règles** : `docs/DOCTRINE_GENERALE.md`
+  (périmètre, objectifs, risque, gouvernance ; elle prime), `docs/DOCTRINE_TRADING.md` (fusion de
+  `DOCTRINE_ANALYSE.md` v0.8, `PLAN_TRADING.md` v0.3 et `GUIDE_LECTURE_MACRO.md` ; porte le bloc toml du Desk ;
+  contradicteur à 70, filtres COT, retail et saisonnalité en preuves CONTRE sans veto, section « Idées clés et thèses
+  émergentes » obligatoire dans le daily et le weekly, systématique et prop firm), `docs/DOCTRINE_INVESTISSEMENT.md`
+  (fusion de `DOCTRINE_INVEST.md` et des règles du Socle R1 à R24). Anciens documents supprimés ; `RUNBOOK_MACRO.md`
+  et `VEILLE_ENTREPRISES.md` réduits à des procédures. Desk : filtres non bloquants, seuil 70 ; pages Doctrine et
+  guide repointées. Décisions de Léo (questionnaire des doctrines, deux tours). Orchestrator ·
+  `claude/project-thread-dp9pry` · Claude.
 - **G** — **Règle 1 d'`instructions.md` assouplie** : le code de l'orchestrateur reste en lecture seule sur les autres
   dépôts, mais un agent peut désormais modifier un autre dépôt (code ou documents), dans une session dédiée à ce
   dépôt, sur sa branche et selon son `CLAUDE.md`. Décision de Léo, préalable à la refonte des doctrines (trois

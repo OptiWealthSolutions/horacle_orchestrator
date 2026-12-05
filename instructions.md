@@ -46,6 +46,15 @@ code : `./start.sh` (redémarre le service) ou `scripts/orchestrator_service.sh 
    Prop Lab, API Hub/Research). Pas de recalcul, pas de requalification d'une stratégie.
 8. **Un pont ne lève jamais.** Il renvoie `{"ok": false, "error": ...}` et l'UI dit ce qui manque.
 
+## 2 bis. Doctrine d'Horacle Capital : trois documents, et aucun autre
+
+Toute règle de décision d'investissement ou de trading vit dans trois documents, et seulement là :
+`docs/DOCTRINE_GENERALE.md` (périmètre, objectifs, risque, gouvernance ; elle prime), `docs/DOCTRINE_TRADING.md`
+(analyse macro et des marchés, daily et weekly, thèses, desk, stratégies systématiques, prop firms) et
+`docs/DOCTRINE_INVESTISSEMENT.md` (comptes IBKR, Socle, notes actions). Un agent ne cherche pas de règle ailleurs
+(ni dans un autre dépôt, ni dans un prompt, ni dans un runbook) ; si la doctrine ne tranche pas, il demande à Léo.
+Les runbooks (`docs/RUNBOOK_MACRO.md`, `docs/VEILLE_ENTREPRISES.md`) sont des procédures sans règle de décision.
+
 ## 3. Architecture
 
 ```
@@ -63,9 +72,9 @@ orchestrator/
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
-                         desk.py : plan de trading (docs/PLAN_TRADING.md) appliqué au Hub et à Research ; journal manuel
+                         desk.py : doctrine de trading (docs/DOCTRINE_TRADING.md, partie C et bloc toml) appliquée au Hub et à Research ; journal manuel
                          equity.py : notes de recherche actions (data/investment/notes : PDF + notes.json), séries des
-                         graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVEST.md, page Investissement › Analyses, MCP equity_notes
+                         graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVESTISSEMENT.md, page Investissement › Analyses, MCP equity_notes
   bridges/portfolio.py   plan mensuel du socle Capitalis (socle_regimes/reports/<mois>/plan.json, ordres_par_compte.csv,
                          veille_*.md) face au détenu (data/portfolio/holdings.json : relevé IBKR ou déclaré) ;
                          /api/portfolio*, MCP portfolio_status / portfolio_holdings_save ; page Investissement › Portefeuille
@@ -93,9 +102,9 @@ orchestrator/
                          à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
                          corriger, journal, notification macOS, pastille de la ligne d'état, blocage du desk ; /api/freshness, MCP freshness_status
-  analyses.py            mémoire des analyses macro (docs/DOCTRINE_ANALYSE.md §11) : enregistrement, fil par instrument,
+  analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md §13) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
-                         daily et weekly macro (doctrine §14, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
+                         daily et weekly macro (doctrine de trading §12, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
                          position du jour recalculée à chaque analyse ; articles Research : /api/research/articles?format=csv
   main.py                FastAPI : /api/* + UI statique
   mcp_server.py          serveur MCP stdio (client mince de l'API)

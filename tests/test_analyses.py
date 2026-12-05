@@ -62,7 +62,7 @@ def test_validation_rejects(bad, msg):
 
 def test_save_chain_memory_and_watch(db):
     first = analyses.save({"kind": "these", "instrument": "usd/cad", "direction": "long", "decision": "Prendre",
-                           "pros_cons": ROWS, "grade": 70, "verdict": "Long USD/CAD : la BoC coupera plus que pricé",
+                           "pros_cons": ROWS, "grade": 65, "verdict": "Long USD/CAD : la BoC coupera plus que pricé",
                            "watch": [{"text": "CPI services > 3,5 % : invalide", "due": "2026-12-16",
                                       "kind": "falsification"}, "BoC du 10/12"]})
     assert first["ok"] and first["parent_id"] is None and first["balance"] == 2.5 and first["price"] == 1.40

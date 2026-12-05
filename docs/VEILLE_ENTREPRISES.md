@@ -1,24 +1,31 @@
-# Veille hebdomadaire d'entreprises — Capitalis / Horacle Orchestrator
+# Veille hebdomadaire d'entreprises : procédure
 
-Ce runbook encadre la recherche hebdomadaire d'entreprises à fort potentiel (2 à 3 propositions par semaine), publiées dans l'onglet **Investissement** de l'orchestrateur (`POST http://127.0.0.1:8700/api/capitalis/picks`).
+Procédure, sans règle de décision : les domaines, la cadence, le volume et ce que la veille a le droit de conclure
+sont fixés par la doctrine d'investissement (`docs/DOCTRINE_INVESTISSEMENT.md`, I-5 et I-6) ; en cas d'écart, la
+doctrine fait foi. La veille repère ; une idée retenue passe ensuite à l'admission du Socle et à la note de recherche
+(doctrine, §8 et §9). Publication dans l'onglet **Investissement** de l'orchestrateur
+(`POST http://127.0.0.1:8700/api/capitalis/picks`).
 
-## 1. Liste officielle des domaines suivis
+## 1. Ce que l'on cherche dans chaque domaine
 
-1. **Photonique** — interconnexions optiques CPO/Silicon Photonics, lasers, transceivers 800G/1.6T, métrologie optique, fibre spécialisée.
-2. **Quantique** — matériel quantique, cryogénie, contrôle RF/photonique, sécurité post-quantique (PQC), capteurs quantiques.
-3. **IA & Semiconducteurs** — accélérateurs, lithographie, packaging avancé (CoWoS/HBM), EDA, équipements de test/gravure, silicium spécialisé.
-4. **Serveurs & Datacenters** — refroidissement liquide (DLC/immersion), alimentation haute densité, racks, switchs réseau, infrastructure IA.
-5. **Énergie & Nucléaire** — nucléaire/SMR, uranium/combustible, réseaux haute tension (transformateurs, câbles), stockage, turbines/gaz de pointe pour datacenters.
-6. **Matières premières critiques** — cuivre, uranium, terres rares, gallium/germanium, métaux de transition énergétique et réseau.
-7. **Défense & Spatial** — capteurs, drones, propulsion, satellites LEO, communications sécurisées, électronique durcie.
-8. **Robotique & Industrie** — robotique industrielle/humanoïde, actionneurs, vision industrielle, automatisation logistique.
+1. **Photonique** : interconnexions optiques CPO/Silicon Photonics, lasers, transceivers 800G/1.6T, métrologie optique, fibre spécialisée.
+2. **Quantique** : matériel quantique, cryogénie, contrôle RF/photonique, sécurité post-quantique (PQC), capteurs quantiques.
+3. **IA & Semiconducteurs** : accélérateurs, lithographie, packaging avancé (CoWoS/HBM), EDA, équipements de test/gravure, silicium spécialisé.
+4. **Serveurs & Datacenters** : refroidissement liquide (DLC/immersion), alimentation haute densité, racks, switchs réseau, infrastructure IA.
+5. **Énergie & Nucléaire** : nucléaire/SMR, uranium/combustible, réseaux haute tension (transformateurs, câbles), stockage, turbines/gaz de pointe pour datacenters.
+6. **Matières premières critiques** : cuivre, uranium, terres rares, gallium/germanium, métaux de transition énergétique et réseau.
+7. **Défense & Spatial** : capteurs, drones, propulsion, satellites LEO, communications sécurisées, électronique durcie.
+8. **Robotique & Industrie** : robotique industrielle/humanoïde, actionneurs, vision industrielle, automatisation logistique.
+9. **Cybersécurité** : protection des réseaux et des identités, sécurité du cloud et des systèmes industriels.
+10. **Santé** : medtech, outils de la biologie (séquençage, instruments de laboratoire, bioprocédés).
+11. **Logiciels d'infrastructure** : données, cloud, observabilité, bases de données.
+12. **Eau et réseaux** : traitement, distribution, compteurs, infrastructures de réseau.
+13. **Paiements et infrastructures de marché** : réseaux de paiement, bourses, chambres de compensation, données de marché.
 
-## 2. Cadence et sélection
+## 2. Déroulé
 
-- **Fréquence** : chaque **dimanche à 10h00** (cron `0 10 * * 0`).
-- **Volume** : **2 à 3 entreprises** maximum par semaine (privilégier la qualité et la sélectivité plutôt que le volume).
-- **Déduplication** : lire d'abord `GET http://127.0.0.1:8700/api/capitalis/picks` et `GET http://127.0.0.1:8700/api/capitalis` pour éviter de reproposer un ticker déjà détenu ou déjà proposé récemment.
-- **Rotation** : couvrir des domaines variés d'une semaine sur l'autre (au moins 2 domaines différents parmi les 5 prioritaires : Photonique, Quantique, IA, Serveurs, Énergie).
+- **Planification** : tâche du dimanche à 10h00 (cron `0 10 * * 0`), selon la cadence de la doctrine (I-6).
+- **Déduplication** : lire d'abord `GET http://127.0.0.1:8700/api/capitalis/picks` et `GET http://127.0.0.1:8700/api/capitalis` pour ne reproposer ni un titre détenu ni une proposition récente.
 
 ## 3. Protocole d'analyse (données vérifiées uniquement)
 

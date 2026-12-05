@@ -1,4 +1,4 @@
-"""Mémoire des analyses macro (doctrine `docs/DOCTRINE_ANALYSE.md`, §11) et thèses macro sans ticker (§15).
+"""Mémoire des analyses macro (doctrine de trading `docs/DOCTRINE_TRADING.md`, §13) et thèses macro sans ticker (§12.2).
 
 Les LLM enregistrent chaque analyse (y compris « pas de thèse ») et lisent la mémoire avant la suivante : dernières
 analyses de l'instrument, de ses voisins de devise, dernier daily, points de suivi ouverts, mouvement du cours depuis.
@@ -426,8 +426,8 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
     if grade is not None and not 0 <= grade <= 100:
         raise Invalid("grade : note du contradicteur sur 100")
     review = _choice(b.get("review"), REVIEWS, "review")
-    if decision == "PRENDRE" and grade is not None and grade < 75:
-        warnings.append(f"PRENDRE avec une note de {grade:g} (doctrine §10 : 75 au moins)")
+    if decision == "PRENDRE" and grade is not None and grade < desk.GRADE_MIN:
+        warnings.append(f"PRENDRE avec une note de {grade:g} (doctrine de trading T-28 : {desk.GRADE_MIN} au moins)")
     body = b.get("body_md")
     if body is not None and len(str(body)) > MAX_BODY:
         raise Invalid(f"body_md : {MAX_BODY} caractères au plus")
