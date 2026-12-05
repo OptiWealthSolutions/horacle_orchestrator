@@ -23,9 +23,12 @@ code : `./start.sh` (redémarre le service) ou `scripts/orchestrator_service.sh 
 
 ## 2. Règles non négociables
 
-1. **Ne jamais modifier les autres dépôts.** L'orchestrateur lit (fichiers, HTTP, SQLite `mode=ro`) et déclenche
-   uniquement les actions que leurs API exposent (refresh d'un modèle du Hub, ingestion Research). Un correctif
-   dans un autre projet se fait dans **sa** session, avec **ses** règles (son `CLAUDE.md`).
+1. **Le code de l'orchestrateur ne modifie pas les autres dépôts ; un agent le peut, dans le bon cadre.** À
+   l'exécution, l'orchestrateur lit (fichiers, HTTP, SQLite `mode=ro`) et déclenche uniquement les actions que leurs
+   API exposent (refresh d'un modèle du Hub, ingestion Research). Un agent a le droit de modifier un autre dépôt
+   (code ou documents) quand le travail l'exige, à trois conditions : une session (discussion) dédiée à ce dépôt,
+   dans **son** git et sur une branche selon **sa** règle de branches, en suivant **ses** règles (son `CLAUDE.md`).
+   Décision de l'utilisateur du 2026-12-05.
 2. **`services.toml` est la seule source des commandes.** Aucune commande shell construite à partir d'une requête.
    Ajouter un service = ajouter un bloc `[[service]]` (voir le skill `orchestrator-service`).
 3. **launchd d'abord.** Un service sous launchd (`KeepAlive`) se pilote par `launchctl` (bootout / bootstrap /

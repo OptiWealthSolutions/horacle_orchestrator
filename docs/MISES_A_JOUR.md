@@ -4,6 +4,14 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-05
+
+- **G** — **Règle 1 d'`instructions.md` assouplie** : le code de l'orchestrateur reste en lecture seule sur les autres
+  dépôts, mais un agent peut désormais modifier un autre dépôt (code ou documents), dans une session dédiée à ce
+  dépôt, sur sa branche et selon son `CLAUDE.md`. Décision de Léo, préalable à la refonte des doctrines (trois
+  documents, suppression des fichiers concurrents dans les autres dépôts). Orchestrator ·
+  `claude/project-thread-dp9pry` · Claude.
+
 ## 2026-12-04
 
 - **G** — **Learning › Apprendre : hub d'apprentissage** (`orchestrator/learn_hub.py`, tables `learn_*`, routes
