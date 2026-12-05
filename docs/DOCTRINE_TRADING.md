@@ -1,6 +1,6 @@
 # Doctrine de trading d'Horacle Capital
 
-Version 0.1, projet du 5 décembre 2026, à valider. Elle remplace `DOCTRINE_ANALYSE.md` (v0.8), `PLAN_TRADING.md`
+Version 0.2, projet du 5 décembre 2026, à valider. Elle remplace `DOCTRINE_ANALYSE.md` (v0.8), `PLAN_TRADING.md`
 (v0.3), `GUIDE_LECTURE_MACRO.md`, ainsi que les consignes du Hub (`read_me_before_thesis.md`, prompt de l'agent de
 recherche macro, instructions du daily et du weekly). Les passages **(à fixer)** attendent une décision ; les
 passages **(proposition)** sont à confirmer.
@@ -140,17 +140,20 @@ CONTRE si le régime bascule en risk-off ou si le positionnement est saturé.
 Le lecteur dispose de cinq minutes ; il cherche ce qui change, pourquoi, et ce que nous en faisons.
 
 - **T-15. Interpréter chaque chiffre.** Trois questions dans l'ordre : qu'est-ce qui était attendu ? que dit l'écart
-  sur le mécanisme ? qu'en a fait le marché, et a-t-il raison ? Un chiffre qui ne répond à aucune sort du corps du
-  texte.
+  sur le mécanisme ? qu'en a fait le marché, et a-t-il raison ? Un chiffre qui ne répond à aucune des trois sort du
+  corps du texte.
 - **T-16. Un pricing se lit comme une asymétrie** : le chemin de taux qu'il dessine, ce qui le ferait bouger, le sens
   du risque. **Un discours** se lit comme un changement de fonction de réaction (seuil, horizon, mot nouveau ou
   abandonné), avec le poids de l'orateur et ce que le marché en a retenu. **Une donnée** se rapporte au bruit habituel
   de sa série et à la banque centrale.
-- **T-17. Construction.** Un titre de section est une affirmation. Un paragraphe porte une idée : la première phrase
-  la dit, la dernière en tire la conséquence pour un actif. Des connecteurs causaux, jamais des faits juxtaposés. Les
+- **T-17. Construction.** Un titre de section est une affirmation ; seule exception, le titre fixe « Idées clés et
+  thèses émergentes » (§12.1), dont la première phrase est alors affirmative. Un paragraphe porte une idée : la
+  première phrase la dit, la dernière en tire la conséquence pour un actif. Des connecteurs causaux, jamais des faits juxtaposés. Les
   liens entre zones et classes d'actifs sont écrits et le circuit est nommé. Pas de puces dans l'analyse ; elles sont
-  réservées à l'agenda, aux points de suivi et aux annexes. Un tableau répond à une question, au plus 8 lignes et 5
-  colonnes, et le paragraphe suivant dit ce qu'il faut y lire.
+  réservées à l'agenda, aux points de suivi et aux annexes. Un tableau du corps répond à une question, au plus 8
+  lignes et 5 colonnes, et le paragraphe suivant dit ce qu'il faut y lire ; les tableaux des annexes n'ont pas de
+  limite. Quand une section traite plusieurs zones, chaque zone a sa sous-partie, et la règle d'une idée par
+  paragraphe s'applique dans chacune.
 - **T-18. Prudence.** Une causalité non démontrée s'écrit « coïncide avec ». Aucune intention prêtée à une banque
   centrale sans citation. Les opinions sont attribuées dans la phrase et séparées des faits.
 - **T-19. Ton.** Français clair, première personne du pluriel, le mécanisme avant l'adjectif. Pas de tiret long, pas
@@ -158,7 +161,8 @@ Le lecteur dispose de cinq minutes ; il cherche ce qui change, pourquoi, et ce q
   admis quand ils sont l'usage.
 - **T-20. Sources.** Daily et weekly : pas de renvoi dans le texte, attribution dans la phrase quand elle compte,
   liste datée à la fin. Thèses : renvois numérotés, car ce sont des documents de décision audités ligne à ligne. Les
-  réserves sur les données vont en annexe, une ligne chacune.
+  réserves sur les données vont en annexe, une ligne chacune. Un chiffre servi sans date par une source (le Hub par
+  exemple) est daté du jour où nous l'avons relevé, et l'annexe le dit (P1).
 
 ## 9. Défauts qui font rejeter une analyse
 
@@ -237,12 +241,16 @@ plein ; partiel : moitié ; oui : ne compte pas), horizon.
   (5).
 - **T-28. Seuil : 70** (décision du 5 décembre 2026). 70 ou plus : acceptée ; 55 à 69 : à reprendre ; sous 55, ou 0
   sur l'un des deux premiers critères : rejetée **(proposition pour les deux seuils bas)**. Aucune thèse sous 70
-  n'entre au desk.
+  n'entre au desk. Cette grille et ce seuil s'appliquent aux thèses (macro et par instrument) ; le daily et le weekly
+  relèvent de la relecture éditoriale (T-31 bis), et leur note sur 100 est indicative. Le contradicteur note la
+  version finale.
 
 ## 12. Le daily et le weekly
 
 Deux notes générales, sans instrument. Elles disent ce qui s'est passé, ce qui est pricé, ce que cela fait à nos
-thèses, et elles font émerger les idées.
+thèses, et elles font émerger les idées. La date d'une note est celle de son enregistrement ; sa première ligne dit
+la séance ou la semaine couverte. Le corps commence par la section 0 (T-38) ; les limites de mots comptent la section
+0 et le corps, pas les annexes ni les tableaux.
 
 - **T-29. Le daily** (jours ouvrés, avant 8 h à Paris quand c'est possible ; 900 à 1 500 mots) :
   1. l'essentiel : la lecture du jour, ce qui a changé depuis hier, ce qui tient ou tombe du daily précédent ;
@@ -250,22 +258,24 @@ thèses, et elles font émerger les idées.
   3. ce que le marché price : prochaines réunions, variation sur 1 et 7 jours, écart avec les données, asymétrie ;
   4. régime et transmission ;
   5. nos positions : chaque thèse macro ouverte, puis chaque thèse par instrument ;
-  6. les 48 prochaines heures : agenda, et ce qu'une surprise changerait ;
+  6. les deux prochaines séances : agenda (heures en UTC), et ce qu'une surprise changerait ;
   7. **idées clés et thèses émergentes** (§12.1).
-- **T-30. Le weekly** (samedi, dimanche ou lundi matin ; 1 800 à 3 000 mots) : la semaine en une page ; le récit
+- **T-30. Le weekly** (samedi, dimanche ou lundi matin ; 1 800 à 3 000 mots ; il couvre la semaine du lundi au
+  vendredi ; un seul par semaine, une nouvelle version remplace la précédente) : la semaine en une page ; le récit
   de la semaine en trois à cinq thèmes ; banques centrales et pricing, début et fin de semaine ; un paragraphe par
   zone qui a compté ; les marchés ; le positionnement ; nos thèses revues ; la semaine qui vient ; **idées clés et
   thèses émergentes** (§12.1).
-- **T-31. Annexes** du daily et du weekly : suivi (points échus tranchés, nouveaux points), réserves sur les données,
-  sources datées.
-- **T-31 bis. Relecture éditoriale.** Avant l'envoi, le contradicteur relit le daily ou le weekly contre neuf points ;
-  un seul manquement fait réécrire le passage : un chiffre sans interprétation (T-15) ; une probabilité sans ce
+- **T-31. Annexes** du daily et du weekly : suivi (chaque point ouvert revu avec une valeur datée, points échus
+  tranchés, nouveaux points), réserves sur les données, sources datées.
+- **T-31 bis. Relecture éditoriale.** Avant l'envoi, le contradicteur relit le daily ou le weekly contre dix points ;
+  un manquement fait réécrire le passage, une seule fois ; la note est alors publiée et les manquements restants sont
+  listés en annexe. Verdicts : acceptée, à reprendre, rejetée. Les dix points : un chiffre sans interprétation (T-15) ; une probabilité sans ce
   qu'elle implique ni son asymétrie (T-16) ; un discours résumé au lieu d'être lu comme un changement de fonction de
   réaction (T-16) ; deux faits juxtaposés sans lien causal (T-17) ; une liste à puces ou à tête en gras dans l'analyse
   (T-17) ; un renvoi numéroté dans le texte ou un chiffre introuvable dans les sources (T-20) ; une réserve sur les
   données dans le corps du texte (T-20) ; un titre de section qui n'est pas une affirmation (T-17) ; un tic de
-  rédaction automatique ou un tiret long (T-19). S'y ajoute un dixième point : la section « Idées clés et thèses
-  émergentes » manque ou se réduit à une liste (§12.1).
+  rédaction automatique ou un tiret long (T-19) ; la section « Idées clés et thèses émergentes » manque ou se réduit
+  à une liste (§12.1).
 
 ### 12.1 Idées clés et thèses émergentes
 
@@ -277,8 +287,10 @@ des informations posées les unes à la suite des autres, sans idée qui en sort
 - **les signaux faibles** : un fait peu commenté (une révision, une composante, une phrase d'un discours, un flux
   inhabituel) qui pourrait compter, avec ce qu'il faudrait observer pour le confirmer ;
 - **l'évolution des thèses** : celles qui se renforcent, celles qui s'affaiblissent, et pourquoi ;
-- **les thèses candidates** : chaque écart repéré, formulé en question fermée et datée (§12.2) ; ouverte dans la même
-  exécution si elle a son minimum, sinon nommée comme candidate. « Aucune » est une réponse, si elle est motivée.
+- **les thèses candidates** : chaque écart repéré, formulé en question fermée et datée qui nomme son mécanisme ;
+  c'est le seul minimum d'une candidate. Elle est ouverte dans la même exécution si elle remplit T-32, au plus deux
+  thèses macro ouvertes par jour ; sinon elle reste nommée comme candidate. « Aucune » est une réponse, si elle est
+  motivée.
 
 ### 12.2 La thèse macro
 
@@ -290,8 +302,10 @@ Elle porte sur un fait macro à venir et sur ce que le marché en price ; elle n
   autre), maintien (un état tiendra jusqu'à l'échéance).
 - **T-34. Formulation** : une question, pas une affirmation ; le mécanisme dans la question ; une grandeur et une
   durée ; le taux de base d'abord (combien de fois un favori pricé à ce niveau l'a emporté) ; le risque concentré
-  nommé avec sa date.
-- **T-35. Registre des preuves** : il grandit, il n'est jamais réécrit ; la date d'une preuve est celle du fait.
+  nommé avec sa date. Sans taux de base trouvable, la thèse le dit et sa conviction est plafonnée à « faible ».
+- **T-35. Registre des preuves** : il grandit, il n'est jamais réécrit ; la date d'une preuve est celle du fait. Si
+  la mesure d'une thèse cesse d'être servie, elle est remplacée par l'équivalent le plus proche, avec une entrée datée
+  au registre qui dit pourquoi ; sans équivalent, la thèse est close « non concluante ».
 - **T-36. Clôture** : cible atteinte ou événement résolu ; invalidation touchée ; piliers tombés avant
   l'invalidation ; gain restant qui ne paie plus le risque restant ; échéance (prolonger est une décision écrite).
   La note de clôture dit le résultat chiffré, ce qui a fait le travail et ce que le cas apprend.
@@ -303,8 +317,9 @@ Elle porte sur un fait macro à venir et sur ce que le marché en price ; elle n
 
 - **T-38. Section 0 de chaque analyse** : chaque point de suivi ouvert est revu (confirmé, infirmé, en attente,
   caduc) avec le fait daté qui le dit ; ce qui a changé ; la décision précédente tient-elle ?
-- **T-39. Cohérence.** Changer de sens ou de décision exige un fait nouveau nommé et daté. Un point de falsification
-  atteint ferme la thèse, même si le reste lui reste favorable.
+- **T-39. Cohérence.** Changer de sens ou de décision exige un fait nouveau nommé et daté. Un changement de règle de
+  la doctrine n'est pas un fait de marché : il autorise une nouvelle analyse, signalée comme telle, et non un
+  revirement. Un point de falsification atteint ferme la thèse, même si le reste lui reste favorable.
 - **T-40. Ex ante.** L'analyse part des données, pas d'une thèse existante, et dit aussi quels instruments ne
   présentent aucun écart.
 - **T-41. Enregistrement.** Chaque analyse, y compris « pas de thèse », est enregistrée dans la mémoire de
@@ -417,11 +432,11 @@ Thanos est le seul moteur de recherche et de validation ; le testeur MT5 en tick
 3. Preuve empirique de la règle de stop (T-43) : étude à décider.
 4. Arrêt complet du compte FX (`arret_dd_pct`) et marges internes des comptes prop firm (T-58).
 5. Couverture réelle de l'Edge Finder par classe d'actifs (T-25), à vérifier dans le Hub.
-6. Le Desk de l'orchestrateur applique encore les filtres comme vetos et le seuil 75 : le code sera aligné à
-   l'adoption.
+6. Taux de base des thèses macro (T-34) : aucune source n'est encore désignée.
 
 ## Historique
 
 | Version | Date | Changement |
 |---|---|---|
+| 0.2 | 2026-12-05 | Test sur le daily du 4 décembre et le weekly S49 : hiérarchie T-28 et T-31 bis, dix points de relecture, titre fixe de §12.1, limites de mots et tableaux d'annexe, taux de base absent, minimum d'une candidate, mesure disparue, changement de règle, chiffres non datés, sous-partie par zone, fenêtre et unicité du weekly, deux prochaines séances, au plus deux thèses par jour ; Desk aligné (filtres sans veto, seuil 70) |
 | 0.1 | 2026-12-05 | Fusion de la doctrine d'analyse macro (v0.8), du plan de trading (v0.3), du guide de lecture et des consignes du Hub ; décisions du questionnaire (contradicteur à 70, filtres sans veto, entrée au cas par cas, section « Idées clés et thèses émergentes », systématique et prop firm intégrés) |

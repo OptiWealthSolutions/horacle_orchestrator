@@ -783,11 +783,14 @@ def board(days: int | None = None) -> dict:
             "retail": None if in_dir is None else in_dir < 50,
         }
         agree, against = sum(v is True for v in reads.values()), sum(v is False for v in reads.values())
+        crowd_heavy = bool(in_dir is not None and in_dir >= rmax)
+        # T-21 : pas de veto ; une foule de rmax % ou plus dans notre sens pèse 2 CONTRE (1 de plus que la lecture retail)
+        lean = agree - against - (1 if crowd_heavy else 0)
         out.append(r | {"direction": direction, "stage": stage, "stage_label": STAGES[stage][1], "ef_score": sc,
-                        "crowd_long_pct": lp, "crowd_in_dir": in_dir, "crowd_block": bool(in_dir is not None and in_dir >= rmax),
-                        "reads": reads, "agree": agree, "against": against,
+                        "crowd_long_pct": lp, "crowd_in_dir": in_dir, "crowd_block": crowd_heavy,
+                        "reads": reads, "agree": agree, "against": against, "lean": lean,
                         "classes": sorted({m["via"] for m in r["macro"] if "/" in m["via"]})})
-    out.sort(key=lambda x: (STAGES[x["stage"]][0], -(x["agree"] - x["against"]), x["crowd_block"],
+    out.sort(key=lambda x: (STAGES[x["stage"]][0], -x["lean"],
                             -((x["analysis"] or {}).get("grade") or 0), -abs(x["ef_score"] or 0), x["instrument"]))
     for i, x in enumerate(out, 1):
         x["rank"] = i

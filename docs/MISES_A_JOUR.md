@@ -6,6 +6,13 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-05
 
+- **D** — **Doctrine de trading v0.2, testée sur le daily du 4 décembre et le weekly S49** : relecture éditoriale
+  (T-31 bis, dix points, une reprise puis publication) distinguée du seuil 70 des thèses (T-28) ; date d'une note =
+  date d'enregistrement, séance couverte en première ligne ; section 0 comptée dans les mots, annexes non ; taux de
+  base absent = conviction faible (T-34) ; mesure disparue remplacée ou thèse close non concluante (T-35) ; changement
+  de règle ≠ revirement (T-39) ; weekly unique du lundi au vendredi ; « deux prochaines séances » ; au plus deux thèses
+  macro par jour (§12.1). `RUNBOOK_MACRO.md` aligné. Tableau des thèses : la foule au-delà du seuil pèse 2 CONTRE dans
+  le classement au lieu d'un critère à part (T-21). Orchestrator · `claude/project-thread-dp9pry` · Claude.
 - **D** — **Doctrine d'Horacle Capital en trois documents, seuls à porter des règles** : `docs/DOCTRINE_GENERALE.md`
   (périmètre, objectifs, risque, gouvernance ; elle prime), `docs/DOCTRINE_TRADING.md` (fusion de
   `DOCTRINE_ANALYSE.md` v0.8, `PLAN_TRADING.md` v0.3 et `GUIDE_LECTURE_MACRO.md` ; porte le bloc toml du Desk ;
