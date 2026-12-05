@@ -1,4 +1,4 @@
-"""Mémoire des analyses macro (doctrine `docs/DOCTRINE_ANALYSE.md`, §11) et thèses macro sans ticker (§15).
+"""Mémoire des analyses macro (doctrine de trading `docs/DOCTRINE_TRADING.md`, §13) et thèses macro sans ticker (§12.2).
 
 Les LLM enregistrent chaque analyse (y compris « pas de thèse ») et lisent la mémoire avant la suivante : dernières
 analyses de l'instrument, de ses voisins de devise, dernier daily, points de suivi ouverts, mouvement du cours depuis.
@@ -426,8 +426,8 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
     if grade is not None and not 0 <= grade <= 100:
         raise Invalid("grade : note du contradicteur sur 100")
     review = _choice(b.get("review"), REVIEWS, "review")
-    if decision == "PRENDRE" and grade is not None and grade < 75:
-        warnings.append(f"PRENDRE avec une note de {grade:g} (doctrine §10 : 75 au moins)")
+    if decision == "PRENDRE" and grade is not None and grade < desk.GRADE_MIN:
+        warnings.append(f"PRENDRE avec une note de {grade:g} (doctrine de trading T-28 : {desk.GRADE_MIN} au moins)")
     body = b.get("body_md")
     if body is not None and len(str(body)) > MAX_BODY:
         raise Invalid(f"body_md : {MAX_BODY} caractères au plus")
@@ -783,11 +783,14 @@ def board(days: int | None = None) -> dict:
             "retail": None if in_dir is None else in_dir < 50,
         }
         agree, against = sum(v is True for v in reads.values()), sum(v is False for v in reads.values())
+        crowd_heavy = bool(in_dir is not None and in_dir >= rmax)
+        # T-21 : pas de veto ; une foule de rmax % ou plus dans notre sens pèse 2 CONTRE (1 de plus que la lecture retail)
+        lean = agree - against - (1 if crowd_heavy else 0)
         out.append(r | {"direction": direction, "stage": stage, "stage_label": STAGES[stage][1], "ef_score": sc,
-                        "crowd_long_pct": lp, "crowd_in_dir": in_dir, "crowd_block": bool(in_dir is not None and in_dir >= rmax),
-                        "reads": reads, "agree": agree, "against": against,
+                        "crowd_long_pct": lp, "crowd_in_dir": in_dir, "crowd_block": crowd_heavy,
+                        "reads": reads, "agree": agree, "against": against, "lean": lean,
                         "classes": sorted({m["via"] for m in r["macro"] if "/" in m["via"]})})
-    out.sort(key=lambda x: (STAGES[x["stage"]][0], -(x["agree"] - x["against"]), x["crowd_block"],
+    out.sort(key=lambda x: (STAGES[x["stage"]][0], -x["lean"],
                             -((x["analysis"] or {}).get("grade") or 0), -abs(x["ef_score"] or 0), x["instrument"]))
     for i, x in enumerate(out, 1):
         x["rank"] = i

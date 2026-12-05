@@ -454,9 +454,10 @@ def desk_plan():
 
 @app.get("/api/desk/guide", response_class=PlainTextResponse)
 def desk_guide():
-    """Guide de lecture du travail macro (docs/GUIDE_LECTURE_MACRO.md), affiché dans Macro › Thèses › comment lire."""
+    """Comment lire le travail macro (Macro › Thèses › comment lire) : la doctrine de trading, seule source depuis le
+    2026-12-05 (l'ancien guide de lecture y est fusionné, partie B)."""
     try:
-        return desk.DOCTRINE_PATH.with_name("GUIDE_LECTURE_MACRO.md").read_text(encoding="utf-8")
+        return desk.DOCTRINE_PATH.read_text(encoding="utf-8")
     except OSError:
         raise HTTPException(404, "guide introuvable")
 
@@ -881,7 +882,7 @@ def capitalis_view(refresh: bool = False):
     return capitalis.overview(refresh=refresh)
 
 
-# ── notes de recherche actions (doctrine d'investissement, docs/DOCTRINE_INVEST.md) ──────────────────────
+# ── notes de recherche actions (doctrine d'investissement, docs/DOCTRINE_INVESTISSEMENT.md, §9) ──────────────────────
 @app.get("/api/equity")
 def equity_notes():
     return equity.notes()
