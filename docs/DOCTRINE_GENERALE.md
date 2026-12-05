@@ -151,19 +151,18 @@ ceux gardés comme procédure technique, sans règle de décision :
 
 | Dépôt | Document | Sort |
 |---|---|---|
-| Horacle Hub | `read_me_before_thesis.md` | Supprimé |
-| Horacle Hub | `prompts/macro_research_agent_system_prompt.md` | Fusionné dans la doctrine de trading, puis supprimé |
-| Horacle Hub | `templates/reporting/DAILY_INSTRUCTIONS.md`, `WEEKLY_INSTRUCTIONS.md` | Fusionnés, puis supprimés |
+| Horacle Hub | `read_me_before_thesis.md` | À supprimer (session dédiée au Hub) |
+| Horacle Hub | `prompts/macro_research_agent_system_prompt.md` | Fusionné dans la doctrine de trading ; à supprimer (session dédiée au Hub) |
+| Horacle Hub | `templates/reporting/DAILY_INSTRUCTIONS.md`, `WEEKLY_INSTRUCTIONS.md` | Fusionnés ; à supprimer (session dédiée au Hub) |
 | Orchestrateur | `docs/DOCTRINE_ANALYSE.md`, `docs/PLAN_TRADING.md`, `docs/GUIDE_LECTURE_MACRO.md` | Fusionnés dans la doctrine de trading, puis supprimés |
-| Orchestrateur | `docs/RUNBOOK_MACRO.md` | Gardé comme procédure technique |
-| Orchestrateur | `docs/DOCTRINE_INVEST.md`, `docs/VEILLE_ENTREPRISES.md` | Fusionnés dans la doctrine d'investissement, puis supprimés |
-| Capitalis | `socle_regimes/STRATEGIE_SPEC.md`, `socle_regimes/WORKFLOW_STOCK_PICKING.md` | Règles fusionnées dans la doctrine d'investissement, puis supprimés |
-| Capitalis | `docs/GUIDE_ANALYSE_QUALITATIVE.md`, `docs/CONSIGNES_RECHERCHE_QUALI_2026-10-29.md`, `docs/POLITIQUE_CHANGE_2026-10-29.md` | Fusionnés, puis supprimés |
-| Capitalis | `docs/SCREENING_CRITERIA_RISK_PROFILES.md` | Supprimé |
+| Orchestrateur | `docs/RUNBOOK_MACRO.md`, `docs/VEILLE_ENTREPRISES.md` | Gardés comme procédures, sans règle de décision |
+| Orchestrateur | `docs/DOCTRINE_INVEST.md` | Fusionné dans la doctrine d'investissement, puis supprimé |
+| Capitalis | `socle_regimes/STRATEGIE_SPEC.md`, `socle_regimes/WORKFLOW_STOCK_PICKING.md` | Règles fusionnées dans la doctrine d'investissement ; à retirer (session dédiée à Capitalis) |
+| Capitalis | `docs/GUIDE_ANALYSE_QUALITATIVE.md`, `docs/CONSIGNES_RECHERCHE_QUALI_2026-10-29.md`, `docs/POLITIQUE_CHANGE_2026-10-29.md` | Fusionnés ; à retirer (session dédiée à Capitalis) |
+| Capitalis | `docs/SCREENING_CRITERIA_RISK_PROFILES.md` | À retirer (session dédiée à Capitalis) |
 
-Deux pages de l'orchestrateur lisent aujourd'hui des documents de cette liste (le Desk lit les paramètres de
-`PLAN_TRADING.md`, la page Doctrine lit `DOCTRINE_INVEST.md`) : elles seront repointées vers les nouvelles doctrines
-avant toute suppression. Le code du Socle (Capitalis) lit ses seuils dans `config.yaml`, qui reste la source des
+Les deux pages de l'orchestrateur qui lisaient des documents de cette liste sont repointées : le Desk lit ses
+paramètres dans le bloc toml de la doctrine de trading, la page Doctrine lit la doctrine d'investissement. Le code du Socle (Capitalis) lit ses seuils dans `config.yaml`, qui reste la source des
 paramètres chiffrés et doit concorder avec la doctrine d'investissement.
 
 ## 8. Points ouverts
