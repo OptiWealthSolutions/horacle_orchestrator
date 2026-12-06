@@ -88,8 +88,8 @@ def test_checklist_negative_filters():
     # tout passe
     cl, f = run("long", cot=0.5, crowd_long_pct=40, seas={"mean": 0.3, "t": 2.0})
     assert cl["ok"] and set(f.values()) == {True}
-    # COT contre le sens au-delà du seuil (1.0) : bloque ; en deçà : passe
-    assert run("long", cot=-1.2)[1]["cot"] is False and not run("long", cot=-1.2)[0]["ok"]
+    # COT contre le sens au-delà du seuil (1.0) : déclenché (preuve CONTRE), sans bloquer (T-21) ; en deçà : passe
+    assert run("long", cot=-1.2)[1]["cot"] is False and run("long", cot=-1.2)[0]["ok"]
     assert run("long", cot=-0.8)[1]["cot"] is True
     assert run("short", cot=1.4)[1]["cot"] is False
     # foule : 70 % ou plus dans le sens bloque (en short, la foule courte = 100 − long)
@@ -154,4 +154,4 @@ def test_doctrine_served():
     from orchestrator.main import app
 
     r = TestClient(app).get("/api/desk/doctrine")
-    assert r.status_code == 200 and "question centrale" in r.text
+    assert r.status_code == 200 and "question centrale" in r.text and "```toml" in r.text

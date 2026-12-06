@@ -1,4 +1,4 @@
-"""Desk macro : le plan de trading (`docs/PLAN_TRADING.md`) appliqué aux données du Hub et de Research Platform.
+"""Desk macro : la doctrine de trading (`docs/DOCTRINE_TRADING.md`, partie C) appliqué aux données du Hub et de Research Platform.
 
 Six étapes, une carte chacune : analyse (candidats Edge Finder, consensus, agenda, publications), thèses du Hub avec
 la checklist du plan, positions ouvertes (journal saisi à la main), journal clos. Les chiffres des projets sont repris
@@ -19,12 +19,13 @@ from .. import freshness, store
 from .. import httpclient as httpx
 from . import cached, hub, research, safe
 
-PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "PLAN_TRADING.md"
-DOCTRINE_PATH = PLAN_PATH.with_name("DOCTRINE_ANALYSE.md")
+# la doctrine de trading porte le bloc ```toml des paramètres du desk (§14) : un seul document, aucune copie
+PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "DOCTRINE_TRADING.md"
+DOCTRINE_PATH = PLAN_PATH
 PLAN_DEFAULTS = {
     "version": "?", "capital_eur": 0.0, "risque_par_trade_pct": 1.0, "risque_ouvert_max_pct": 3.0, "positions_max": 3,
     "score_min": 5, "veto_catalyseur_h": 2, "ecart_entree_max_atr": 1.0, "tp1_part_pct": 50, "time_stop_j": 20,
-    "disjoncteur_dd_pct": 10, "fraicheur_max_h": 26,
+    "disjoncteur_dd_pct": 10, "arret_dd_pct": 20, "fraicheur_max_h": 26, "contradicteur_min": 70,
     "cot_contre_max": 1.0, "retail_foule_max_pct": 70, "saison_t_max": 1.5,
 }
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
@@ -254,8 +255,9 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
               notes: dict | None = None) -> dict:
     """Les cases de l'étape 4 : quatre conditions, puis trois filtres négatifs (COT, retail, saisonnalité).
 
-    Chaque case : ok (True / False / None = donnée absente) et le pourquoi. Une condition absente bloque ; un filtre
-    absent est signalé mais ne bloque pas (il ne peut bloquer que sur une donnée qui va contre le trade).
+    Chaque case : ok (True / False / None = donnée absente) et le pourquoi. Une condition absente bloque. Les filtres
+    ne bloquent jamais (doctrine de trading T-21, décision du 2026-12-05) : déclenchés, ils sont des preuves CONTRE
+    pondérées du tableau final, affichées pour mémoire.
     """
     smin = float(plan["score_min"])
     sgn = 1 if direction == "long" else -1
@@ -279,7 +281,7 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
     ]
     filters = _filters(plan, sgn, cot, crowd_long_pct, seas, notes or {})
     return {"items": items + filters,
-            "ok": all(i["ok"] is True for i in items) and not any(f["ok"] is False for f in filters),
+            "ok": all(i["ok"] is True for i in items),
             "missing": any(i["ok"] is None for i in items + filters), "gap_atr": gap_atr}
 
 
@@ -294,7 +296,7 @@ def add_freshness(cl: dict, stale: list[str]) -> dict:
 
 def _filters(plan: dict, sgn: int, cot: float | None, crowd_long_pct: float | None, seas: dict | None,
              notes: dict) -> list[dict]:
-    """Filtres négatifs de la doctrine (§2 G), appliqués même s'ils pèsent déjà dans le score Edge Finder."""
+    """Filtres de la doctrine de trading (T-21) : ok False = déclenché, donc preuve CONTRE ; jamais bloquant."""
     cmax, rmax, tmax = float(plan["cot_contre_max"]), float(plan["retail_foule_max_pct"]), float(plan["saison_t_max"])
     # composante COT de l'Edge Finder : contribution signée au score (positive = haussière pour l'instrument)
     c_ok = None if cot is None else not (cot * sgn <= -cmax)
@@ -302,14 +304,14 @@ def _filters(plan: dict, sgn: int, cot: float | None, crowd_long_pct: float | No
     r_ok = None if crowd is None else crowd < rmax
     mean, t = (seas or {}).get("mean"), (seas or {}).get("t")
     s_ok = None if mean is None or t is None else not (mean * sgn < 0 and abs(t) >= tmax)
-    na = "indisponible, ne bloque pas"
+    na = "indisponible"
     return [
         {"key": "cot", "filter": True, "ok": c_ok, "label": "Filtre COT",
-         "why": na if cot is None else f"composante {cot * sgn:+.2f} dans le sens · bloque à {-cmax:+g}"},
+         "why": na if cot is None else f"composante {cot * sgn:+.2f} dans le sens · CONTRE à {-cmax:+g}"},
         {"key": "retail", "filter": True, "ok": r_ok, "label": "Filtre retail",
-         "why": notes.get("retail", na) if crowd is None else f"{crowd:.0f} % de la foule dans le sens · bloque à {rmax:g} %"},
+         "why": notes.get("retail", na) if crowd is None else f"{crowd:.0f} % de la foule dans le sens · CONTRE à {rmax:g} %"},
         {"key": "saison", "filter": True, "ok": s_ok, "label": "Filtre saisonnalité",
-         "why": na if s_ok is None else f"mois : {mean * sgn:+.2f} % dans le sens · t {t:+.2f} · bloque contre à |t| ≥ {tmax:g}"},
+         "why": na if s_ok is None else f"mois : {mean * sgn:+.2f} % dans le sens · t {t:+.2f} · CONTRE à |t| ≥ {tmax:g}"},
     ]
 
 
@@ -325,8 +327,8 @@ def _short(err) -> str:
 
 
 THESIS_DECISIONS = ("PRENDRE", "ATTENDRE")
-GRADE_MIN = 75  # doctrine §10 : aucune thèse sous 75 n'entre dans le desk
-BALANCE_MIN = 3  # doctrine §8 : PRENDRE exige un solde d'au moins 3
+GRADE_MIN = 70  # doctrine de trading T-28 (contradicteur_min) : aucune thèse sous 70 n'entre au desk
+BALANCE_MIN = 3  # doctrine de trading T-22 : PRENDRE exige un solde d'au moins 3
 
 
 def analysis_theses(today: str | None = None) -> list[dict]:
@@ -359,7 +361,7 @@ def analysis_theses(today: str | None = None) -> list[dict]:
 
 
 def add_analysis_case(cl: dict, t: dict) -> dict:
-    """Case « analyse validée » (bloquante) : PRENDRE, note ≥ 75, solde ≥ 3, aucun veto (doctrine §8 et §10)."""
+    """Case « analyse validée » (bloquante) : PRENDRE, note ≥ 70, solde ≥ 3, aucun veto (doctrine de trading T-22, T-28)."""
     g, b = t.get("grade"), t.get("balance")
     ok = (t.get("decision") == "PRENDRE" and g is not None and g >= GRADE_MIN and b is not None
           and b >= BALANCE_MIN and not t.get("veto"))

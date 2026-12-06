@@ -219,7 +219,8 @@ def freshness_status(refresh: bool = False) -> dict:
 
 @mcp.tool()
 def analysis_doctrine() -> str:
-    """La doctrine d'analyse macro (docs/DOCTRINE_ANALYSE.md) : à lire avant toute analyse, daily ou thèse."""
+    """La doctrine de trading (docs/DOCTRINE_TRADING.md) : à lire avant toute analyse, daily ou thèse ; elle est soumise
+    à la doctrine générale (docs/DOCTRINE_GENERALE.md)."""
     r = httpx.get(f"{BASE}/api/desk/doctrine", timeout=30)
     r.raise_for_status()
     return r.text
@@ -311,7 +312,7 @@ def edge_status(part: str = "decay") -> dict:
 
 @mcp.tool()
 def equity_notes(note_id: str = "") -> dict:
-    """Notes de recherche actions d'Horacle Capital (docs/DOCTRINE_INVEST.md). Sans argument : liste des notes
+    """Notes de recherche actions d'Horacle Capital (docs/DOCTRINE_INVESTISSEMENT.md). Sans argument : liste des notes
     publiées (ticker, avis, cours de référence, valeur centrale, zone d'entrée, risque conseillé). Avec note_id
     (ex. NVDA, BE) : la note structurée (encadré, panel de pairs, grille BPA × P/E, DCF inversé, fourchettes,
     taille, tableau de suivi) et ses séries (cours, états financiers, régimes de taux, Monte-Carlo par modèle).

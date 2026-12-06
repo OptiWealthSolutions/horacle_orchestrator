@@ -1679,7 +1679,7 @@ function bindDaily(root, g) {
   });
 }
 
-// ── Desk macro : le plan de trading (docs/PLAN_TRADING.md) appliqué aux données du jour ────────────────────
+// ── Desk macro : la doctrine de trading (docs/DOCTRINE_TRADING.md, partie C) appliqué aux données du jour ────────────────────
 // Six étapes : analyse → thèses → niveaux et checklist → exécution (journal) → suivi → clôture.
 const fmtH = (h) => (h == null ? "—" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${num(h, h < 10 ? 1 : 0)} h`);
 const ageTxt = (h) => (h == null ? "date absente" : h < 1 / 60 ? "à l'instant" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${num(h, h < 10 ? 1 : 0)} h` : `${Math.round(h / 24)} j`);
@@ -1836,8 +1836,8 @@ function deskHtml(d) {
       <details class="tp-fold"><summary><b>Modèles détaillés</b><span class="muted">scoreboard complet des zones, Edge Finder, ELSM</span></summary>
         <div class="tp-fold-body"><a class="btn btn-ghost btn-sm" href="#macro/modeles">Ouvrir les modèles du Hub</a></div></details>
     </div>
-    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/PLAN_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}
-      · doctrine d'analyse <a href="/api/desk/doctrine" target="_blank" rel="noopener">docs/DOCTRINE_ANALYSE.md</a></div>`;
+    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/DOCTRINE_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}
+      · doctrine générale docs/DOCTRINE_GENERALE.md</div>`;
 }
 
 // Fenêtre de saisie (ouverture, clôture) : un seul <dialog>, construit à la demande
@@ -2026,7 +2026,7 @@ function anDetail(r) {
     ${(a.warnings || []).map((w) => `<div class="note note-warn">${esc(w)}</div>`).join("")}
     <div class="th-levels dk-levels">
       <div><span>Solde</span><b class="${sign(a.balance)}">${a.balance == null ? "—" : signed(a.balance, 1)}</b><i>${a.veto ? "veto présent" : `${sum("POUR")} pour · ${sum("CONTRE")} contre`}</i></div>
-      <div><span>Note</span><b>${a.grade == null ? "—" : `${int(a.grade)}/100`}</b><i>seuil 75</i></div>
+      <div><span>Note</span><b>${a.grade == null ? "—" : `${int(a.grade)}/100`}</b><i>seuil 70</i></div>
       <div><span>Edge Finder</span><b class="${sign(a.ef_score)}">${a.ef_score == null ? "—" : signed(a.ef_score, 0)}</b><i>à l'enregistrement</i></div>
       <div><span>Cours</span><b>${px(a.price)}</b><i>${esc(a.price_asof || "")}</i></div>
       <div><span>Depuis</span><b class="${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</b><i>${a.price_now != null ? `cours ${px(a.price_now, a.price)}` : ""}</i></div>
@@ -2255,8 +2255,8 @@ function tbReads(r, sig) {
   const macro = r.macro.length ? [...new Set(r.macro.map((m) => m.via))].join(", ") : "";
   return `<div class="rds">${tbRead(r.reads.macro, "macro", macro ? `thèse macro via ${macro}` : "aucune thèse macro ne l'exprime")}
     ${tbRead(r.reads.edge_finder, `EF ${r.ef_score == null ? "—" : signed(r.ef_score, 0)}`, `score Edge Finder du Hub (${sig.edge_finder_asof || "date inconnue"}) : d'accord si son signe va dans le sens`)}
-    ${tbRead(r.reads.retail, `foule ${r.crowd_in_dir == null ? "—" : `${num(r.crowd_in_dir, 0)} %`}`, `part de la foule retail dans notre sens (${sig.retail_source || "Hub"}, ${sig.retail_asof || "date inconnue"}) : d'accord sous 50 %, bloque à ${num(sig.retail_max_pct, 0)} %`)}
-    ${r.crowd_block ? '<b class="neg">bloque</b>' : ""}</div>`;
+    ${tbRead(r.reads.retail, `foule ${r.crowd_in_dir == null ? "—" : `${num(r.crowd_in_dir, 0)} %`}`, `part de la foule retail dans notre sens (${sig.retail_source || "Hub"}, ${sig.retail_asof || "date inconnue"}) : d'accord sous 50 %, CONTRE à partir de ${num(sig.retail_max_pct, 0)} %`)}
+    ${r.crowd_block ? '<b class="neg">contre</b>' : ""}</div>`;
 }
 const tbHref = (r) => (r.analysis ? `#macro/analyses/${int(r.analysis.id)}` : r.macro.length ? `#macro/theses/${encodeURIComponent(r.macro[0].subject)}` : "");
 function tbTable(rows, sig) {
@@ -3724,7 +3724,7 @@ function capRenderMd(md) {
   return out.join("");
 }
 
-// ── Investissement › Analyses : notes de recherche actions (docs/DOCTRINE_INVEST.md) ─────────────────────
+// ── Investissement › Analyses : notes de recherche actions (docs/DOCTRINE_INVESTISSEMENT.md) ─────────────────────
 // Chiffres de la note tels que publiés (manifeste) et séries Capitalis ; les curseurs ne font qu'appliquer les
 // formules de la doctrine (BPA × P/E, DCF inversé, règle des 2 % de perte de queue) à d'autres hypothèses.
 const EQ = { mode: "lecture", range: "3A", metric: 0, fin: "revenue", sim: "jump", note: null, val: {}, rdcf: {}, size: {} };
@@ -4226,9 +4226,9 @@ VIEWS.doctrine_invest = async (el) => {
   el.innerHTML = `<div class="skeleton">Lecture de la doctrine…</div>`;
   const r = await fetch("/api/equity/doctrine");
   if (gen !== S.renderGen) return;
-  if (!r.ok) { el.innerHTML = `<div class="note note-bad">Doctrine introuvable (docs/DOCTRINE_INVEST.md).</div>`; return; }
+  if (!r.ok) { el.innerHTML = `<div class="note note-bad">Doctrine introuvable (docs/DOCTRINE_INVESTISSEMENT.md).</div>`; return; }
   const md = await r.text();
-  el.innerHTML = `<div class="eq-bar"><span class="muted">docs/DOCTRINE_INVEST.md · méthode des notes de recherche actions</span>
+  el.innerHTML = `<div class="eq-bar"><span class="muted">docs/DOCTRINE_INVESTISSEMENT.md · doctrine d'investissement (comptes IBKR)</span>
       <div class="eq-actions"><a class="btn btn-ghost btn-sm" href="#investissement/equity">Notes publiées</a>
       <a class="btn btn-ghost btn-sm" href="/api/equity/doctrine" target="_blank" rel="noopener">Texte brut</a></div></div>
     <article class="an-doc guide-doc"><div class="an-body">${mdDoc(md)}</div></article>`;

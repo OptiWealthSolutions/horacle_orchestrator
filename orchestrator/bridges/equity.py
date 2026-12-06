@@ -8,7 +8,7 @@
   états financiers, Monte-Carlo, simulations). Seule dérivation : les régimes de taux, refaits comme dans
   `charts.py` des notes (rendement mensuel moyen selon la variation du 10 ans sur les trois mois précédents).
 
-Doctrine : `docs/DOCTRINE_INVEST.md`. Un pont ne lève jamais.
+Doctrine : `docs/DOCTRINE_INVESTISSEMENT.md` (§9, la note de recherche). Un pont ne lève jamais.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from . import cached, safe
 
 NOTES_DIR = ROOT / "data" / "investment" / "notes"
 DATA_DIR = ROOT / "data" / "investment" / "notes_data"
-DOCTRINE = ROOT / "docs" / "DOCTRINE_INVEST.md"
+DOCTRINE = ROOT / "docs" / "DOCTRINE_INVESTISSEMENT.md"
 MAX_PDF = 30 * 1024 * 1024
 SIM_MODELS = [("gbm", "Mouvement brownien"), ("jump", "Sauts de Merton"), ("heston", "Volatilité stochastique de Heston"),
               ("fhs", "Historique filtré (FHS)"), ("regime_switching", "Changement de régime"), ("ou", "Retour à la moyenne (O-U)")]
