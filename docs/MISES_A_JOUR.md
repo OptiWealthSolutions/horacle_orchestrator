@@ -6,6 +6,11 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-06
 
+- **G** — **Pannes passagères** : une erreur d'un pont ne reste en cache que 10 s (au lieu du TTL, jusqu'à 30 min) et
+  un recalcul de fond raté ne remplace plus la dernière valeur bonne ; le digest retente une fois (20 s) les blocs en
+  erreur avant de se figer (le digest de 20 h affichait « Research : ConnectError » et « zones monétaires : error »,
+  pris pendant un redémarrage) ; l'erreur des zones monétaires nomme sa cause. Orchestrator · `fix/erreurs-passageres`
+  · Claude.
 - **G** — **Vitesse de l'orchestrateur** : client HTTP partagé (`orchestrator/httpclient.py`, à la place de
   `httpx.get` qui recréait un client TLS à chaque appel : 31 statuts du Hub en parallèle 1,4 s → 45 ms) ; réponses
   sérialisées par orjson (`orchestrator/fastjson.py`, repli FastAPI pour les types qu'orjson ne connaît pas) ; caches
