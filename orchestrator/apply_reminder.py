@@ -20,10 +20,9 @@ import sys
 import threading
 from datetime import datetime, timedelta
 
-import httpx
-
+from . import httpclient as httpx
 from . import store, vps_positions
-from .bridges import applytracker
+from .bridges import applytracker, cached
 from .registry import DATA_DIR
 
 log = logging.getLogger("orchestrator.apply_reminder")
@@ -201,13 +200,21 @@ def _prune_recent(recent: dict[str, str], today: datetime, days: int = REPEAT_CO
     return {str(k): v for k, v in recent.items() if isinstance(v, str) and v >= cutoff}
 
 
+@cached(60, swr=900)
+def _get_list(path: str, limit: int | None = None) -> list:
+    """GET d'une liste de l'Apply Tracker, en cache court (le plan, PolyGlot et l'aperçu la relisent à chaque
+    affichage ; `/api/offers` coûte ~170 ms côté Apply). Une erreur lève : elle n'est jamais mise en cache."""
+    params = {"limit": limit} if limit else None
+    r = httpx.get(f"{applytracker.BASE}{path}", params=params, timeout=applytracker.TIMEOUT)
+    r.raise_for_status()
+    rows = r.json()
+    return rows if isinstance(rows, list) else []
+
+
 def _fetch_suggestions() -> list[dict]:
     """Récupère les entreprises/boutiques pour candidatures spontanées (`/api/suggestions`)."""
     try:
-        r = httpx.get(f"{applytracker.BASE}/api/suggestions", timeout=applytracker.TIMEOUT)
-        r.raise_for_status()
-        rows = r.json()
-        return rows if isinstance(rows, list) else []
+        return _get_list("/api/suggestions")
     except Exception:
         return []
 
@@ -263,11 +270,7 @@ def _pick_spontaneous(suggestions: list[dict], apps: list[dict], recent_sug: dic
 def _fetch_all_offers() -> list[dict]:
     """Récupère le catalogue complet depuis `/api/offers` (normalisé comme `_offer`)."""
     try:
-        r = httpx.get(f"{applytracker.BASE}/api/offers", params={"limit": 500}, timeout=applytracker.TIMEOUT)
-        r.raise_for_status()
-        rows = r.json()
-        if not isinstance(rows, list):
-            return []
+        rows = _get_list("/api/offers", 500)
         out = []
         for o in rows:
             if o.get("is_dismissed") or o.get("is_applied"):

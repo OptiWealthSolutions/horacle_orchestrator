@@ -124,7 +124,7 @@ def _lessons() -> list[dict]:
 
 
 @safe
-@cached(30)
+@cached(30, swr=600)
 def overview() -> dict:
     hyps = _hypotheses()
     status_counts: dict[str, int] = {}

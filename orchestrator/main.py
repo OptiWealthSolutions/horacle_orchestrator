@@ -61,6 +61,7 @@ from .bridges import (
     track,
 )
 from .bridges import vps as vps_bridge
+from .fastjson import FastJSONRoute
 
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
@@ -236,6 +237,47 @@ async def _edge_loop():
         await asyncio.sleep(300)
 
 
+PREWARM_EVERY_S = 180
+
+
+def _prewarm_views() -> list:
+    """Vues en lecture seule dont le calcul est mis en cache (ponts `@cached`, Edge) : appelées comme les routes
+    les appellent, pour tomber sur les mêmes clés de cache. Rien qui écrive (pas de PolyGlot, ni d'Aujourd'hui)."""
+    return [
+        thanos_view, proplab_view, proplab_baskets, proplab_fonds_propres, hub_view, hub_models_view, desk_view,
+        research_view, research_articles, apply_view, capitalis_view, live_calendar, activity_view, os_view,
+        lambda: edge.overview(False), apply_reminder._fetch_all_offers, apply_reminder._fetch_suggestions,
+    ]
+
+
+def _prewarm_once() -> float:
+    from concurrent.futures import ThreadPoolExecutor
+
+    def run(fn):
+        try:
+            fn()
+        except Exception:  # noqa: S110 - un pont en panne se dira à l'affichage
+            pass
+
+    t0 = time.perf_counter()
+    with ThreadPoolExecutor(6, thread_name_prefix="prewarm") as ex:
+        list(ex.map(run, _prewarm_views()))
+    return time.perf_counter() - t0
+
+
+async def _prewarm_loop():
+    """Préchauffage (3 min) : l'UI trouve toujours un cache chaud. Passé le TTL, un pont rend sa valeur et se
+    recalcule en tâche de fond (stale-while-revalidate) : aucun affichage n'attend un autre projet."""
+    await asyncio.sleep(2)
+    while True:
+        try:
+            dt = await asyncio.to_thread(_prewarm_once)
+            log.debug("préchauffage %.2f s", dt)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("prewarm")
+        await asyncio.sleep(PREWARM_EVERY_S)
+
+
 async def _apply_reminder_loop():
     """Rappel quotidien ApplyTracker (09 h matin + 18 h si objectif 2/3 non atteint)."""
     while True:
@@ -289,6 +331,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_edge_loop()),
         asyncio.create_task(_alerts_loop()),
         asyncio.create_task(_sentinel_loop()),
+        asyncio.create_task(_prewarm_loop()),
     ]
     try:
         yield
@@ -299,6 +342,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="Horacle Orchestrator", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
+app.router.route_class = FastJSONRoute  # réponses sérialisées par orjson (voir fastjson.py)
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{REG.port}", f"http://localhost:{REG.port}"}
 if PREVIEW and os.environ.get("PORT", "").isdigit():  # copie de prévisualisation : ses propres écritures passent
     ALLOWED_ORIGINS |= {f"http://127.0.0.1:{os.environ['PORT']}", f"http://localhost:{os.environ['PORT']}"}

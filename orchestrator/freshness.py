@@ -18,8 +18,7 @@ import sys
 import threading
 import time
 
-import httpx
-
+from . import httpclient as httpx
 from . import store
 from .bridges import hub, research
 

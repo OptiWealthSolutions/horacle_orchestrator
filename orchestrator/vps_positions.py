@@ -27,8 +27,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-import httpx
-
+from . import httpclient as httpx
 from . import registry, store, vps
 
 log = logging.getLogger("orchestrator.vps_positions")

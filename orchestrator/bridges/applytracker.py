@@ -6,8 +6,7 @@ Action : `POST /api/sync` (relève des offres), déclenchée par l'actualisation
 
 from __future__ import annotations
 
-import httpx
-
+from .. import httpclient as httpx
 from . import cached, git_log, safe
 
 BASE = "http://127.0.0.1:8002"
@@ -33,7 +32,7 @@ def _offer(x: dict) -> dict:
 
 
 @safe
-@cached(120)
+@cached(120, swr=900)
 def overview() -> dict:
     from pathlib import Path
 

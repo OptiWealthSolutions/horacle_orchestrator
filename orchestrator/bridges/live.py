@@ -24,8 +24,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
-import httpx
-
+from .. import httpclient as httpx
 from ..registry import DATA_DIR
 from . import cached, hub, safe
 

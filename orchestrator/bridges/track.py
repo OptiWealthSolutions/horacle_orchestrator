@@ -10,8 +10,7 @@ import json
 import time
 from pathlib import Path
 
-import httpx
-
+from .. import httpclient as httpx
 from ..registry import DATA_DIR
 from . import cached, git_log, safe
 

@@ -15,9 +15,8 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
-import httpx
-
 from .. import freshness, store
+from .. import httpclient as httpx
 from . import cached, hub, research, safe
 
 PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "PLAN_TRADING.md"
@@ -98,13 +97,13 @@ def size(symbol: str, capital: float, risk_pct: float, entry: float, stop: float
 
 
 @safe
-@cached(60)
+@cached(60, swr=600)
 def events() -> dict:
     return {"ok": True, "by_ccy": _hub("/api/events"), "read_at": time.time()}
 
 
 @safe
-@cached(120)
+@cached(120, swr=600)
 def consensus() -> dict:
     d = _hub("/api/desk/consensus")
     zones = [{"zone": z.get("zone"), "agreement": z.get("agreement"), "n": z.get("n_models"),
@@ -114,7 +113,7 @@ def consensus() -> dict:
 
 
 @safe
-@cached(60)
+@cached(60, swr=600)
 def thesis_alerts() -> dict:
     d = _hub("/api/theses/alerts")
     return {"ok": True, "asof": d.get("asof"),
@@ -123,7 +122,7 @@ def thesis_alerts() -> dict:
 
 
 @safe
-@cached(300)
+@cached(300, swr=600)
 def retail() -> dict:
     """Part de la foule retail longue par instrument (Hub, `/api/retail_sentiment`), telle quelle."""
     d = _hub("/api/retail_sentiment")
@@ -133,7 +132,7 @@ def retail() -> dict:
 
 
 @safe
-@cached(3600)
+@cached(3600, swr=600)
 def seasonality() -> dict:
     """Saisonnalité du mois en cours sur 10 ans (Hub, `/api/seasonality/scanner`) : moyenne, réussite, t."""
     d = _hub("/api/seasonality/scanner", timeout=20.0)
@@ -143,7 +142,7 @@ def seasonality() -> dict:
 
 
 @safe
-@cached(180)
+@cached(180, swr=600)
 def publications(days: int, categories: tuple, sort: str, limit: int = 60) -> dict:
     """Research Platform : publications d'une famille de sources (banques centrales et desks, ou fil macro)."""
     d = research._get("/mcp/papers_search", horizon_days=days, sort=sort, limit=limit, categories=list(categories))
