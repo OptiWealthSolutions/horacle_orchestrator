@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import time
@@ -22,7 +23,8 @@ async def _run(*args: str, timeout: float = 4.0) -> tuple[int, str]:
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
-        proc.kill()
+        with contextlib.suppress(ProcessLookupError):  # le process a pu finir entre le délai et le kill
+            proc.kill()
         return 124, "timeout"
     return proc.returncode or 0, out.decode(errors="replace")
 
