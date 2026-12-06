@@ -16,6 +16,7 @@ _CACHE: dict[str, tuple[float, object]] = {}
 _LOCKS: dict[str, threading.Lock] = {}
 _LOCKS_GUARD = threading.Lock()
 _REVALIDATING: set[str] = set()
+ERROR_TTL = 10.0
 
 
 def _lock_for(key: str) -> threading.Lock:
@@ -37,18 +38,26 @@ def cached(ttl: float, swr: float = 0.0):
       attendent le même calcul au lieu de le lancer deux fois.
     - `swr` (stale-while-revalidate, secondes) : passé `ttl` mais avant `ttl + swr`, la valeur périmée est
       rendue tout de suite et recalculée en tâche de fond. Une erreur n'est jamais servie périmée.
+    - Une erreur (`{"ok": False}`) ne reste en cache que `ERROR_TTL` secondes : un projet qui redémarre ne laisse
+      pas sa panne affichée pendant tout le TTL. Un recalcul de fond raté ne remplace pas la dernière valeur bonne.
     """
 
     def deco(fn):
-        def compute(key, args, kw):
+        def compute(key, args, kw, keep_good: bool = False):
             val = fn(*args, **kw)
-            _CACHE[key] = (time.monotonic(), val)
+            if _ok(val):
+                _CACHE[key] = (time.monotonic(), val)
+                return val
+            prev = _CACHE.get(key)
+            if keep_good and prev and _ok(prev[1]):
+                return prev[1]
+            _CACHE[key] = (time.monotonic() - max(0.0, ttl - ERROR_TTL), val)  # expire dans ERROR_TTL s
             return val
 
         def revalidate(key, args, kw):
             try:
                 with _lock_for(key):
-                    compute(key, args, kw)
+                    compute(key, args, kw, keep_good=True)
             except Exception:  # noqa: S110 - la valeur périmée reste servie, la prochaine demande retentera
                 pass
             finally:

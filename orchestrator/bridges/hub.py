@@ -177,7 +177,8 @@ def bias_top(n: int = 3) -> dict:
     """Zones et paires au biais le plus fort (modèle monetary_zones), valeurs du Hub telles quelles."""
     d, meta = _data("monetary_zones")
     if not d:
-        return {"ok": False, "error": f"zones monétaires : {meta.get('status') or meta.get('error')}"}
+        why = meta.get("error") or meta.get("status")  # « ConnectError » plutôt que « error »
+        return {"ok": False, "error": f"zones monétaires : {why}"}
     zkeep = ("zone", "name", "rang", "bias", "expected_return_21j", "expected_return_5j", "inflation_pct", "growth_pct",
              "employment_pct", "health_status")
     pkeep = ("pair", "base", "quote", "spread_21j_pb", "strategic_pb", "tactical_pb", "vol_21j", "conviction", "score_10", "accord")

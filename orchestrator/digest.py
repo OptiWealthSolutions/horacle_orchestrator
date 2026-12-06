@@ -4,6 +4,7 @@ paniers et stratégies du banc PropFirm. Chiffres repris tels quels (règle 7)."
 
 from __future__ import annotations
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 
@@ -13,6 +14,7 @@ from .registry import DATA_DIR
 
 DIGEST_DIR = DATA_DIR / "digests"
 N_BIAS = 3        # zones et paires au biais le plus fort
+RETRY_AFTER_S = 20  # seconde tentative des blocs en erreur (projet qui redémarre)
 N_RUNS = 8        # derniers backtests Thanos
 N_STRATS = 6      # stratégies recommandables du banc
 WINDOW_HOURS = 36  # conservé pour les anciens digests archivés
@@ -41,6 +43,13 @@ def _proplab(ov: dict, bk: dict) -> dict:
 
 def build(refresh: bool = False) -> dict:
     w = research.WINDOWS
+    jobs_fresh = {
+        "bias": lambda: hub.bias_top(N_BIAS, refresh=True),
+        "news": lambda: research.latest(w["latest_n"], w["latest_days"], refresh=True),
+        "thanos": lambda: thanos.overview(refresh=True),
+        "proplab": lambda: proplab.overview(refresh=True),
+        "baskets": lambda: proplab.baskets(refresh=True),
+    }
     jobs = {
         "bias": lambda: hub.bias_top(N_BIAS, refresh=refresh),
         "news": lambda: research.latest(w["latest_n"], w["latest_days"], refresh=refresh),
@@ -51,6 +60,14 @@ def build(refresh: bool = False) -> dict:
     with ThreadPoolExecutor(len(jobs)) as ex:
         futs = {k: ex.submit(fn) for k, fn in jobs.items()}
         r = {k: f.result() for k, f in futs.items()}
+    failed = [k for k, v in r.items() if isinstance(v, dict) and v.get("ok") is False]
+    if failed:
+        # Le digest est figé pour la journée : une panne passagère (projet qui redémarre, modèle du Hub en
+        # recalcul pendant l'actualisation) ne doit pas s'y inscrire. Une seconde tentative, sans cache.
+        time.sleep(RETRY_AFTER_S)
+        with ThreadPoolExecutor(len(failed)) as ex:
+            futs = {k: ex.submit(jobs_fresh[k]) for k in failed}
+            r.update({k: f.result() for k, f in futs.items()})
     payload = {
         "version": 2,
         "day": date.today().isoformat(),
