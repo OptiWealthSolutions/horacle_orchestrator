@@ -40,7 +40,7 @@ def _ratio(con, day: str) -> dict:
 
 
 @safe
-@cached(30)
+@cached(30, swr=300)
 def overview() -> dict:
     if not DB.exists():
         return {"ok": False, "error": f"base absente : {DB}"}

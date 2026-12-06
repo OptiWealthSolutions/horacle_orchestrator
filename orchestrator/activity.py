@@ -19,9 +19,8 @@ import time
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import httpx
-
 from . import context_engine, github_tracker, screentime, store
+from . import httpclient as httpx
 from .registry import Registry
 
 log = logging.getLogger("orchestrator.activity")

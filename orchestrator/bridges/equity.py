@@ -162,7 +162,7 @@ def _sims(ticker: str) -> list[dict]:
     return out
 
 
-@cached(600)
+@cached(600, swr=1800)
 @safe
 def note(nid: str, refresh: bool = False) -> dict:
     n = next((x for x in _manifest() if x["id"] == nid), None)

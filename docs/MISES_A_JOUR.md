@@ -4,6 +4,17 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-06
+
+- **G** — **Vitesse de l'orchestrateur** : client HTTP partagé (`orchestrator/httpclient.py`, à la place de
+  `httpx.get` qui recréait un client TLS à chaque appel : 31 statuts du Hub en parallèle 1,4 s → 45 ms) ; réponses
+  sérialisées par orjson (`orchestrator/fastjson.py`, repli FastAPI pour les types qu'orjson ne connaît pas) ; caches
+  « périmé pendant recalcul » sur les ponts lents à bouger (Hub, Research, Lab, Apply, Capitalis, Thanos, desk) ;
+  `/api/hub/models` et les listes Apply (`/api/offers`, `/api/suggestions`) mis en cache ; Sharpe glissant du moteur
+  Edge vectorisé (sortie identique) ; préchauffage des vues lentes au démarrage puis toutes les 3 min. Correctif :
+  le moteur Edge plantait sur Thanos (date OOS avec fuseau comparée à un index sans fuseau). Banc de vitesse
+  `scripts/bench.py` (mesures dans `data/bench/`). Orchestrator · `perf/orchestrateur` · Claude.
+
 ## 2026-12-04
 
 - **G** — **Learning › Apprendre : hub d'apprentissage** (`orchestrator/learn_hub.py`, tables `learn_*`, routes

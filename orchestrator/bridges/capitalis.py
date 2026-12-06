@@ -345,7 +345,7 @@ def _read_analytics(data_dir: Path) -> dict:
 
 
 @safe
-@cached(30)
+@cached(30, swr=600)
 def overview() -> dict:
     if not DATA.exists():
         return {"ok": False, "error": f"dossier absent : {DATA}"}

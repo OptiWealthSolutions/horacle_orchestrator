@@ -251,6 +251,19 @@ def _sharpe(x: np.ndarray, ppy: float = 252.0) -> float:
     return float(np.mean(x) / sd * math.sqrt(ppy)) if sd > 0 else float("nan")
 
 
+def _rolling_sharpe(x: np.ndarray, idx: pd.Index, win: int, ppy: float = 252.0) -> pd.Series:
+    """Sharpe glissant sur `win` jours, même formule que `_sharpe` appliquée fenêtre par fenêtre, mais en une
+    passe numpy (fenêtres en vue, sans copie) au lieu d'un appel Python par jour (~28 000 appels par onglet)."""
+    if len(x) < win or win < 5:
+        return pd.Series(dtype=float)
+    w = np.lib.stride_tricks.sliding_window_view(x, win)
+    sd = np.std(w, axis=1, ddof=1)
+    mu = np.mean(w, axis=1)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        sh = np.where(sd > 0, mu / sd * math.sqrt(ppy), np.nan)
+    return pd.Series(sh, index=idx[win - 1:]).dropna()
+
+
 def decay_daily(s: pd.Series, is_end: pd.Timestamp | None, ppy: float = 252.0) -> dict:
     """Usure d'une série de rendements quotidiens (jours sans position inclus à zéro)."""
     s = s.dropna().sort_index()
@@ -273,8 +286,7 @@ def decay_daily(s: pd.Series, is_end: pd.Timestamp | None, ppy: float = 252.0) -
     # Série glissante (Sharpe 1 an) pour le dessin ; la tendance se teste sur les rendements quotidiens eux-mêmes,
     # quasi indépendants, régressés sur le temps en années (le Sharpe glissant, chevauchant, gonflerait le t).
     win = 252 if n >= 2 * 252 else max(60, n // 3)
-    roll = pd.Series(x, index=idx).rolling(win, min_periods=win).apply(lambda v: _sharpe(v, ppy), raw=True)
-    rv = roll.dropna()
+    rv = _rolling_sharpe(x, idx, win, ppy)
     yrs_x = ((idx - idx.min()).days / 365.25).to_numpy(dtype=float) if n else np.array([])
     b, _a, t, _p = _ols_slope(x, yrs_x) if n >= 30 else (float("nan"),) * 4
     ref = float(np.mean(x[idx <= is_end])) if (is_end is not None and (idx <= is_end).any()) else float(np.mean(x))
@@ -435,6 +447,8 @@ def _thanos_overview() -> dict:
         s = pd.Series(ts["returns"].to_numpy(dtype=float), index=idx).groupby(idx.normalize()).sum()
         oos = r.get("oos_start")
         is_end = pd.Timestamp(oos) - pd.Timedelta(seconds=1) if oos else None
+        if is_end is not None and is_end.tz is not None:
+            is_end = is_end.tz_convert(None)  # l'index est ramené en UTC naïf juste au-dessus
         m = r.get("metrics") or {}
         rows.append({
             "id": key, "strategy": r.get("strategy"), "version": r.get("strategy_version"),

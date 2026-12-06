@@ -4,8 +4,7 @@ from __future__ import annotations
 
 import ast
 
-import httpx
-
+from .. import httpclient as httpx
 from . import cached, safe
 
 BASE = "http://127.0.0.1:8001"
@@ -48,7 +47,7 @@ def _paper(p: dict) -> dict:
 
 
 @safe
-@cached(120)
+@cached(120, swr=1800)
 def overview() -> dict:
     stats = _get("/mcp/get_stats", horizon_days=1)
     health = _get("/mcp/platform_health")
@@ -69,7 +68,7 @@ def overview() -> dict:
 
 
 @safe
-@cached(180)
+@cached(180, swr=1800)
 def top_papers(hours: int = 24, limit: int = 12) -> dict:
     days = max(1, round(hours / 24))
     d = _get("/mcp/papers_search", horizon_days=days, sort="impact", limit=limit)
@@ -77,7 +76,7 @@ def top_papers(hours: int = 24, limit: int = 12) -> dict:
 
 
 @safe
-@cached(120)
+@cached(120, swr=1800)
 def latest(limit: int = 10, days: int = 2) -> dict:
     """Dernières publications ingérées, toutes catégories, par date."""
     d = _get("/mcp/papers_search", horizon_days=days, sort="date", limit=limit)
@@ -85,7 +84,7 @@ def latest(limit: int = 10, days: int = 2) -> dict:
 
 
 @safe
-@cached(300)
+@cached(300, swr=1800)
 def institutional(days: int = 3, limit: int = 12) -> dict:
     """Publications des banques centrales, multilatérales et académiques : les « PDF » de la plateforme."""
     d = _get("/mcp/papers_search", horizon_days=days, sort="date", limit=limit,
@@ -94,7 +93,7 @@ def institutional(days: int = 3, limit: int = 12) -> dict:
 
 
 @safe
-@cached(1800)
+@cached(1800, swr=1800)
 def arxiv_latest(limit: int = 10) -> dict:
     d = _get("/mcp/quant_search", sort="date", limit=limit)
     papers = []
@@ -114,7 +113,7 @@ def arxiv_latest(limit: int = 10) -> dict:
 
 
 @safe
-@cached(600)
+@cached(600, swr=1800)
 def board(days: int = 7) -> dict:
     d = _get("/mcp/get_board", days=days)
     return {"ok": True, "global": d.get("global_indicator"),
@@ -123,7 +122,7 @@ def board(days: int = 7) -> dict:
 
 
 @safe
-@cached(600)
+@cached(600, swr=1800)
 def events(limit: int = 10) -> dict:
     d = _get("/mcp/get_events", limit=limit)
     return {"ok": True, "error": d.get("error"), "events": d.get("events", [])}
@@ -152,7 +151,7 @@ def _catalog_params(hours: int, min_score: float | None, types: str | None, zone
 
 
 @safe
-@cached(300)
+@cached(300, swr=1800)
 def articles(hours: int = CATALOG_HOURS, min_score: float | None = None, types: str | None = None,
              zone: str | None = None, collapse: bool = False) -> dict:
     """Catalogue des articles (`/mcp/articles_catalog`) : classement Qwen, type, zones, accès au texte, doublons."""

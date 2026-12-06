@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import os
 
-import httpx
 from mcp.server.fastmcp import FastMCP
+
+from . import httpclient as httpx
 
 BASE = os.environ.get("HO_URL", "http://127.0.0.1:8700")
 mcp = FastMCP("horacle-orchestrator")

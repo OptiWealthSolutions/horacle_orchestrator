@@ -13,8 +13,7 @@ import json
 import time
 from pathlib import Path
 
-import httpx
-
+from .. import httpclient as httpx
 from ..registry import DATA_DIR
 from . import cached, git_dirty, git_log, recent_files, safe
 
@@ -122,7 +121,7 @@ def _recommendation() -> dict | None:
 
 
 @safe
-@cached(120)
+@cached(120, swr=1800)
 def baskets() -> dict:
     """Paniers mesurés par le banc (plan FTMO 100K 2 étapes), plan d'achat, recommandation."""
     b, source = _banc()
@@ -133,7 +132,7 @@ def baskets() -> dict:
 
 
 @safe
-@cached(120)
+@cached(120, swr=1800)
 def fonds_propres() -> dict:
     """Paniers compte propre exportés depuis propfirm research hub (lecture seule)."""
     try:
@@ -146,7 +145,7 @@ def fonds_propres() -> dict:
 
 
 @safe
-@cached(60)
+@cached(60, swr=1800)
 def overview() -> dict:
     b, source = _banc()
     cat = (b or {}).get("catalogue") or {}

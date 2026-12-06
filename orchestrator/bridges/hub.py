@@ -4,14 +4,14 @@ et daily macro (`/api/daily_digest`). Accès admin local via `HH_LOCAL_ADMIN=1` 
 Le desk ne lit que quatre blocs du Hub : Edge Finder, ELSM, Zones monétaires, Daily Macro (`DESK_MODELS`),
 plus les thèses du Hub (`/api/theses`). Les chiffres sont repris tels quels ; seuls le tri, la coupe (top N),
 l'échantillonnage hebdomadaire des séries et le passage fraction → % (CPI, taux réel) sont faits ici.
-Caches courts (30 s) : une analyse régénérée côté Hub (Claude, Gemini) apparaît dans la vue Macro à la sonde suivante."""
+Caches courts (30 s) servis périmés pendant le recalcul (stale-while-revalidate, 10 min) : une analyse régénérée
+côté Hub (Claude, Gemini) apparaît dans la vue Macro à l'affichage suivant, sans faire attendre celui-ci."""
 
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 
-import httpx
-
+from .. import httpclient as httpx
 from . import cached, safe
 
 BASE = "http://127.0.0.1:8000"
@@ -26,6 +26,7 @@ def _get(path: str, **params):
 
 
 @safe
+@cached(60, swr=1800)
 def models() -> dict:
     lst = _get("/api/models")
 
@@ -35,7 +36,7 @@ def models() -> dict:
         except httpx.HTTPError as e:
             return {"status": "error", "ref": type(e).__name__}
 
-    with ThreadPoolExecutor(8) as ex:
+    with ThreadPoolExecutor(4) as ex:  # le Hub sert en série : au-delà de 4, les requêtes s'attendent
         sts = list(ex.map(status, lst))
     out = []
     for m, st in zip(lst, sts):
@@ -92,7 +93,7 @@ def _strip_md(s: str) -> str:
 
 
 @safe
-@cached(60)
+@cached(60, swr=600)
 def daily_macro() -> dict:
     d = _get("/api/daily_digest")
     rep = d.get("report") or {}
@@ -171,7 +172,7 @@ def _elsm(d: dict | None) -> dict | None:
 
 
 @safe
-@cached(60)
+@cached(60, swr=600)
 def bias_top(n: int = 3) -> dict:
     """Zones et paires au biais le plus fort (modèle monetary_zones), valeurs du Hub telles quelles."""
     d, meta = _data("monetary_zones")
@@ -217,7 +218,7 @@ def _zones(d: dict | None) -> dict | None:
 
 
 @safe
-@cached(30)
+@cached(30, swr=600)
 def digest(date: str | None = None) -> dict:
     """Daily macro complet, tel que la page Daily Digest du Hub l'affiche (mêmes sections, mêmes thèses)."""
     d = _get("/api/daily_digest", **({"date": date} if date else {}))
@@ -272,7 +273,7 @@ LIVE_STATUS = {"EN_COURS": 0, "EN_ATTENTE": 1}
 
 
 @safe
-@cached(30)
+@cached(30, swr=600)
 def theses() -> dict:
     """Thèses du Hub : actives d'abord (en cours, en attente), puis les plus récentes."""
     d = _get("/api/theses")
@@ -283,7 +284,7 @@ def theses() -> dict:
 
 
 @safe
-@cached(30)
+@cached(30, swr=600)
 def desk(date: str | None = None) -> dict:
     """Les blocs du desk, en parallèle ; un bloc absent n'empêche pas les autres."""
     with ThreadPoolExecutor(5) as ex:
