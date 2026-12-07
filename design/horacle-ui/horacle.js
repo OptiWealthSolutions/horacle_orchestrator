@@ -68,6 +68,7 @@
     ], apps: [{ id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] }] },
     { id: "trading", label: "Trading", children: [
       { id: "track", label: "Comptes live", sub: "MT5 du VPS", hash: "trading/track" },
+      { id: "trade_record", label: "Trade Record", sub: "FTMO réels", hash: "trading/trade_record" },
       { id: "fonds_propres", label: "Fonds propres", sub: "paniers", hash: "trading/fonds_propres" },
       { id: "edge", label: "Alpha & OOS", sub: "usure, OOS vierge", hash: "trading/edge" },
       { id: "thanos", label: "Thanos", sub: "backtests", hash: "trading/thanos" },

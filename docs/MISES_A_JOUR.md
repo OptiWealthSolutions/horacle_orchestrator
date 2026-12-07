@@ -6,6 +6,13 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-07
 
+- **A4 · E1** — **Nouvel onglet Trading › Trade Record (FTMO réels uniquement)** (`scripts/mt5_positions.py`,
+  `orchestrator/track_live.py`, `vps_positions.py`, `main.py`, `web/app.js`, `web/style.css`,
+  `tests/test_track_live.py`) : journal complet exclusif aux comptes FTMO réels (`#510350436`, `#540346868`)
+  avec prix d'entrée/sortie, points, durée, frais (commission/swap), rendement %, solde après trade, courbe
+  d'équité, synthèse par EA/symbole, filtres et mise à jour automatique dès qu'une position se ferme sur MT5.
+  Orchestrator · `main` · Gemini.
+
 - **G** — **Refonte de la section Aujourd'hui du Dashboard (2 colonnes, 4 blocs)** (`orchestrator/today.py`,
   `main.py`, `web/app.js`, `web/style.css`, `tests/test_portfolio_live.py`) : remplacement de l'ancien panneau
   surchargé (« 284 points à traiter ») par une grille compacte 2×2 : **Productivité Daily & Weekly**, **Statut des

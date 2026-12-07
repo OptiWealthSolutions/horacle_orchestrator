@@ -619,11 +619,15 @@ def compute_net_exposure(accounts_out: list[dict]) -> list[dict]:
 
 
 def _merge_trades(existing: list[dict], incoming: list[dict]) -> list[dict]:
-    by_ticket: dict[str, dict] = {}
+    by_key: dict[str, dict] = {}
     for t in existing + incoming:
-        key = str(t.get("ticket") or f"{t.get('date')}:{t.get('symbol')}:{t.get('net')}")
-        by_ticket[key] = t
-    return sorted(by_ticket.values(), key=lambda x: (int(x.get("time") or 0), str(x.get("date") or "")))[-2000:]
+        pid = t.get("position_id")
+        if pid not in (None, "", 0, "0"):
+            key = f"pos:{pid}"
+        else:
+            key = str(t.get("ticket") or f"{t.get('date')}:{t.get('symbol')}:{t.get('net')}")
+        by_key[key] = t
+    return sorted(by_key.values(), key=lambda x: (int(x.get("time") or 0), str(x.get("date") or "")))[-2000:]
 
 
 def _sync_from_vps(force: bool = False) -> None:
@@ -757,7 +761,7 @@ def import_statement(login: str, filename: str, content: str) -> dict:
 _bg_sync = threading.Event()
 
 
-def _sync_in_background() -> None:
+def _sync_in_background(*, force: bool = False) -> None:
     """Relève SSH des nœuds hors du chemin de la requête : la page s'affiche avec le dernier relevé connu."""
     if _bg_sync.is_set():
         return
@@ -765,13 +769,27 @@ def _sync_in_background() -> None:
 
     def run() -> None:
         try:
-            _sync_from_vps(force=False)
+            _sync_from_vps(force=force)
         except Exception as exc:  # un relevé raté n'empêche pas d'afficher le précédent
             log.warning("relevé VPS en tâche de fond : %s", exc)
         finally:
             _bg_sync.clear()
 
     threading.Thread(target=run, name="track-live-sync", daemon=True).start()
+
+
+def sync_background(force: bool = True) -> None:
+    """Déclenche un relevé `--history` asynchrone (ex. juste après clôture d'une position MT5)."""
+    _sync_in_background(force=force)
+
+
+def is_ftmo_real(rec: dict) -> bool:
+    """Vrai uniquement pour les comptes FTMO réels (exclut Free Trial Démo et Fond propre)."""
+    if str(rec.get("account_type") or "").strip() != "Réel":
+        return False
+    cat = str(rec.get("category") or "").lower()
+    lbl = f"{rec.get('label') or ''} {rec.get('server') or ''}".lower()
+    return cat.startswith("ftmo") or "ftmo" in lbl
 
 
 def overview(*, refresh: bool = False) -> dict:
@@ -893,4 +911,265 @@ def overview(*, refresh: bool = False) -> dict:
             "net_exposure": net_exposure,
         },
         "track_record_api": tr_base if tr_base.get("ok") else None,
+    }
+
+
+def _streaks(nets: list[float]) -> tuple[int, int]:
+    """Plus longues séries consécutives de gains (>0) et de pertes (<0)."""
+    best_w = best_l = cur_w = cur_l = 0
+    for v in nets:
+        if v > 0:
+            cur_w += 1
+            cur_l = 0
+            best_w = max(best_w, cur_w)
+        elif v < 0:
+            cur_l += 1
+            cur_w = 0
+            best_l = max(best_l, cur_l)
+    return best_w, best_l
+
+
+def trade_record(
+    *,
+    refresh: bool = False,
+    login: str = "",
+    symbol: str = "",
+    strategy: str = "",
+    outcome: str = "",
+) -> dict:
+    """Trade Record complet dédié exclusivement aux comptes FTMO réels (#510350436, #540346868…)."""
+    if refresh or (_last_fetch_ts == 0.0 and not HISTORY_PATH.exists()):
+        _sync_from_vps(force=refresh)
+    elif time.time() - _last_fetch_ts >= CACHE_TTL_S:
+        _sync_in_background(force=False)
+
+    live_state = vps_positions.state()
+    live_by_login = {str(a.get("login")): a for a in (live_state.get("accounts") or []) if a.get("login")}
+    live_nodes = {n.get("id"): n for n in (live_state.get("nodes") or []) if n.get("id")}
+
+    with _lock:
+        data = _load_store()
+    accs_store = data.get("accounts") or {}
+    magic_map = _load_magic_map()
+
+    order_keys = list(KNOWN_ACCOUNTS.keys()) + [k for k in accs_store if k not in KNOWN_ACCOUNTS]
+    real_accounts: list[dict] = []
+    all_enriched_trades: list[dict] = []
+    open_positions: list[dict] = []
+    acc_init_tot = 0.0
+    acc_bal_tot = 0.0
+    acc_eq_tot = 0.0
+
+    for k in order_keys:
+        rec = accs_store.get(k)
+        if not rec or not is_ftmo_real(rec):
+            continue
+        live_a = live_by_login.get(k)
+        nid = rec.get("node_id") or ""
+        live_node = live_nodes.get(nid)
+        if live_a is not None:
+            online = bool(live_a.get("online"))
+        elif live_node and (live_node.get("checked_at") or 0) >= (rec.get("updated_at") or 0):
+            online = False if not live_node.get("ok") else bool(rec.get("online"))
+        else:
+            online = bool(rec.get("online"))
+
+        bal = live_a.get("balance") if (live_a and live_a.get("balance") is not None) else rec.get("balance")
+        eq = live_a.get("equity") if (live_a and live_a.get("equity") is not None) else rec.get("equity")
+        pos = (live_a.get("positions") if (live_a and live_a.get("positions") is not None) else rec.get("open_positions")) or []
+        closed = sorted(rec.get("closed_trades") or [], key=lambda t: (int(t.get("time") or 0), int(t.get("ticket") or 0)))
+        init_bal = float(rec.get("initial_balance") or 100000.0)
+        cat = rec.get("category") or "ftmo_100k"
+        label = rec.get("label") or f"FTMO #{k}"
+        ccy = rec.get("currency") or "USD"
+
+        acc_metrics = compute_metrics(
+            closed,
+            initial_balance=init_bal,
+            balance=bal,
+            equity=eq,
+            imported_summary=rec.get("imported_summary"),
+            magic_map=magic_map,
+        )
+        ftmo_rules = compute_ftmo_rules(
+            closed,
+            initial_balance=init_bal,
+            balance=float(acc_metrics["balance"]),
+            equity=float(acc_metrics["equity"]),
+            category=cat,
+        )
+        real_accounts.append({
+            "login": str(rec.get("login") or k),
+            "label": label,
+            "server": rec.get("server") or "",
+            "currency": ccy,
+            "online": online,
+            "updated_at": rec.get("updated_at"),
+            "open_count": len(pos),
+            "ftmo_rules": ftmo_rules,
+            "metrics": acc_metrics,
+        })
+        acc_init_tot += init_bal
+        acc_bal_tot += float(acc_metrics["balance"])
+        acc_eq_tot += float(acc_metrics["equity"])
+
+        for p in pos:
+            open_positions.append({
+                **p,
+                "account_login": str(rec.get("login") or k),
+                "account_label": label,
+                "currency": ccy,
+                "strategy_name": resolve_strategy_label(p.get("comment"), p.get("magic"), magic_map),
+            })
+
+        running = init_bal
+        for t in closed:
+            net_v = float(t.get("net") if t.get("net") is not None else t.get("profit") or 0.0)
+            running = round(running + net_v, 2)
+            open_px = t.get("open_price")
+            close_px = t.get("close_price") if t.get("close_price") is not None else t.get("price")
+            points = t.get("points")
+            if points is None and open_px is not None and close_px is not None:
+                sgn = 1.0 if str(t.get("type") or "").upper() == "BUY" else -1.0
+                points = round((float(close_px) - float(open_px)) * sgn, 5)
+            close_ts = int(t.get("time") or 0)
+            open_ts = t.get("open_time")
+            dur_s = t.get("duration_s")
+            if dur_s is None and open_ts is not None and close_ts:
+                dur_s = max(0, close_ts - int(open_ts))
+            close_at = t.get("close_at") or (
+                datetime.fromtimestamp(close_ts).strftime("%Y-%m-%d %H:%M") if close_ts > 1_000_000_000 else str(t.get("date") or "")
+            )
+            open_at = t.get("open_at") or (
+                datetime.fromtimestamp(int(open_ts)).strftime("%Y-%m-%d %H:%M") if open_ts else None
+            )
+            all_enriched_trades.append({
+                **t,
+                "account_login": str(rec.get("login") or k),
+                "account_label": label,
+                "currency": ccy,
+                "open_price": open_px,
+                "close_price": close_px,
+                "points": points,
+                "open_at": open_at,
+                "close_at": close_at,
+                "duration_s": dur_s,
+                "profit": round(float(t.get("profit") if t.get("profit") is not None else net_v), 2),
+                "commission": round(float(t.get("commission") or 0.0), 2),
+                "swap": round(float(t.get("swap") or 0.0), 2),
+                "net": round(net_v, 2),
+                "return_pct": round(100.0 * net_v / init_bal, 3) if init_bal > 0 else None,
+                "balance_after": running,
+                "strategy_name": resolve_strategy_label(t.get("comment"), t.get("magic"), magic_map),
+            })
+
+    filter_options = {
+        "accounts": [{"login": a["login"], "label": a["label"]} for a in real_accounts],
+        "symbols": sorted({str(t.get("symbol") or "") for t in all_enriched_trades if t.get("symbol")}),
+        "strategies": sorted({str(t.get("strategy_name") or "") for t in all_enriched_trades if t.get("strategy_name")}),
+    }
+
+    # Filtrage optionnel
+    sel_login = str(login or "").strip()
+    sel_sym = str(symbol or "").strip()
+    sel_strat = str(strategy or "").strip()
+    sel_out = str(outcome or "").strip().lower()
+
+    filtered = []
+    for t in all_enriched_trades:
+        if sel_login and t["account_login"] != sel_login:
+            continue
+        if sel_sym and t.get("symbol") != sel_sym:
+            continue
+        if sel_strat and t.get("strategy_name") != sel_strat:
+            continue
+        if sel_out == "win" and float(t["net"]) <= 0:
+            continue
+        if sel_out == "loss" and float(t["net"]) >= 0:
+            continue
+        filtered.append(t)
+
+    filtered_chrono = sorted(filtered, key=lambda t: (int(t.get("time") or 0), int(t.get("ticket") or 0)))
+
+    # Capital de référence adapté si filtré sur un seul compte
+    if sel_login and not sel_sym and not sel_strat and not sel_out:
+        match_acc = next((a for a in real_accounts if a["login"] == sel_login), None)
+        ref_init = float((match_acc or {}).get("metrics", {}).get("initial_balance") or 100000.0)
+        ref_bal = float((match_acc or {}).get("metrics", {}).get("balance") or ref_init)
+        ref_eq = float((match_acc or {}).get("metrics", {}).get("equity") or ref_bal)
+    else:
+        ref_init = acc_init_tot
+        ref_bal = acc_bal_tot if not (sel_login or sel_sym or sel_strat or sel_out) else None
+        ref_eq = acc_eq_tot if not (sel_login or sel_sym or sel_strat or sel_out) else None
+
+    summary = compute_metrics(
+        filtered_chrono,
+        initial_balance=ref_init,
+        balance=ref_bal,
+        equity=ref_eq,
+        magic_map=magic_map,
+    )
+    nets = [float(t["net"]) for t in filtered_chrono]
+    max_w_str, max_l_str = _streaks(nets)
+    durs = [int(t["duration_s"]) for t in filtered_chrono if t.get("duration_s") is not None]
+    summary.update({
+        "best_trade": round(max(nets), 2) if nets else None,
+        "worst_trade": round(min(nets), 2) if nets else None,
+        "total_commission": round(sum(float(t["commission"]) for t in filtered_chrono), 2),
+        "total_swap": round(sum(float(t["swap"]) for t in filtered_chrono), 2),
+        "total_lots": round(sum(float(t.get("volume") or 0.0) for t in filtered_chrono), 2),
+        "avg_duration_s": round(sum(durs) / len(durs)) if durs else None,
+        "max_win_streak": max_w_str,
+        "max_loss_streak": max_l_str,
+    })
+
+    # Agrégation par symbole et par mois
+    by_sym_map: dict[str, dict] = {}
+    by_mon_map: dict[str, dict] = {}
+    for t in filtered_chrono:
+        sym = str(t.get("symbol") or "?")
+        srow = by_sym_map.setdefault(sym, {"symbol": sym, "trades": 0, "wins": 0, "net": 0.0, "lots": 0.0})
+        srow["trades"] += 1
+        srow["wins"] += 1 if float(t["net"]) > 0 else 0
+        srow["net"] += float(t["net"])
+        srow["lots"] += float(t.get("volume") or 0.0)
+
+        mon = str(t.get("date") or "")[:7] or "?"
+        mrow = by_mon_map.setdefault(mon, {"month": mon, "trades": 0, "wins": 0, "net": 0.0})
+        mrow["trades"] += 1
+        mrow["wins"] += 1 if float(t["net"]) > 0 else 0
+        mrow["net"] += float(t["net"])
+
+    by_symbol = [
+        {
+            "symbol": s["symbol"],
+            "trades": s["trades"],
+            "net": round(s["net"], 2),
+            "lots": round(s["lots"], 2),
+            "win_rate_pct": round(100.0 * s["wins"] / s["trades"], 1) if s["trades"] else None,
+        }
+        for s in sorted(by_sym_map.values(), key=lambda x: -x["net"])
+    ]
+    monthly_pnl = [
+        {
+            "month": m["month"],
+            "trades": m["trades"],
+            "net": round(m["net"], 2),
+            "win_rate_pct": round(100.0 * m["wins"] / m["trades"], 1) if m["trades"] else None,
+        }
+        for m in sorted(by_mon_map.values(), key=lambda x: x["month"], reverse=True)
+    ]
+
+    return {
+        "ok": True,
+        "scope": "ftmo_real",
+        "updated_at": max([float(a.get("updated_at") or 0.0) for a in real_accounts] or [time.time()]),
+        "last_closed_at": live_state.get("last_closed_at"),
+        "accounts": real_accounts,
+        "open_positions": [p for p in open_positions if not sel_login or p["account_login"] == sel_login],
+        "trades": filtered_chrono[::-1],
+        "summary": summary,
+        "by_symbol": by_symbol,
+        "monthly_pnl": monthly_pnl,
+        "filter_options": filter_options,
     }

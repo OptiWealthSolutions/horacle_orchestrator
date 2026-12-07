@@ -833,6 +833,24 @@ async def track_live_view(refresh: bool = False):
     return await asyncio.to_thread(track_live.overview, refresh=refresh)
 
 
+@app.get("/api/trading/trade-record")
+async def trading_trade_record_view(
+    refresh: bool = False,
+    login: str = "",
+    symbol: str = "",
+    strategy: str = "",
+    outcome: str = "",
+):
+    return await asyncio.to_thread(
+        track_live.trade_record,
+        refresh=refresh,
+        login=login,
+        symbol=symbol,
+        strategy=strategy,
+        outcome=outcome,
+    )
+
+
 @app.post("/api/track/live/import")
 async def track_live_import(request: Request):
     b = await _json(request)

@@ -8,14 +8,14 @@ const SECTIONS = [
   { id: "overview", label: "Dashboard" },
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk du jour avec les zones, thèses, daily et weekly macro" },
   { id: "recherche", label: "Recherche", tabs: ["veille", "alertes", "research"], scene: "research", sub: "annonces et calendrier en temps réel, boîte d'alertes, Research Platform : articles, banques centrales, arXiv" },
-  { id: "trading", label: "Trading", tabs: ["track", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
+  { id: "trading", label: "Trading", tabs: ["track", "trade_record", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, trade record FTMO réels, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["taches", "objectifs", "activity", "apply"], scene: "apply", sub: "tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
   { id: "learning", label: "Learning", tabs: ["apprendre", "polyglot"], scene: "research", sub: "hub d'apprentissage d'une idée (plan, ressources, questions, cartes), PolyGlot FR→EN/ES" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
-const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
+const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", trade_record: "Trade Record", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
   taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", apprendre: "Apprendre", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
@@ -3759,6 +3759,7 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
 
   $("#tr-refresh-btn", el).onclick = () => render({ refresh: true });
 
+  S.trdFilter = S.trdFilter || { login: "", symbol: "", strategy: "", outcome: "" };
   $("#tr-import-form", el).onsubmit = async (e) => {
     e.preventDefault();
     const fd = new FormData(e.target);
@@ -3773,6 +3774,244 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
       render();
     } catch (err) { toast(err.message, true); }
   };
+};
+
+function fmtDurSec(sec) {
+  if (sec == null || Number.isNaN(Number(sec))) return "—";
+  const s = Math.max(0, Math.round(Number(sec)));
+  if (s < 60) return `${s}s`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  const rm = m % 60;
+  if (h < 24) return rm ? `${h}h ${String(rm).padStart(2, "0")}` : `${h}h`;
+  const j = Math.floor(h / 24);
+  const rh = h % 24;
+  return rh ? `${j}j ${rh}h` : `${j}j`;
+}
+
+VIEWS.trade_record = async (el, { refresh = false } = {}) => {
+  S.trdFilter = S.trdFilter || { login: "", symbol: "", strategy: "", outcome: "" };
+  const gen = S.renderGen;
+  el.innerHTML = `<div id="v-body" class="skeleton">Chargement du Trade Record FTMO réels…</div>`;
+
+  const load = async (force = false) => {
+    const f = S.trdFilter;
+    const qs = new URLSearchParams();
+    if (force) qs.set("refresh", "1");
+    if (f.login) qs.set("login", f.login);
+    if (f.symbol) qs.set("symbol", f.symbol);
+    if (f.strategy) qs.set("strategy", f.strategy);
+    if (f.outcome) qs.set("outcome", f.outcome);
+    const q = qs.toString();
+    return api(`/api/trading/trade-record${q ? `?${q}` : ""}`);
+  };
+
+  const paint = (d) => {
+    if (gen !== S.renderGen) return;
+    const body = $("#v-body", el);
+    if (!body) return;
+    if (!d || d.ok === false) {
+      body.outerHTML = `<div id="v-body">${failed(d, "Trade Record FTMO réels")}</div>`;
+      return;
+    }
+
+    const s = d.summary || {};
+    const accs = d.accounts || [];
+    const trades = d.trades || [];
+    const openPos = d.open_positions || [];
+    const fo = d.filter_options || {};
+    const f = S.trdFilter;
+    const fees = (Number(s.total_commission) || 0) + (Number(s.total_swap) || 0);
+
+    const accCards = accs.map((a) => {
+      const m = a.metrics || {};
+      const r = a.ftmo_rules || {};
+      const on = f.login === String(a.login);
+      const retTxt = m.return_pct != null ? `${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%` : "—";
+      return `<button type="button" class="trd-acc ${on ? "on" : ""}" data-trd-login="${esc(a.login)}">
+        <div class="trd-acc-head">
+          <div><b>${esc(a.label)}</b> <span class="muted mono">#${esc(a.login)}</span></div>
+          <div><span class="badge ${a.online ? "pos" : "warn"}">${a.online ? "En ligne" : "Fermé"}</span></div>
+        </div>
+        <div class="trd-acc-num">
+          <span style="font-size:17px;font-weight:700">${num(m.equity, 2)} ${esc(a.currency)}</span>
+          <span class="${sign(m.net_profit)}"><b>${m.net_profit >= 0 ? "+" : ""}${num(m.net_profit, 2)}</b> (${esc(retTxt)})</span>
+        </div>
+        <div class="muted" style="font-size:11.5px;display:flex;justify-content:space-between;gap:8px">
+          <span>${int(m.trades_count)} trades · PF ${fmtPf(m)} · ${int(a.open_count)} pos.</span>
+          <span>Jour ${num(r.daily_loss_pct || 0, 2)}%/5% · Total ${num(r.total_loss_pct || 0, 2)}%/10%</span>
+        </div>
+      </button>`;
+    }).join("");
+
+    const statPairs = [
+      ["Gain moyen", s.avg_win != null ? `+${num(s.avg_win, 2)} USD` : "—", "pos"],
+      ["Perte moyenne", s.avg_loss != null ? `${num(s.avg_loss, 2)} USD` : "—", "neg"],
+      ["Meilleur trade", s.best_trade != null ? `${s.best_trade >= 0 ? "+" : ""}${num(s.best_trade, 2)} USD` : "—", sign(s.best_trade)],
+      ["Pire trade", s.worst_trade != null ? `${s.worst_trade >= 0 ? "+" : ""}${num(s.worst_trade, 2)} USD` : "—", sign(s.worst_trade)],
+      ["Payoff Ratio", fmtMetric(s.payoff_ratio), ""],
+      ["Expectancy", s.expectancy != null ? `${s.expectancy >= 0 ? "+" : ""}${num(s.expectancy, 2)} USD` : "—", sign(s.expectancy)],
+      ["Série gains max", s.max_win_streak != null ? `${int(s.max_win_streak)}` : "—", ""],
+      ["Série pertes max", s.max_loss_streak != null ? `${int(s.max_loss_streak)}` : "—", ""],
+      ["Durée moyenne", fmtDurSec(s.avg_duration_s), ""],
+      ["Volatilité ann.", fmtMetric(s.volatility_ann_pct, " %"), ""],
+      ["Recovery / Calmar", `${fmtMetric(s.recovery_factor)} / ${fmtMetric(s.calmar)}`, ""],
+      ["VaR 95% / CVaR (1j)", s.var_95_usd != null ? `-${num(s.var_95_usd, 0)} / -${num(s.cvar_95_usd, 0)} USD` : "—", ""],
+    ];
+
+    const openHtml = openPos.length ? card(
+      `Positions ouvertes en cours (${int(openPos.length)})`,
+      table(
+        ["Compte", "Symbole", "Sens", ">Lots", ">Entrée", ">Actuel", ">SL / TP", ">Flottant", "Stratégie (EA)"],
+        openPos.map((p) => `<tr>
+          <td><b>${esc(p.account_label)}</b></td>
+          <td><b>${esc(p.symbol)}</b></td>
+          <td><span class="badge ${/buy/i.test(p.type) ? "pos" : "neg"}">${esc(p.type)}</span></td>
+          <td class="r">${num(p.volume, 2)}</td>
+          <td class="r mono">${esc(p.price_open)}</td>
+          <td class="r mono">${esc(p.price_current)}</td>
+          <td class="r mono muted">${esc(p.sl || "—")} / ${esc(p.tp || "—")}</td>
+          <td class="r mono ${sign(p.profit)}"><b>${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)} ${esc(p.currency)}</b></td>
+          <td class="muted">${esc(p.strategy_name || "—")}</td>
+        </tr>`)
+      ),
+      { tag: "temps réel · mis à jour à la clôture" }
+    ) : "";
+
+    const stratRows = (s.strategies || []).map((st) => `<tr>
+      <td><b>${esc(st.strategy)}</b></td>
+      <td class="r">${int(st.trades)}</td>
+      <td class="r mono ${sign(st.net)}"><b>${st.net >= 0 ? "+" : ""}${num(st.net, 2)}</b></td>
+      <td class="r">${st.win_rate_pct != null ? `${num(st.win_rate_pct, 1)} %` : "—"}</td>
+      <td class="r">${st.profit_factor === "∞" ? "∞" : (st.profit_factor != null ? num(st.profit_factor, 2) : "—")}</td>
+    </tr>`);
+
+    const symRows = (d.by_symbol || []).map((sy) => `<tr>
+      <td><b>${esc(sy.symbol)}</b></td>
+      <td class="r">${int(sy.trades)}</td>
+      <td class="r">${num(sy.lots, 2)}</td>
+      <td class="r mono ${sign(sy.net)}"><b>${sy.net >= 0 ? "+" : ""}${num(sy.net, 2)}</b></td>
+      <td class="r">${sy.win_rate_pct != null ? `${num(sy.win_rate_pct, 1)} %` : "—"}</td>
+    </tr>`);
+
+    const tradeRows = trades.map((t) => {
+      const hasPx = t.open_price != null && t.close_price != null;
+      const pxCell = hasPx
+        ? `<span class="mono">${esc(t.open_price)} → ${esc(t.close_price)}</span>`
+        : `<span class="mono">${esc(t.close_price ?? "—")}</span>`;
+      const ptsCell = t.points != null ? `${t.points >= 0 ? "+" : ""}${num(t.points, Math.abs(t.points) < 10 ? 4 : 2)}` : "—";
+      const frais = (Number(t.commission) || 0) + (Number(t.swap) || 0);
+      return `<tr>
+        <td class="nowrap mono muted" title="${esc(t.open_at ? `Ouvert ${t.open_at}` : "")}">${esc(t.close_at || t.date || "—")}</td>
+        <td class="nowrap">${esc(t.account_label)}</td>
+        <td><b>${esc(t.symbol)}</b></td>
+        <td><span class="badge ${t.type === "BUY" ? "pos" : "neg"}">${esc(t.type)}</span></td>
+        <td class="r mono">${num(t.volume, 2)}</td>
+        <td class="nowrap r">${pxCell}</td>
+        <td class="r mono ${sign(t.points)}">${esc(ptsCell)}</td>
+        <td class="nowrap r muted">${esc(fmtDurSec(t.duration_s))}</td>
+        <td class="r mono ${sign(t.profit)}">${t.profit >= 0 ? "+" : ""}${num(t.profit, 2)}</td>
+        <td class="r mono muted" title="Comm. ${num(t.commission, 2)} · Swap ${num(t.swap, 2)}">${frais ? num(frais, 2) : "0,00"}</td>
+        <td class="r mono ${sign(t.net)}"><b>${t.net >= 0 ? "+" : ""}${num(t.net, 2)}</b></td>
+        <td class="r mono ${sign(t.return_pct)}">${t.return_pct != null ? `${t.return_pct >= 0 ? "+" : ""}${num(t.return_pct, 2)} %` : "—"}</td>
+        <td class="r mono muted">${num(t.balance_after, 2)}</td>
+        <td class="muted">${esc(t.strategy_name || "—")}</td>
+      </tr>`;
+    });
+
+    const filtersBar = `<div class="trd-filters">
+      <select class="input" id="trd-f-login">
+        <option value="">Tous les FTMO réels</option>
+        ${(fo.accounts || []).map((a) => `<option value="${esc(a.login)}" ${f.login === String(a.login) ? "selected" : ""}>${esc(a.label)} (#${esc(a.login)})</option>`).join("")}
+      </select>
+      <select class="input" id="trd-f-sym">
+        <option value="">Tous symboles</option>
+        ${(fo.symbols || []).map((sy) => `<option value="${esc(sy)}" ${f.symbol === sy ? "selected" : ""}>${esc(sy)}</option>`).join("")}
+      </select>
+      <select class="input" id="trd-f-strat">
+        <option value="">Toutes stratégies</option>
+        ${(fo.strategies || []).map((st) => `<option value="${esc(st)}" ${f.strategy === st ? "selected" : ""}>${esc(st)}</option>`).join("")}
+      </select>
+      <select class="input" id="trd-f-out">
+        <option value="">Tous résultats</option>
+        <option value="win" ${f.outcome === "win" ? "selected" : ""}>Gagnants uniquement</option>
+        <option value="loss" ${f.outcome === "loss" ? "selected" : ""}>Perdants uniquement</option>
+      </select>
+      ${(f.login || f.symbol || f.strategy || f.outcome) ? btn("Réinitialiser", { act: "trd-reset" }, "btn-ghost btn-sm") : ""}
+    </div>`;
+
+    body.outerHTML = `<div id="v-body">
+      <div class="card-head" style="margin:0 0 12px">
+        <span class="muted">Comptes FTMO réels uniquement (${accs.map((a) => `${esc(a.label)} #${esc(a.login)}`).join(" · ") || "—"}) · actualisé ${ago(d.updated_at)}</span>
+        <div class="card-actions">${btn("Actualiser MT5 (--history)", { act: "trd-refresh" }, "btn btn-sm btn-ghost")}</div>
+      </div>
+      <div class="trd-accs">${accCards}</div>
+      ${kpis([
+        ["Capital / Équité", `${num(s.equity, 2)} USD`, `départ ${num(s.initial_balance, 0)} · fl. ${s.floating >= 0 ? "+" : ""}${num(s.floating, 2)}`, sign(s.floating)],
+        ["Net Profit", `${s.net_profit >= 0 ? "+" : ""}${num(s.net_profit, 2)} USD`, `rendement ${s.return_pct != null ? `${s.return_pct >= 0 ? "+" : ""}${num(s.return_pct, 2)} %` : "—"}`, sign(s.net_profit)],
+        ["Trades · Win Rate", `${int(s.trades_count)}`, `${int(s.wins)} G · ${int(s.losses)} P · ${s.win_rate_pct != null ? `${num(s.win_rate_pct, 1)} %` : "—"}`],
+        ["Profit Factor", fmtPf(s), `expectancy ${s.expectancy != null ? `${s.expectancy >= 0 ? "+" : ""}${num(s.expectancy, 2)} USD` : "—"}`, sign(s.expectancy)],
+        ["Max Drawdown", s.max_dd_pct ? `-${num(s.max_dd_pct, 2)} %` : "0,00 %", `-${num(s.max_dd_usd, 2)} USD · Sharpe ${fmtMetric(s.sharpe)}`, s.max_dd_pct > 0 ? "neg" : ""],
+        ["Volume · Frais", `${num(s.total_lots, 2)} lots`, `comm. ${num(s.total_commission, 2)} · swap ${num(s.total_swap, 2)} (net ${num(fees, 2)})`],
+      ], "kpi-grid-6")}
+      <div class="grid-2">
+        ${card("Courbe d'équité · FTMO réels", renderEquitySvg(s.equity_curve, s.initial_balance, "USD"), { tag: `${int((s.equity_curve || []).length)} pts` })}
+        ${card("Statistiques détaillées", `<div class="trd-stat-grid">${statPairs.map(([k, v, cls]) => `<div class="trd-stat-row"><span>${esc(k)}</span><b class="${cls}">${esc(v)}</b></div>`).join("")}</div>`, { tag: `${int(s.trading_days)} jour(s) tradé(s)` })}
+      </div>
+      ${openHtml}
+      <div class="grid-2">
+        ${card("Performance par stratégie (EA)", table(["Stratégie", ">Trades", ">Net", ">Win %", ">PF"], stratRows, "Aucun trade."))}
+        ${card("Performance par instrument", table(["Symbole", ">Trades", ">Lots", ">Net", ">Win %"], symRows, "Aucun trade."))}
+      </div>
+      ${card(
+        `Journal des trades (${int(trades.length)})`,
+        `${filtersBar}${table(
+          ["Clôture", "Compte", "Symbole", "Sens", ">Lots", ">Ouverture → Sortie", ">Pts", ">Durée", ">Brut", ">Frais", ">Net", ">Rend.", ">Solde", "Stratégie (EA)"],
+          tradeRows,
+          "Aucun trade clôturé pour cette sélection."
+        )}`,
+        { tag: "actualisation auto à la clôture" }
+      )}
+    </div>`;
+
+    el.querySelectorAll("[data-trd-login]").forEach((b) => {
+      b.onclick = () => {
+        S.trdFilter.login = S.trdFilter.login === b.dataset.trdLogin ? "" : b.dataset.trdLogin;
+        load().then(paint);
+      };
+    });
+    const bindSel = (id, key) => {
+      const sel = $(id, el);
+      if (sel) sel.onchange = () => { S.trdFilter[key] = sel.value; load().then(paint); };
+    };
+    bindSel("#trd-f-login", "login");
+    bindSel("#trd-f-sym", "symbol");
+    bindSel("#trd-f-strat", "strategy");
+    bindSel("#trd-f-out", "outcome");
+    const resetBtn = $('[data-act="trd-reset"]', el);
+    if (resetBtn) resetBtn.onclick = () => { S.trdFilter = { login: "", symbol: "", strategy: "", outcome: "" }; load().then(paint); };
+    const refBtn = $('[data-act="trd-refresh"]', el);
+    if (refBtn) refBtn.onclick = async () => { refBtn.disabled = true; try { paint(await load(true)); toast("Trade Record actualisé depuis MT5"); } catch (e) { toast(e.message, true); } };
+  };
+
+  let d = await load(refresh);
+  paint(d);
+  let stamp = JSON.stringify([d.updated_at, d.last_closed_at, (d.trades || []).length, (d.open_positions || []).length, (d.summary || {}).equity]);
+  S.timers.push(setInterval(async () => {
+    if (document.hidden || S.tab !== "trading" || S.secTab.trading !== "trade_record") return;
+    try {
+      const nd = await load(false);
+      const ns = JSON.stringify([nd.updated_at, nd.last_closed_at, (nd.trades || []).length, (nd.open_positions || []).length, (nd.summary || {}).equity]);
+      if (ns !== stamp) {
+        stamp = ns;
+        d = nd;
+        const y = window.scrollY;
+        paint(nd);
+        window.scrollTo(0, y);
+      }
+    } catch { /* orchestrateur occupé */ }
+  }, 15000));
 };
 
 // ── Investissement : Allocations, Monte Carlo, Positions & Veille hebdo ─────
@@ -7338,11 +7577,23 @@ async function pollVpsPositions() {
     const tickets = new Set(pos.map(uid));
     if (S.vpsPosTickets) {
       const opened = pos.filter((p) => !S.vpsPosTickets.has(uid(p)));
+      const closed = [...S.vpsPosTickets].filter((k) => !tickets.has(k));
       if (opened.length) {
         toast(`VPS MT5 : ${opened.length} nouvelle(s) position(s) (${opened.map((p) => `[${p.account_label || p.node_id}] ${p.symbol} ${p.type}`).join(", ")})`);
       }
+      if (closed.length || (d.last_closed_at && d.last_closed_at !== S.vpsLastClosedAt)) {
+        apiClear();
+        if (closed.length) toast(`Position MT5 clôturée (${closed.length}) — Trade Record actualisé`);
+        if (S.tab === "trading" && ["trade_record", "track"].includes(S.secTab.trading)) {
+          render();
+          setTimeout(() => { apiClear(); if (S.tab === "trading" && ["trade_record", "track"].includes(S.secTab.trading)) render(); }, 4000);
+        } else if (S.tab === "overview") {
+          loadToday();
+        }
+      }
     }
     S.vpsPosTickets = tickets;
+    S.vpsLastClosedAt = d.last_closed_at || S.vpsLastClosedAt || null;
     if (!pos.length) S.stGlobal.vps = null;
     else {
       const totalPnl = pos.reduce((s, p) => s + (Number(p.profit) || 0), 0);

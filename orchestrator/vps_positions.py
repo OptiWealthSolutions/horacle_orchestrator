@@ -71,6 +71,7 @@ _ssh_fail_streak: dict[str, int] = {}
 _last_summary_date: str = ""
 _tg_offset: int | None = None
 _mute_until: float = 0.0
+_last_closed_at: float | None = None
 _lock = threading.Lock()
 
 
@@ -278,13 +279,14 @@ if (-not (Test-Path $script)) {
 
 
 def _auto_deploy_probe_script(cfg: dict) -> bool:
-    """Pousse `scripts/mt5_positions.py` vers le VPS distant via SCP si absent."""
+    """Pousse `scripts/mt5_positions.py` vers le VPS distant via SCP."""
     if not LOCAL_PROBE_SCRIPT.is_file():
         return False
     try:
         mk = vps.build_ssh_argv(cfg, _ps_encoded("New-Item -ItemType Directory -Force -Path 'C:\\HoracleVPS\\scripts' | Out-Null"))
         subprocess.run(mk, capture_output=True, timeout=15, check=False)
-        scp_argv = vps.build_scp_argv(cfg, str(LOCAL_PROBE_SCRIPT), r"C:\HoracleVPS\scripts\mt5_positions.py", upload=True)
+        target = vps._target_spec(cfg)
+        scp_argv = vps.build_scp_argv(cfg, str(LOCAL_PROBE_SCRIPT), f"{target}:C:/HoracleVPS/scripts/mt5_positions.py")
         res = subprocess.run(scp_argv, capture_output=True, timeout=20, check=False)
         return res.returncode == 0
     except Exception:
@@ -829,7 +831,7 @@ def _ticket_uid(p: dict) -> str:
 
 def check(notify: bool = True, *, due_only: bool = False) -> dict:
     """Sonde les nœuds VPS actifs (ou uniquement ceux arrivés à échéance si `due_only=True`)."""
-    global _known_tickets
+    global _known_tickets, _last_closed_at
     nodes = load_nodes()
     now_ts = time.time()
     enabled_nodes = [n for n in nodes if n.get("enabled")]
@@ -957,9 +959,17 @@ def check(notify: bool = True, *, due_only: bool = False) -> dict:
                         lines.append(f"Équité cumulée : {tot_eq:,.2f} $".replace(",", " "))
                         send_telegram("\n".join(lines))
             if closed_uids:
+                with _lock:
+                    _last_closed_at = time.time()
                 msg = f"{len(closed_uids)} position(s) MT5 clôturée(s) · reste {len(all_positions)} ouverte(s)"
                 log.info("[VPS POS] %s", msg)
                 store.log_event("vps_positions", "closed", True, msg[:400])
+                try:
+                    from . import track_live
+
+                    track_live.sync_background(force=True)
+                except Exception as exc:
+                    log.debug("sync track_live après clôture : %s", exc)
                 if notify:
                     tg_cfg = load_telegram_config()
                     if tg_cfg["enabled"] and tg_cfg["notify_close"] and not _is_muted():
@@ -988,6 +998,7 @@ def state() -> dict:
             "totals": dict(_state["totals"]),
             "thermal": {k: dict(v) for k, v in _node_thermal.items()},
             "alerts": dict(_alerts),
+            "last_closed_at": _last_closed_at,
             "error": _state["error"],
         }
 

@@ -139,33 +139,95 @@ def probe_instance(mt5, exe_path: str | None, *, include_history: bool = False) 
         history_block = None
         if include_history:
             all_deals = mt5.history_deals_get(datetime(2023, 1, 1), now) or ()
+            try:
+                all_orders = mt5.history_orders_get(datetime(2023, 1, 1), now) or ()
+            except Exception:
+                all_orders = ()
+            sl_tp_by_pos: dict[int, tuple[float | None, float | None]] = {}
+            for o in all_orders:
+                pid_o = int(getattr(o, "position_id", 0) or 0)
+                if not pid_o:
+                    continue
+                cur_sl, cur_tp = sl_tp_by_pos.get(pid_o, (None, None))
+                osl = float(getattr(o, "sl", 0.0) or 0.0)
+                otp = float(getattr(o, "tp", 0.0) or 0.0)
+                sl_tp_by_pos[pid_o] = (
+                    osl if osl > 0 else cur_sl,
+                    otp if otp > 0 else cur_tp,
+                )
+
             deposits = 0.0
             first_deposit = None
-            closed_trades = []
+            by_pos: dict[int, list] = {}
             for d in all_deals:
                 if d.type == 2:
                     amt = float(d.profit)
                     if first_deposit is None and amt > 0:
                         first_deposit = amt
                     deposits += amt
-                elif d.type in (0, 1) and d.entry in (1, 2):
-                    net = float(d.profit) + float(d.swap) + float(d.commission)
-                    closed_trades.append({
-                        "ticket": int(d.ticket),
-                        "position_id": int(getattr(d, "position_id", 0) or 0),
-                        "symbol": d.symbol,
-                        "type": "BUY" if d.type == 0 else "SELL",
-                        "volume": float(d.volume),
-                        "price": float(d.price),
-                        "profit": round(float(d.profit), 2),
-                        "swap": round(float(d.swap), 2),
-                        "commission": round(float(d.commission), 2),
-                        "net": round(net, 2),
-                        "magic": int(d.magic),
-                        "comment": d.comment or "",
-                        "time": int(d.time),
-                        "date": datetime.fromtimestamp(int(d.time)).strftime("%Y-%m-%d"),
-                    })
+                elif d.type in (0, 1):
+                    pid = int(getattr(d, "position_id", 0) or 0) or int(d.ticket)
+                    by_pos.setdefault(pid, []).append(d)
+
+            closed_trades = []
+            for pid, p_deals in by_pos.items():
+                p_deals.sort(key=lambda x: (int(x.time), int(x.ticket)))
+                in_deals = [x for x in p_deals if x.entry in (0, 2)]
+                out_deals = [x for x in p_deals if x.entry in (1, 2, 3)]
+                if not out_deals:
+                    continue
+                if in_deals:
+                    direction = "BUY" if in_deals[0].type == 0 else "SELL"
+                    vol_in = sum(float(x.volume) for x in in_deals)
+                    open_price = round(sum(float(x.price) * float(x.volume) for x in in_deals) / vol_in, 5) if vol_in > 0 else float(in_deals[0].price)
+                    open_time = min(int(x.time) for x in in_deals)
+                    open_at = datetime.fromtimestamp(open_time).strftime("%Y-%m-%d %H:%M")
+                else:
+                    direction = "BUY" if out_deals[0].type == 1 else "SELL"
+                    open_price = None
+                    open_time = None
+                    open_at = None
+
+                vol_out = sum(float(x.volume) for x in out_deals)
+                close_price = round(sum(float(x.price) * float(x.volume) for x in out_deals) / vol_out, 5) if vol_out > 0 else float(out_deals[-1].price)
+                close_time = max(int(x.time) for x in out_deals)
+                duration_s = max(0, close_time - open_time) if open_time is not None else None
+                gross = sum(float(x.profit) for x in p_deals)
+                swap = sum(float(x.swap) for x in p_deals)
+                comm = sum(float(x.commission) for x in p_deals)
+                net = gross + swap + comm
+                points = round((close_price - open_price) * (1.0 if direction == "BUY" else -1.0), 5) if open_price is not None else None
+                sl_v, tp_v = sl_tp_by_pos.get(pid, (None, None))
+                magic = next((int(x.magic) for x in p_deals if int(getattr(x, "magic", 0) or 0) != 0), 0)
+                comment = next(((x.comment or "").strip() for x in in_deals + out_deals if (x.comment or "").strip()), "")
+                last_out = out_deals[-1]
+                closed_trades.append({
+                    "ticket": int(last_out.ticket),
+                    "position_id": pid,
+                    "symbol": last_out.symbol,
+                    "type": direction,
+                    "volume": round(vol_out, 4),
+                    "price": close_price,
+                    "open_price": open_price,
+                    "close_price": close_price,
+                    "points": points,
+                    "sl": sl_v,
+                    "tp": tp_v,
+                    "profit": round(gross, 2),
+                    "swap": round(swap, 2),
+                    "commission": round(comm, 2),
+                    "net": round(net, 2),
+                    "magic": magic,
+                    "comment": comment,
+                    "open_time": open_time,
+                    "open_at": open_at,
+                    "time": close_time,
+                    "close_at": datetime.fromtimestamp(close_time).strftime("%Y-%m-%d %H:%M"),
+                    "duration_s": duration_s,
+                    "date": datetime.fromtimestamp(close_time).strftime("%Y-%m-%d"),
+                })
+
+            closed_trades.sort(key=lambda t: (int(t["time"]), int(t["ticket"])))
             history_block = {
                 "initial_balance": round(first_deposit, 2) if first_deposit is not None else None,
                 "net_deposits": round(deposits, 2),
