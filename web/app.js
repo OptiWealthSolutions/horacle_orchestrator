@@ -7371,22 +7371,43 @@ function agBlankDraft(dateIso, startTime = "09:00", endTime = "10:00") {
   };
 }
 
+function agSubjectMeta(o) {
+  const title = String(o.title || "").toUpperCase();
+  const subj = String(o.subject || "").toUpperCase();
+  if (/^\[EXAM|^\s*EXAMEN\b/.test(title) || subj.startsWith("EXAMEN")) return { badge: "EXM", tone: "exam" };
+  if (o.category === "TRADING") return { badge: "TRD", tone: "red" };
+  if (o.category === "REVISION" && !/FAV\s*A4/.test(title)) return { badge: "ANK", tone: "anki" };
+  if (/\[CLIM/.test(title) || subj.startsWith("CLIMATE")) return { badge: "CLM", tone: "clim" };
+  if (/\[ECO/.test(title) || subj.startsWith("ECONOMETRICS")) return { badge: "ECO", tone: "eco" };
+  if (/\[FAV/.test(title) || subj.startsWith("FAV")) return { badge: "FAV", tone: "fav" };
+  if (/ANKI/.test(title)) return { badge: "ANK", tone: "anki" };
+  if (o.category === "QUANT") return { badge: "QNT", tone: "fav" };
+  if (o.category === "EDHEC") return { badge: "ECO", tone: "eco" };
+  return { badge: "PRS", tone: "perso" };
+}
+
 function agOccCard(o, selKey) {
   const key = o.occurrence_id || `${o.id}:${o.occurrence_date}`;
   const isDone = o.status === "DONE";
   const timeTxt = o.all_day ? "journée" : `${o.start_time}–${o.end_time}`;
-  const recTxt = o.is_recurring ? `<span class="ag-rec-tag" title="${esc(AG_REC[o.recurrence_type] || o.recurrence_type)}">rép.</span>` : "";
-  const prio = o.priority === "HIGH" ? `<span class="ag-prio-dot" title="Priorité haute"></span>` : "";
+  const meta = agSubjectMeta(o);
   const cl = o.checklist || [];
-  const clTxt = cl.length ? ` · ${cl.filter((x) => x.done).length}/${cl.length}` : "";
-  return `<div class="ag-ev cat-${esc(o.category)}${isDone ? " done" : ""}${selKey === key ? " sel" : ""}"
+  const clDone = cl.filter((x) => x.done).length;
+  const clPct = cl.length ? Math.round((clDone / cl.length) * 100) : 0;
+  const isRun = AG_TIMER && AG_TIMER.eventId === o.id && AG_TIMER.occDate === o.occurrence_date && AG_TIMER.running;
+  const durMin = o.duration_min || (o.all_day ? 60 : Math.max(15, agMin(o.end_time) - agMin(o.start_time)));
+  return `<div class="ag-ev tone-${meta.tone}${isRun ? " running" : ""}${isDone ? " done" : ""}${selKey === key ? " sel" : ""}"
       draggable="true" data-ag-ev="${o.id}" data-occ="${esc(o.occurrence_date)}">
     <div class="ag-ev-top">
-      <span>${prio}${esc(timeTxt)} ${recTxt}</span>
-      <button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}" title="Marquer fait / à faire">${isDone ? "✓" : ""}</button>
+      <span><span class="ag-time-pill">${esc(timeTxt)}</span><span class="ag-subj-badge">${esc(meta.badge)}</span></span>
+      <span style="display:inline-flex;gap:3px;align-items:center">
+        ${!isDone ? `<button type="button" class="ag-play-mini${isRun ? " on" : ""}" data-ag="timer-start" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}" data-min="${durMin}" title="Lancer chrono ${durMin} min">▶</button>` : ""}
+        <button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}" title="Marquer fait / à faire">${isDone ? "✓" : ""}</button>
+      </span>
     </div>
     <div class="ag-ev-t" title="${esc(o.title)}">${esc(o.title)}</div>
-    ${o.subject || clTxt ? `<div class="ag-ev-sub" title="${esc(o.subject)}">${esc(o.subject || "")}${esc(clTxt)}</div>` : ""}
+    <div class="ag-ev-sub"><span>${esc(o.subject || o.location || "")}</span>${cl.length ? `<span class="ag-cl-cnt mono ${clDone === cl.length ? "pos" : ""}">${clDone}/${cl.length}✓</span>` : ""}</div>
+    ${cl.length ? `<div class="ag-ev-prog${clDone === cl.length ? " full" : ""}"><i style="width:${clPct}%"></i></div>` : ""}
   </div>`;
 }
 
@@ -7480,13 +7501,18 @@ function agTimeGrid(occurrences, days, today, selKey) {
       const lPct = o._col * wPct;
       const key = o.occurrence_id || `${o.id}:${o.occurrence_date}`;
       const isDone = o.status === "DONE";
+      const meta = agSubjectMeta(o);
+      const cl = o.checklist || [];
+      const clDone = cl.filter((x) => x.done).length;
+      const isRun = AG_TIMER && AG_TIMER.eventId === o.id && AG_TIMER.occDate === o.occurrence_date && AG_TIMER.running;
       const chkBtn = `<button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}">${isDone ? "✓" : ""}</button>`;
+      const timeHead = days.length === 1 ? `${o.start_time}–${o.end_time}` : o.start_time;
       const inner = isShort
-        ? `<span class="ag-tg-st">${esc(o.start_time)}</span><span class="ag-ev-t">${esc(o.title)}</span>${chkBtn}`
-        : `<div class="ag-ev-top"><span>${esc(o.start_time)}–${esc(o.end_time)}${o.is_recurring ? " · r" : ""}</span>${chkBtn}</div>
-           <div class="ag-ev-t">${esc(o.title)}</div>
-           ${height >= 64 && o.subject ? `<div class="ag-ev-sub">${esc(o.subject)}</div>` : ""}`;
-      return `<div class="ag-tg-block cat-${esc(o.category)}${isShort ? " short" : ""}${isDone ? " done" : ""}${selKey === key ? " sel" : ""}"
+        ? `<span class="ag-time-pill">${esc(o.start_time)}</span><span class="ag-ev-t">${esc(o.title)}</span>${chkBtn}`
+        : `<div class="ag-ev-top"><span><span class="ag-time-pill">${esc(timeHead)}</span><span class="ag-subj-badge">${esc(meta.badge)}</span></span>${chkBtn}</div>
+           <div class="ag-ev-t${height < 58 ? " line1" : ""}">${esc(o.title)}</div>
+           ${height >= 64 ? `<div class="ag-ev-sub"><span>${esc(o.subject || "")}</span>${cl.length ? `<span class="ag-cl-cnt mono">${clDone}/${cl.length}✓</span>` : ""}</div>` : ""}`;
+      return `<div class="ag-tg-block tone-${meta.tone}${isRun ? " running" : ""}${isShort ? " short" : ""}${isDone ? " done" : ""}${selKey === key ? " sel" : ""}"
           draggable="true" data-ag-ev="${o.id}" data-occ="${esc(o.occurrence_date)}"
           style="top:${top}px;height:${height}px;left:calc(${lPct}% + 2px);width:calc(${wPct}% - 4px)"
           title="${esc(`${o.start_time}–${o.end_time} · ${o.title}`)}">${inner}</div>`;
@@ -7536,11 +7562,12 @@ function agListView(occurrences, today, selKey) {
       ${list.map((o) => {
         const key = o.occurrence_id || `${o.id}:${o.occurrence_date}`;
         const isDone = o.status === "DONE";
+        const meta = agSubjectMeta(o);
         const timeTxt = o.all_day ? "Toute la journée" : `${o.start_time} – ${o.end_time}`;
         return `<div class="ag-list-row${isDone ? " done" : ""}${selKey === key ? " sel" : ""}" data-ag-ev="${o.id}" data-occ="${esc(o.occurrence_date)}">
           <button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}">${isDone ? "✓" : ""}</button>
-          <span class="mono muted">${esc(timeTxt)}</span>
-          <span class="badge ${o.category === "TRADING" ? "neg" : o.category === "EDHEC" ? "pos" : o.category === "QUANT" ? "warn" : ""}">${esc(AG_CAT[o.category] || o.category)}</span>
+          <span class="ag-time-pill">${esc(timeTxt)}</span>
+          <span class="ag-subj-badge">${esc(meta.badge)}</span>
           <div style="min-width:0">
             <div><b>${esc(o.title)}</b> ${o.is_recurring ? `<span class="badge">rép. · ${esc(AG_REC[o.recurrence_type] || o.recurrence_type)}</span>` : ""} ${o.priority === "HIGH" ? `<span class="badge neg">prioritaire</span>` : ""}</div>
             ${o.subject || o.location || o.notes ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc([o.subject, o.location, o.notes].filter(Boolean).join(" · "))}</div>` : ""}
@@ -7571,11 +7598,11 @@ function agTimerHtml(ev) {
       ${isThis
         ? `<div style="display:flex;align-items:center;gap:6px">
             <span class="ag-timer-clock" id="ag-timer-clock">${agFmtClock(agTimerElapsedMs() / 1000)}</span>
-            ${btn(AG_TIMER.running ? "Pause" : "Reprendre", { ag: "timer-pause" }, "btn-ghost btn-xs")}
-            ${btn("Terminer", { ag: "timer-stop", id: ev.id, occ }, "btn btn-xs")}
+            ${btn(AG_TIMER.running ? "Pause" : "Reprendre", { ag: "timer-pause" }, AG_TIMER.running ? "btn-ghost btn-xs" : "btn ag-btn-amber btn-xs")}
+            ${btn("Terminer", { ag: "timer-stop", id: ev.id, occ }, "btn ag-btn-emerald btn-xs")}
           </div>`
         : `<div style="display:flex;align-items:center;gap:6px">
-            ${btn(`Lancer ${int(durMin)}m`, { ag: "timer-start", id: ev.id, occ, min: durMin }, "btn btn-xs")}
+            ${btn(`▶ Lancer ${int(durMin)}m`, { ag: "timer-start", id: ev.id, occ, min: durMin }, "btn ag-btn-primary btn-xs")}
           </div>`}
     </div>
     <div class="ag-timer-manual">
@@ -7583,7 +7610,7 @@ function agTimerHtml(ev) {
       <input class="input mono" type="number" min="1" max="720" placeholder="${int(Math.max(15, elapsedMin || durMin))}" data-ag-manual-min>
       <span>min</span>
       ${btn("Logguer", { ag: "timer-log", id: ev.id, occ }, "btn-ghost btn-xs")}
-      ${btn("+ Fait", { ag: "timer-log", id: ev.id, occ, done: "1" }, "btn-ghost btn-xs")}
+      ${btn("+ Fait", { ag: "timer-log", id: ev.id, occ, done: "1" }, "btn ag-btn-emerald btn-xs")}
     </div>
   </div>`;
 }
@@ -7609,7 +7636,7 @@ function agChecklistHtml(ev, st) {
 
   return `<div class="ag-cl">
     <div class="ag-cl-hd"><span>Objectifs de la séance</span><span>${int(done.length)}/${int(cl.length)} faits${cl.length ? ` (${pctDone}%)` : ""}</span></div>
-    ${cl.length ? `<div class="ag-cl-prog"><i style="width:${pctDone}%"></i></div>` : ""}
+    ${cl.length ? `<div class="ag-cl-prog${pctDone === 100 ? " full" : ""}"><i style="width:${pctDone}%"></i></div>` : ""}
     ${open.length ? `<ul class="ag-cl-list">${open.map(row).join("")}</ul>` : (cl.length ? `<div class="pos" style="font-size:11.5px;font-weight:600">Toutes les étapes de la séance sont cochées.</div>` : `<div class="muted" style="font-size:11.5px">Aucune case à cocher encore.</div>`)}
     ${done.length ? `<button type="button" class="ag-cl-done-btn" data-ag="cl-toggle-done">${st.showDoneCl ? `▾ Masquer ${done.length} action(s) terminée(s)` : `▸ Afficher ${done.length} action(s) terminée(s)`}</button>
       ${st.showDoneCl ? `<ul class="ag-cl-list">${done.map(row).join("")}</ul>` : ""}` : ""}
@@ -7637,7 +7664,7 @@ function agEfficiencyHtml(eff, occs) {
 function agEditorHtml(ev, subjects, { inline = false, today = "", st = null } = {}) {
   if (!ev) {
     return inline ? "" : `<aside class="ag-editor">
-      <div class="ag-ed-head"><h4>Session &amp; Éditeur</h4>${btn("+ Nouveau", { ag: "new" }, "btn btn-xs")}</div>
+      <div class="ag-ed-head"><h4>Session &amp; Éditeur</h4>${btn("+ Nouveau", { ag: "new" }, "btn ag-btn-primary btn-xs")}</div>
       <p class="muted" style="font-size:12.5px;margin:0">Cliquer sur une séance pour lancer le chrono Focus, cocher la todo list ou modifier date, horaire et récurrence.</p>
       <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">
         ${btn("Nouvelle révision EDHEC (1h30)", { ag: "preset-edhec" }, "btn-ghost btn-sm")}
@@ -7762,21 +7789,29 @@ function agHtml(mode, st) {
     </div>
     <div class="ag-bar-grp">
       <div class="seg">${viewModes.map(([k, l]) => `<button type="button" data-ag="view" data-view="${k}" class="${st.view === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
-      ${btn("+ Événement", { ag: "new" }, "btn btn-xs")}
+      ${btn("+ Événement", { ag: "new" }, "btn ag-btn-primary btn-xs")}
       ${mode === "page" ? `${btn("Importer Horacle OS / Learning", { ag: "import" }, "btn-ghost btn-xs")}
         <a class="btn btn-ghost btn-xs" href="/api/agenda/ics?start=${esc(d.start || "")}&amp;end=${esc(d.end || "")}">.ics</a>` : ""}
     </div>
   </div>`;
 
+  const catDots = { REVISION: "anki", EDHEC: "eco", QUANT: "fav", TRADING: "exam", PERSO: "" };
   const filters = `<div class="ag-filters">
     <div class="ag-cats">
       <button type="button" class="ag-cat-btn${!st.cat ? " on" : ""}" data-ag="cat" data-cat="">Tous</button>
-      ${Object.entries(AG_CAT).map(([k, l]) => `<button type="button" class="ag-cat-btn${st.cat === k ? " on" : ""}" data-ag="cat" data-cat="${k}">${esc(l)}</button>`).join("")}
+      ${Object.entries(AG_CAT).map(([k, l]) => `<button type="button" class="ag-cat-btn${st.cat === k ? " on" : ""}" data-ag="cat" data-cat="${k}">${catDots[k] ? `<i class="ag-dot ${catDots[k]}"></i>` : ""}${esc(l)}</button>`).join("")}
     </div>
     <div class="ag-bar-grp">
       <input class="input ag-search" data-ag-search placeholder="Filtrer titre, matière…" value="${esc(st.q || "")}">
       <label class="ag-chk-lbl"><input type="checkbox" data-ag-hidedone ${st.hideDone ? "checked" : ""}> Masquer faits</label>
     </div>
+  </div>
+  <div class="ag-legend">
+    <span><i class="ag-dot eco"></i>Econometrics</span>
+    <span><i class="ag-dot fav"></i>FAV / Quant</span>
+    <span><i class="ag-dot clim"></i>Climate Finance</span>
+    <span><i class="ag-dot anki"></i>Anki / Révision</span>
+    <span><i class="ag-dot exam"></i>Jour J / Trading</span>
   </div>`;
 
   if (mode === "dash") {
