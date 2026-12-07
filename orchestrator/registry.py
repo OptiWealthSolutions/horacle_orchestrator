@@ -55,6 +55,7 @@ class Service:
     role: str = ""
     shot: str = ""  # URL à photographier pour la tuile (défaut : open)
     static: bool = False  # sert des fichiers statiques : une modification du code ne demande pas de relance
+    enabled: bool = True  # false : service désactivé (non sondé, non démarrable)
 
     @property
     def is_core(self) -> bool:

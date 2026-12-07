@@ -292,3 +292,45 @@ def test_research_articles_csv_timeout_disconnect_and_refused_never_raise(sim, m
     monkeypatch.setattr(research, "BASE", _closed_port_url())
     res_conn = research.articles_csv()
     assert res_conn["ok"] is False and res_conn["error"]
+
+
+def test_unified_macro_merges_hub_consensus_and_research_facts(monkeypatch):
+    from orchestrator.bridges import desk
+
+    monkeypatch.setattr(desk, "consensus", lambda refresh=False: {
+        "ok": True,
+        "asof": "2026-12-07",
+        "regime": {"label": "Calme", "prob_calme": 0.85},
+        "zones": [
+            {
+                "zone": "USD",
+                "agreement": "bullish",
+                "n": 2,
+                "dirs": [1, 1],
+                "signals": [{"model": "elsm", "direction": 1, "score": 0.42}, {"model": "monetary_zones", "direction": 1, "expected_return_21j": 110}],
+            }
+        ],
+    })
+    monkeypatch.setattr(research, "macro_board", lambda days=14, refresh=False: {
+        "ok": True,
+        "window_days": days,
+        "facts_in_window": 2,
+        "rows": [
+            {"zone": "USD", "indicator": "other_minor", "unit": "%", "last_actual": {"value": 1.0, "period": "Q4"}},
+            {"zone": "USD", "indicator": "cpi_yoy", "unit": "%", "last_actual": {"value": 2.7, "period": "Nov", "url": "https://example.org/cpi"}, "surprise": 0.1},
+        ],
+    })
+
+    res = desk.unified_macro(days=14)
+    assert res["ok"] is True and res["hub_ok"] is True and res["research_ok"] is True
+    usd = next(z for z in res["zones"] if z["zone"] == "USD")
+    assert usd["agreement"] == "bullish"
+    assert len(usd["signals"]) == 2
+    assert usd["facts"][0]["indicator"] == "cpi_yoy"
+
+    # Dégradation gracieuse si Research est hors ligne
+    monkeypatch.setattr(research, "macro_board", lambda days=14, refresh=False: {"ok": False, "error": "ConnectError"})
+    deg = desk.unified_macro(days=14, refresh=True)
+    assert deg["ok"] is True and deg["hub_ok"] is True and deg["research_ok"] is False
+    assert deg["research_error"] == "ConnectError"
+

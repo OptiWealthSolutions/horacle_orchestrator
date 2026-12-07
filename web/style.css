@@ -1553,3 +1553,15 @@ details.card.tr-volet[open] > summary.card-head .card-title::before { content: "
 .tr-volet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; margin-left: auto; }
 .tr-volet-stat { font-variant-numeric: tabular-nums; white-space: nowrap; }
 details.card.tr-volet .tr-volet-body > .card:last-child { margin-bottom: 0; }
+.tr-ftmo-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-bottom: 14px; }
+@media (max-width: 900px) { .tr-ftmo-grid { grid-template-columns: minmax(0, 1fr); } }
+.tr-ftmo-box { border: 1px solid var(--line); padding: 10px 12px; background: var(--bg); }
+.tr-ftmo-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin-bottom: 4px; }
+.tr-ftmo-val { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 6px; }
+.tr-ftmo-bar { height: 6px; background: var(--line2); position: relative; overflow: hidden; margin-bottom: 5px; }
+.tr-ftmo-fill { height: 100%; background: var(--ink); }
+.tr-ftmo-fill.warn { background: var(--warn); }
+.tr-ftmo-fill.neg { background: var(--neg); }
+.tr-ftmo-fill.pos { background: var(--pos); }
+.tr-ftmo-sub { font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.tr-eq-svg { width: 100%; height: 130px; display: block; border: 1px solid var(--line2); background: var(--bg); }

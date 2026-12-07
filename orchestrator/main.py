@@ -135,6 +135,9 @@ async def _sampler() -> None:
             # sauvegarde quotidienne des bases (lecture seule), à partir de backup_hour ou au réveil du Mac
             if datetime.now().hour >= REG.backup_hour and not backups.has_today():
                 await _backup_once("automatique")
+            # vérification hebdomadaire d'intégrité complète des archives (.db.gz -> integrity_check + SHA-256)
+            if not PREVIEW and backups.needs_verify() and not _backup_lock.locked():
+                await _verify_backups_once("hebdomadaire")
             # actualisation commune (07:00, 12:00, 20:00) : rattrape le dernier créneau échu non fait
             slot = refresh.due_slot(REG.refresh_hours)
             if slot and not PREVIEW and slot != refresh.last_slot() and not _refresh_lock.locked():
@@ -179,6 +182,21 @@ async def _backup_once(why: str) -> dict:
     store.log_event("backup", "run", not bad, f"{why} · {len(m['results']) - len(bad)}/{len(m['results'])} bases"
                     + (" · échecs : " + ", ".join(f"{r['id']} ({r.get('error')})" for r in bad) if bad else ""))
     return m
+
+
+async def _verify_backups_once(why: str) -> dict:
+    if _backup_lock.locked():
+        return {"busy": "sauvegarde ou vérification déjà en cours"}
+    async with _backup_lock:
+        v = await asyncio.to_thread(backups.verify_latest, REG)
+    res = v.get("results") or []
+    bad = [r for r in res if not r.get("ok")]
+    ok = bool(v.get("ok"))
+    detail = f"{why} ({v.get('day', '—')}) · {len(res) - len(bad)}/{len(res)} intégrité OK"
+    if not ok:
+        detail += " · " + (v.get("error") or ", ".join(f"{r['id']} ({r.get('error')})" for r in bad))
+    store.log_event("backup", "verify", ok, detail)
+    return v
 
 
 async def _freshness_loop():
@@ -244,7 +262,7 @@ def _prewarm_views() -> list:
     """Vues en lecture seule dont le calcul est mis en cache (ponts `@cached`, Edge) : appelées comme les routes
     les appellent, pour tomber sur les mêmes clés de cache. Rien qui écrive (pas de PolyGlot, ni d'Aujourd'hui)."""
     return [
-        thanos_view, proplab_view, proplab_baskets, proplab_fonds_propres, hub_view, hub_models_view, desk_view,
+        thanos_view, proplab_view, proplab_baskets, proplab_fonds_propres, hub_view, hub_models_view, desk_view, macro_unified_view,
         research_view, research_articles, apply_view, capitalis_view, live_calendar, activity_view, os_view,
         lambda: edge.overview(False), apply_reminder._fetch_all_offers, apply_reminder._fetch_suggestions,
     ]
@@ -382,8 +400,8 @@ async def ecosystem():
         ds = (_drift or {}).get("services", {})
         for s in REG.by_project(p.id):
             svcs.append({"id": s.id, "name": s.name, "kind": s.kind, "control": s.control, "port": s.port,
-                         "open": s.open, "label": s.label, "role": s.role, "status": st.get(s.id), "history": hist.get(s.id),
-                         "drift": ds.get(s.id)})
+                         "open": s.open, "label": s.label, "role": s.role, "enabled": s.enabled,
+                         "status": st.get(s.id), "history": hist.get(s.id), "drift": ds.get(s.id)})
         projects.append({"id": p.id, "name": p.name, "tagline": p.tagline, "path": p.path, "repo": p.repo,
                          "branch": p.branch, "services": svcs,
                          "drift": {k: dp.get(k) for k in ("level", "branch", "expected", "dirty", "issues")} if dp else None})
@@ -486,6 +504,11 @@ def hub_refresh_all():
 @app.get("/api/desk")
 def desk_view(refresh: bool = False):
     return desk.overview(refresh=refresh)
+
+
+@app.get("/api/macro/unified")
+def macro_unified_view(days: int = 14, refresh: bool = False):
+    return desk.unified_macro(days=max(1, min(days, 90)), refresh=refresh)
 
 
 @app.get("/api/desk/plan", response_class=PlainTextResponse)
@@ -1487,6 +1510,30 @@ def activity_rule_delete(rule_id: int):
     return {"ok": True}
 
 
+@app.post("/api/activity/block-reclassify")
+async def activity_block_reclassify(request: Request):
+    b = await _json(request)
+    day_s = str(b.get("day") or "").strip()
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", day_s):
+        raise HTTPException(400, "day attendu au format AAAA-MM-JJ")
+    try:
+        start_ts = float(b.get("start_ts"))
+        end_ts = float(b.get("end_ts"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "start_ts et end_ts numériques attendus")
+    if end_ts < start_ts:
+        raise HTTPException(400, "end_ts doit être >= start_ts")
+    project = str(b.get("project") or "").strip()
+    if not project:
+        raise HTTPException(400, "project requis")
+    kind = str(b.get("kind") or activity.project_meta(project)["kind"]).strip().upper()
+    if kind not in ("VALUE", "WASTE", "NEUTRAL"):
+        raise HTTPException(400, "kind : VALUE | WASTE | NEUTRAL")
+    res = store.upsert_activity_override(day_s, start_ts, end_ts, project, kind)
+    activity_bridge.invalidate()
+    return {"ok": True, **res}
+
+
 @app.post("/api/activity/open-settings")
 async def activity_open_settings(request: Request):
     b = await _json(request)
@@ -1919,6 +1966,14 @@ async def backups_run():
     if "busy" in m:
         raise HTTPException(409, m["busy"])
     return {"ok": all(r.get("ok") for r in m["results"]), "manifest": m}
+
+
+@app.post("/api/backups/verify")
+async def backups_verify():
+    v = await _verify_backups_once("manuelle")
+    if "busy" in v:
+        raise HTTPException(409, v["busy"])
+    return {"ok": bool(v.get("ok")), "verify": v}
 
 
 # ── code : écarts, journal des modifications, ECOSYSTEM.md ─────────────────

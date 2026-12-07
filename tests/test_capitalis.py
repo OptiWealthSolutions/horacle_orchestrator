@@ -18,7 +18,7 @@ def test_registry_contains_capitalis():
     reg = registry.load()
     assert "capitalis" in reg.projects
     p = reg.projects["capitalis"]
-    assert p.branch == "feat/sector-composite-scorer"
+    assert p.branch == "main"
     assert "capitalis-api" in reg.services
     assert "capitalis-web" in reg.services
     assert reg.services["capitalis-api"].port == 8003

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 import subprocess
 import threading
 import time
@@ -75,6 +76,115 @@ KNOWN_ACCOUNTS: dict[str, dict] = {
 
 _lock = threading.Lock()
 _last_fetch_ts = 0.0
+_magic_lock = threading.Lock()
+_magic_cache: tuple[float, dict[int, str]] | None = None
+_MAGIC_CACHE_TTL_S = 300.0
+
+EA_ROOT = Path.home() / "Projets" / "propfirm research hub" / "research" / "ea"
+STRATEGIES_YAML = Path.home() / "Projets" / "Horacle Track Record" / "config" / "strategies.yaml"
+
+_FALLBACK_MAGIC_MAP: dict[int, str] = {
+    70953: "SES_70953_GER40",
+    95241: "Horacle_V8_Nasdaq_Cassure_Retest_M5",
+    95242: "Horacle_V8_Nasdaq_Canal_ATR_H1",
+    95243: "Horacle_V8_Or_Heikin_H4H1_Cassure_M15",
+    95261: "Horacle_V11_Nasdaq_Overnight_Bias_M5",
+    95262: "Horacle_V11_Or_Cassure_Ouverture_NY_M5",
+    95263: "Horacle_V11_DAX_Cassure_Ouverture_Londres_M5",
+}
+
+
+def _load_magic_map(
+    *,
+    ea_root: Path | None = None,
+    strategies_yaml: Path | None = None,
+    force: bool = False,
+) -> dict[int, str]:
+    """Résout magic number → nom d'EA (lecture seule : .mq5, REGLAGES/LISEZMOI.md, strategies.yaml)."""
+    global _magic_cache
+    use_default = ea_root is None and strategies_yaml is None
+    now = time.time()
+    if use_default and not force:
+        with _magic_lock:
+            if _magic_cache and (now - _magic_cache[0]) < _MAGIC_CACHE_TTL_S:
+                return dict(_magic_cache[1])
+
+    mapping = dict(_FALLBACK_MAGIC_MAP)
+    root_ea = ea_root or EA_ROOT
+    yml_path = strategies_yaml or STRATEGIES_YAML
+
+    if root_ea.is_dir():
+        for mq5 in root_ea.rglob("*.mq5"):
+            try:
+                txt = mq5.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            m = re.search(r"input\s+(?:ulong|long|int)\s+InpMagic\s*=\s*(\d+)", txt)
+            if m:
+                mapping[int(m.group(1))] = mq5.stem
+
+        for doc_name in ("REGLAGES.md", "LISEZMOI.md"):
+            for md in root_ea.glob(f"*/{doc_name}"):
+                try:
+                    lines = md.read_text(encoding="utf-8", errors="ignore").splitlines()
+                except OSError:
+                    continue
+                for line in lines:
+                    if "|" not in line:
+                        continue
+                    m_name = re.search(r"\b(Horacle_[A-Za-z0-9_]+)\b", line)
+                    if not m_name:
+                        continue
+                    m_num = re.search(r"(?:^|\||\s|`|\*\*)(\d{4,7})(?:$|\||\s|`|\*\*)", line)
+                    if m_num:
+                        mapping[int(m_num.group(1))] = m_name.group(1)
+
+    if yml_path.is_file():
+        try:
+            import yaml
+
+            parsed = yaml.safe_load(yml_path.read_text(encoding="utf-8")) or {}
+            strats = parsed.get("strategies") if isinstance(parsed, dict) else None
+            if isinstance(strats, dict):
+                for k, v in strats.items():
+                    try:
+                        mg = int(k)
+                    except (TypeError, ValueError):
+                        continue
+                    name = v.get("name") if isinstance(v, dict) else (str(v) if v else None)
+                    if name:
+                        mapping[mg] = str(name).strip()
+        except Exception as exc:
+            log.debug("lecture strategies.yaml ignorée : %s", exc)
+
+    if use_default:
+        with _magic_lock:
+            _magic_cache = (now, dict(mapping))
+    return mapping
+
+
+def resolve_strategy_label(
+    comment: str | None,
+    magic: int | str | None,
+    magic_map: dict[int, str] | None = None,
+) -> str:
+    """Résout le libellé lisible d'une stratégie (nom EA prioritaire sur commentaire/magic brut)."""
+    mg_int: int | None = None
+    if magic not in (None, "", 0, "0"):
+        try:
+            mg_int = int(magic)
+        except (TypeError, ValueError):
+            mg_int = None
+    if mg_int and magic_map and mg_int in magic_map:
+        return magic_map[mg_int]
+    c = str(comment or "").strip()
+    if c:
+        return c
+    if mg_int:
+        return f"magic:{mg_int}"
+    if magic not in (None, "", 0, "0"):
+        return f"magic:{magic}"
+    return "Manuel"
 
 
 def _load_store() -> dict:
@@ -148,6 +258,7 @@ def compute_metrics(
     balance: float | None = None,
     equity: float | None = None,
     imported_summary: dict | None = None,
+    magic_map: dict[int, str] | None = None,
 ) -> dict:
     """Calcule toutes les métriques quantitatives (PF, Sharpe, Sortino, VaR, CVaR, Max DD)."""
     ordered = sorted(trades, key=lambda t: (int(t.get("time") or 0), str(t.get("date") or "")))
@@ -205,6 +316,30 @@ def compute_metrics(
     max_dd_usd = round(max_dd_usd, 2)
     max_dd_pct = round(max_dd_pct, 2)
     recovery = round(net_profit / max_dd_usd, 2) if max_dd_usd > 0 else None
+
+    # Courbe d'équité quotidienne (pour le graphe SVG, 80 points max)
+    daily_trade_pnl: dict[str, float] = defaultdict(float)
+    for t, net_v in zip(ordered, nets):
+        d_tr = str(t.get("date") or "")[:10] or "?"
+        daily_trade_pnl[d_tr] += net_v
+    eq_points: list[dict] = []
+    if initial_balance > 0 or daily_trade_pnl:
+        run_eq = initial_balance if initial_balance > 0 else 0.0
+        eq_peak = run_eq
+        first_d = min(daily_trade_pnl) if daily_trade_pnl else "Départ"
+        eq_points.append({"date": first_d, "equity": round(run_eq, 2), "dd_pct": 0.0})
+        for d_tr in sorted(daily_trade_pnl):
+            run_eq += daily_trade_pnl[d_tr]
+            eq_peak = max(eq_peak, run_eq)
+            dd_p = round(100.0 * max(0.0, eq_peak - run_eq) / eq_peak, 2) if eq_peak > 0 else 0.0
+            eq_points.append({"date": d_tr, "equity": round(run_eq, 2), "dd_pct": dd_p})
+        if equity is not None and abs(cur_eq - run_eq) > 1e-6:
+            eq_peak = max(eq_peak, cur_eq)
+            dd_p = round(100.0 * max(0.0, eq_peak - cur_eq) / eq_peak, 2) if eq_peak > 0 else 0.0
+            eq_points.append({"date": "Live", "equity": round(cur_eq, 2), "dd_pct": dd_p})
+        if len(eq_points) > 80:
+            step = (len(eq_points) - 1) / 79.0
+            eq_points = [eq_points[round(i * step)] for i in range(79)] + [eq_points[-1]]
 
     # Rendements journaliers pour Sharpe, Sortino, Calmar, Volatilité & VaR
     daily_pnl: dict[str, float] = defaultdict(float)
@@ -293,13 +428,10 @@ def compute_metrics(
         if imported_summary.get("total_trades") is not None:
             n = int(imported_summary["total_trades"])
 
-    # Ventilation par stratégie (commentaire EA ou magic)
+    # Ventilation par stratégie (EA résolu via magic, commentaire ou magic brut)
     by_strat_raw: dict[str, list[float]] = defaultdict(list)
     for t, net_v in zip(ordered, nets):
-        label = str(t.get("comment") or "").strip()
-        if not label:
-            mg = t.get("magic")
-            label = f"magic:{mg}" if mg else "Manuel"
+        label = resolve_strategy_label(t.get("comment"), t.get("magic"), magic_map)
         by_strat_raw[label].append(net_v)
 
     strategies = []
@@ -351,7 +483,139 @@ def compute_metrics(
         "cvar_95_pct": cvar_95_pct,
         "cvar_95_usd": cvar_95_usd,
         "strategies": strategies,
+        "equity_curve": eq_points,
     }
+
+
+def compute_ftmo_rules(
+    closed: list[dict],
+    *,
+    initial_balance: float,
+    balance: float,
+    equity: float,
+    category: str,
+    today_str: str | None = None,
+) -> dict | None:
+    """Calcule les jauges FTMO (perte jour 5%, perte totale 10%, objectif 10% sur challenge)."""
+    if category not in ("ftmo_100k", "ftmo_trial", "ftmo") or initial_balance <= 0:
+        return None
+    today = today_str or datetime.now().date().isoformat()
+    floating = round(equity - balance, 2)
+    daily_realized = sum(
+        float(t.get("net") if t.get("net") is not None else t.get("profit") or 0.0)
+        for t in closed
+        if str(t.get("date") or "")[:10] == today
+    )
+    daily_pnl = round(daily_realized + floating, 2)
+    daily_limit_usd = round(initial_balance * 0.05, 2)
+    daily_loss_pct = round(max(0.0, -daily_pnl / initial_balance * 100.0), 2)
+    daily_remaining_usd = round(max(0.0, daily_limit_usd + min(0.0, daily_pnl)), 2)
+
+    total_limit_usd = round(initial_balance * 0.10, 2)
+    total_draw_usd = max(0.0, initial_balance - equity)
+    total_loss_pct = round(total_draw_usd / initial_balance * 100.0, 2)
+    total_remaining_usd = round(max(0.0, total_limit_usd - total_draw_usd), 2)
+
+    profit_target_pct = 10.0
+    target_applicable = category == "ftmo_trial"
+    profit_pct = round((equity - initial_balance) / initial_balance * 100.0, 2)
+
+    alerts: list[dict] = []
+    if daily_loss_pct >= 5.0:
+        alerts.append({"level": "breach", "message": f"Limite perte jour dépassée ({daily_loss_pct:.2f}% / 5%)"})
+    elif daily_loss_pct >= 4.0:
+        alerts.append({"level": "danger", "message": f"Perte jour critique ({daily_loss_pct:.2f}% / 5%)"})
+    elif daily_loss_pct >= 3.0:
+        alerts.append({"level": "warn", "message": f"Attention perte jour ({daily_loss_pct:.2f}% / 5%)"})
+
+    if total_loss_pct >= 10.0:
+        alerts.append({"level": "breach", "message": f"Limite perte totale dépassée ({total_loss_pct:.2f}% / 10%)"})
+    elif total_loss_pct >= 8.0:
+        alerts.append({"level": "danger", "message": f"Perte totale critique ({total_loss_pct:.2f}% / 10%)"})
+    elif total_loss_pct >= 6.0:
+        alerts.append({"level": "warn", "message": f"Attention perte totale ({total_loss_pct:.2f}% / 10%)"})
+
+    levels = {a["level"] for a in alerts}
+    status = "breach" if "breach" in levels else ("danger" if "danger" in levels else ("warn" if "warn" in levels else "ok"))
+    return {
+        "max_daily_loss_pct": 5.0,
+        "max_total_loss_pct": 10.0,
+        "profit_target_pct": profit_target_pct,
+        "target_applicable": target_applicable,
+        "daily_pnl": daily_pnl,
+        "daily_loss_pct": daily_loss_pct,
+        "daily_limit_usd": daily_limit_usd,
+        "daily_remaining_usd": daily_remaining_usd,
+        "total_loss_pct": total_loss_pct,
+        "total_limit_usd": total_limit_usd,
+        "total_remaining_usd": total_remaining_usd,
+        "profit_pct": profit_pct,
+        "alerts": alerts,
+        "status": status,
+    }
+
+
+def compute_net_exposure(accounts_out: list[dict]) -> list[dict]:
+    """Agrège les positions ouvertes multi-comptes par symbole et signale les cumuls dans le même sens."""
+    grouped: dict[str, dict] = {}
+    for acc in accounts_out:
+        label = str(acc.get("label") or acc.get("login") or "")
+        for p in acc.get("open_positions") or []:
+            sym = str(p.get("symbol") or "").strip()
+            if not sym:
+                continue
+            vol = float(p.get("volume") or 0.0)
+            ptype = str(p.get("type") or "").upper()
+            is_buy = ptype in ("BUY", "0", "LONG")
+            g = grouped.setdefault(
+                sym,
+                {
+                    "symbol": sym,
+                    "long_lots": 0.0,
+                    "short_lots": 0.0,
+                    "positions_count": 0,
+                    "floating_pnl": 0.0,
+                    "accounts": set(),
+                    "buy_accounts": set(),
+                    "sell_accounts": set(),
+                },
+            )
+            if is_buy:
+                g["long_lots"] += vol
+                g["buy_accounts"].add(label)
+            else:
+                g["short_lots"] += vol
+                g["sell_accounts"].add(label)
+            g["positions_count"] += 1
+            g["floating_pnl"] += float(p.get("profit") or 0.0)
+            g["accounts"].add(label)
+
+    out: list[dict] = []
+    for sym, g in grouped.items():
+        net_lots = round(g["long_lots"] - g["short_lots"], 2)
+        if net_lots > 1e-6:
+            direction = "LONG"
+            same_dir = len(g["buy_accounts"])
+        elif net_lots < -1e-6:
+            direction = "SHORT"
+            same_dir = len(g["sell_accounts"])
+        else:
+            direction = "NEUTRE"
+            same_dir = 0
+        warning = f"Cumul {direction} sur {same_dir} comptes" if same_dir >= 2 else None
+        out.append({
+            "symbol": sym,
+            "direction": direction,
+            "net_lots": net_lots,
+            "long_lots": round(g["long_lots"], 2),
+            "short_lots": round(g["short_lots"], 2),
+            "positions_count": g["positions_count"],
+            "accounts": sorted(g["accounts"]),
+            "floating_pnl": round(g["floating_pnl"], 2),
+            "warning": warning,
+        })
+    out.sort(key=lambda x: (-abs(x["net_lots"]), x["symbol"]))
+    return out
 
 
 def _merge_trades(existing: list[dict], incoming: list[dict]) -> list[dict]:
@@ -529,6 +793,7 @@ def overview(*, refresh: bool = False) -> dict:
     accs_store = data.get("accounts") or {}
 
     # Fusionne l'état live 60s (équité, positions en cours) sur les comptes en cache
+    magic_map = _load_magic_map()
     accounts_out: list[dict] = []
     all_trades: list[dict] = []
     total_init = 0.0
@@ -555,6 +820,7 @@ def overview(*, refresh: bool = False) -> dict:
         open_pos = (live_a.get("positions") if (live_a and live_a.get("positions") is not None) else rec.get("open_positions")) or []
         closed = rec.get("closed_trades") or []
         init_bal = float(rec.get("initial_balance") or 0.0)
+        cat = rec.get("category") or "other"
 
         metrics = compute_metrics(
             closed,
@@ -562,19 +828,36 @@ def overview(*, refresh: bool = False) -> dict:
             balance=bal,
             equity=eq,
             imported_summary=rec.get("imported_summary"),
+            magic_map=magic_map,
+        )
+        annot_pos = [
+            {**p, "strategy_name": resolve_strategy_label(p.get("comment"), p.get("magic"), magic_map)}
+            for p in open_pos
+        ]
+        annot_recent = [
+            {**t, "strategy_name": resolve_strategy_label(t.get("comment"), t.get("magic"), magic_map)}
+            for t in closed[-20:][::-1]
+        ]
+        ftmo_rules = compute_ftmo_rules(
+            closed,
+            initial_balance=init_bal,
+            balance=float(metrics["balance"]),
+            equity=float(metrics["equity"]),
+            category=cat,
         )
         accounts_out.append({
             "login": rec.get("login") or k,
             "label": rec.get("label") or k,
-            "category": rec.get("category") or "other",
+            "category": cat,
             "server": rec.get("server") or "",
             "account_type": rec.get("account_type") or "Démo",
             "currency": rec.get("currency") or "USD",
             "node_id": rec.get("node_id") or "",
             "online": online,
             "updated_at": rec.get("updated_at"),
-            "open_positions": open_pos,
-            "recent_trades": closed[-20:][::-1],
+            "open_positions": annot_pos,
+            "recent_trades": annot_recent,
+            "ftmo_rules": ftmo_rules,
             "metrics": metrics,
         })
 
@@ -591,7 +874,9 @@ def overview(*, refresh: bool = False) -> dict:
         initial_balance=total_init,
         balance=total_bal,
         equity=total_eq,
+        magic_map=magic_map,
     )
+    net_exposure = compute_net_exposure(accounts_out)
 
     # Lecture optionnelle de Horacle Track Record (:8840) pour compatibilité
     tr_base = track.overview()
@@ -605,6 +890,7 @@ def overview(*, refresh: bool = False) -> dict:
             "online_count": sum(1 for a in accounts_out if a["online"]),
             "open_positions_count": total_open_pos,
             "metrics": global_metrics,
+            "net_exposure": net_exposure,
         },
         "track_record_api": tr_base if tr_base.get("ok") else None,
     }

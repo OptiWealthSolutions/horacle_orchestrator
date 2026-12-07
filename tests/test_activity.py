@@ -403,6 +403,10 @@ def test_context_engine_attribution_and_privacy(env, tmp_path, monkeypatch):
     monkeypatch.setattr(context_engine, "ZEN_PROFILES_DIR", tmp_path / "zen_prof")
     monkeypatch.setattr(context_engine, "BRAVE_PROFILES_DIR", tmp_path / "no_brave")
     monkeypatch.setattr(context_engine, "CLAUDE_PROJECTS_DIR", tmp_path / "claude_proj")
+    monkeypatch.setattr(context_engine, "CLAUDE_DESKTOP_SESSIONS_DIR", tmp_path / "no_cd")
+    monkeypatch.setattr(context_engine, "ANTIGRAVITY_DB", tmp_path / "no_ag.db")
+    monkeypatch.setattr(context_engine, "ANTIGRAVITY_BRAIN_DIR", tmp_path / "no_ag_brain")
+    monkeypatch.setattr(context_engine, "SPOTLIGHT_ENABLED", False)
 
     commits = [
         {"project": "proplab", "at": now - 4500, "day": today, "agent": "gemini", "branch": "live-ftmo", "subject": "Add MQL5 parity test", "files": 2, "insertions": 40, "deletions": 5},
@@ -495,3 +499,171 @@ def test_brave_context_attribution_and_screentime_label(env, tmp_path, monkeypat
     assert edhec_row is not None and edhec_row["total_s"] == 1800
     assert "EDHEC / Études" in edhec_row["topics"]
     assert "private-distraction" not in json.dumps(d)
+
+
+def test_antigravity_turns_browser_dwell_and_temporal_smoothing(env, tmp_path, monkeypatch):
+    reg = registry.load()
+    base_dt = datetime.now().replace(hour=9, minute=0, second=0, microsecond=0)
+    today = base_dt.strftime("%Y-%m-%d")
+    t0 = base_dt.timestamp()
+
+    # 1. Antigravity DB + transcript avec salves distinctes : EDHEC vs Orchestrator (avec FTMO dans le titre)
+    ag_db = tmp_path / "conversation_summaries.db"
+    con = sqlite3.connect(ag_db)
+    con.execute("""
+        CREATE TABLE conversation_summaries (
+            conversation_id TEXT PRIMARY KEY,
+            title TEXT,
+            workspace_uris TEXT,
+            last_modified_time TEXT,
+            last_user_input_time TEXT
+        )
+    """)
+    con.execute(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)",
+        (
+            "conv-edhec",
+            "Financial Analysis And Valuation Revision",
+            '["file:///Users/x/Documents/EDHEC"]',
+            datetime.fromtimestamp(t0 + 4800).isoformat(),
+            datetime.fromtimestamp(t0 + 4700).isoformat(),
+        ),
+    )
+    con.execute(
+        "INSERT INTO conversation_summaries VALUES (?, ?, ?, ?, ?)",
+        (
+            "conv-orch",
+            "[Orchestrator] Comptes live FTMO & suivi Brave",
+            '["file:///Users/x/Projets/Horacle%20Orchestrator"]',
+            datetime.fromtimestamp(t0 + 6000).isoformat(),
+            datetime.fromtimestamp(t0 + 5900).isoformat(),
+        ),
+    )
+    con.commit()
+    con.close()
+
+    # 2. Brave avec 1 vidéo YouTube EDHEC (classée edhec par titre sans fuite) + lecture silencieuse 15 min
+    def _chrome_us(ts_unix: float) -> int:
+        return int((ts_unix + context_engine._CHROME_EPOCH_OFFSET) * 1_000_000)
+
+    brave_def = tmp_path / "brave_prof" / "Default"
+    brave_def.mkdir(parents=True)
+    bdb = brave_def / "History"
+    bcon = sqlite3.connect(bdb)
+    bcon.executescript("""
+        CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT);
+        CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER);
+    """)
+    bcon.execute("INSERT INTO urls VALUES (1, 'https://www.youtube.com/watch?v=edu1', 'Linear Regression Econometrics Lecture 2')")
+    bcon.execute("INSERT INTO visits VALUES (1, 1, ?)", (_chrome_us(t0 + 2700),))
+    bcon.commit()
+    bcon.close()
+
+    monkeypatch.setattr(context_engine, "ANTIGRAVITY_DB", ag_db)
+    monkeypatch.setattr(context_engine, "ANTIGRAVITY_BRAIN_DIR", tmp_path / "no_ag_brain")
+    monkeypatch.setattr(context_engine, "ZEN_PROFILES_DIR", tmp_path / "no_zen")
+    monkeypatch.setattr(context_engine, "BRAVE_PROFILES_DIR", tmp_path / "brave_prof")
+    monkeypatch.setattr(context_engine, "CLAUDE_PROJECTS_DIR", tmp_path / "no_claude")
+    monkeypatch.setattr(context_engine, "CLAUDE_DESKTOP_SESSIONS_DIR", tmp_path / "no_claude_desk")
+    monkeypatch.setattr(context_engine, "SPOTLIGHT_ENABLED", False)
+    monkeypatch.setattr(github_tracker, "local_git_activity", lambda _r, days=30: [])
+    monkeypatch.setattr(github_tracker, "summary", lambda _r, days=30, refresh=False: {
+        "ok": True, "owner": "OptiWealthSolutions", "remote_ok": False, "remote_error": "", "fetched_at": "",
+        "total_commits": 0, "total_insertions": 0, "total_deletions": 0, "total_prs_merged": 0, "total_prs_open": 0,
+        "streak_days": 0, "by_project": {}, "daily": [], "repos": [], "recent_commits": [], "recent_prs": [],
+    })
+
+    # Simulation d'une vraie session : Preview (20m EDHEC) -> Claude Desktop (25m sans titre, historiquement stocké 'orchestrator' sans rule_id) -> Brave lecture silencieuse (10m)
+    for i in range(20):
+        store.add_activity_sample(t0 + i * 60, today, 60, "mac_live", "Mac", "com.apple.Preview", "Preview", "", "edhec", "VALUE")
+    for i in range(20, 45):
+        store.add_activity_sample(t0 + i * 60, today, 60, "mac_live", "Mac", "com.anthropic.claudefordesktop", "Claude", "", "orchestrator", "VALUE")
+    for i in range(45, 55):
+        store.add_activity_sample(t0 + i * 60, today, 60, "mac_live", "Mac", "com.brave.Browser", "Brave Browser", "", "unclassified", "VALUE")
+    # 5 min Antigravity sur EDHEC + 5 min Antigravity sur Orchestrator (FTMO)
+    for i in range(78, 83):
+        store.add_activity_sample(t0 + i * 60, today, 60, "mac_live", "Mac", "com.google.antigravity", "Antigravity", "", "unclassified", "VALUE")
+    for i in range(98, 103):
+        store.add_activity_sample(t0 + i * 60, today, 60, "mac_live", "Mac", "com.google.antigravity", "Antigravity", "", "unclassified", "VALUE")
+
+    d = activity.dashboard(reg, period="today", day=today, os_db_path=tmp_path / "no_os.db", sync_screentime=False)
+    by_p = {p["id"]: p for p in d["projects"]}
+
+    # Claude Desktop entre Preview et Brave lecture doit être lissé en EDHEC (55m continu -> Deep Work >= 45m !)
+    # + les 5m Antigravity EDHEC = 60m = 3600s
+    assert by_p["edhec"]["total_s"] == 3600
+    assert by_p["edhec"]["deep_work_s"] >= 2700
+    assert by_p["orchestrator"]["total_s"] == 300  # seulement les 5m sur [Orchestrator] Comptes live FTMO
+    assert "proplab" not in by_p
+    assert "Linear Regression Econometrics Lecture 2" not in json.dumps(d)
+
+
+def test_block_reclassify_and_native_deliverables(env, monkeypatch, tmp_path):
+    from orchestrator import learn_hub, perso
+
+    reg = registry.load()
+    today = datetime.now().strftime("%Y-%m-%d")
+    base_dt = datetime.strptime(f"{today} 11:00", "%Y-%m-%d %H:%M")
+    t0 = base_dt.timestamp()
+
+    # 1. Échantillons Brave multi-projets par défaut
+    for i in range(15):
+        store.add_activity_sample(t0 + i * 60, today, 60, "mac_live", "Mac", "com.brave.Browser", "Brave Browser", "", "unclassified", "VALUE")
+
+    # 2. Livrables natifs orchestrator.db (learn_cards + polyglot_evaluations + perso_tasks)
+    learn_hub._con().close()
+    perso._con().close()
+    with store._connect() as con:
+        con.execute("INSERT INTO learn_topics(title, domain, status, created_at, updated_at) VALUES ('Finance', 'edhec', 'EN_COURS', ?, ?)", (today, today))
+        tid = con.execute("SELECT last_insert_rowid()").fetchone()[0]
+        con.execute("INSERT INTO learn_cards(topic_id, front, back, due, reps, last_review, created_at) VALUES (?, 'CAPM?', 'Beta', ?, 1, ?, ?)", (tid, today, f"{today}T10:00:00Z", today))
+        con.execute("INSERT INTO polyglot_evaluations(article_id, lang, oral_score, written_score, day_key, created_at) VALUES (1, 'en', 8, 8, ?, ?)", (today, f"{today}T10:05:00Z"))
+        con.execute("INSERT INTO perso_tasks(title, quadrant, context, status, created_at, updated_at, completed_at) VALUES ('Revoir cours EDHEC', 'Q1', 'EDHEC', 'DONE', ?, ?, ?)", (today, today, f"{today}T10:10:00Z"))
+
+    # 3. API block-reclassify doit surcharger même un bundle multi-projets
+    monkeypatch.setattr(activity, "_LAST_ST_STATUS", {"ok": True, "permission_required": False, "devices": ["Mac"]})
+    monkeypatch.setattr(activity, "_LAST_ST_SYNC_TS", time.time())
+    monkeypatch.setattr(context_engine, "ANTIGRAVITY_DB", tmp_path / "no_ag.db")
+    monkeypatch.setattr(context_engine, "ANTIGRAVITY_BRAIN_DIR", tmp_path / "no_ag_brain")
+    monkeypatch.setattr(context_engine, "ZEN_PROFILES_DIR", tmp_path / "no_zen")
+    monkeypatch.setattr(context_engine, "BRAVE_PROFILES_DIR", tmp_path / "no_brave")
+    monkeypatch.setattr(context_engine, "CLAUDE_PROJECTS_DIR", tmp_path / "no_claude")
+    monkeypatch.setattr(context_engine, "CLAUDE_DESKTOP_SESSIONS_DIR", tmp_path / "no_cd")
+    monkeypatch.setattr(context_engine, "SPOTLIGHT_ENABLED", False)
+    monkeypatch.setattr(activity, "ANKI_DESKTOP_ROOT", tmp_path / "no_anki")
+    monkeypatch.setattr(github_tracker, "local_git_activity", lambda _r, days=30: [])
+    monkeypatch.setattr(github_tracker, "summary", lambda _r, days=30, refresh=False: {
+        "ok": True, "owner": "OptiWealthSolutions", "remote_ok": False, "remote_error": "", "fetched_at": "",
+        "total_commits": 0, "total_insertions": 0, "total_deletions": 0, "total_prs_merged": 0, "total_prs_open": 0,
+        "streak_days": 0, "by_project": {}, "daily": [], "repos": [], "recent_commits": [], "recent_prs": [],
+    })
+
+    client = TestClient(main.app)
+    res = client.post(
+        "/api/activity/block-reclassify",
+        json={"day": today, "start_ts": t0, "end_ts": t0 + 15 * 60, "project": "edhec"},
+    )
+    assert res.status_code == 200 and res.json()["ok"] is True
+
+    d = activity.dashboard(reg, period="today", day=today, os_db_path=tmp_path / "no_os.db", sync_screentime=False)
+    by_p = {p["id"]: p for p in d["projects"]}
+    assert by_p["edhec"]["total_s"] == 900
+    kinds = {dl["kind"] for dl in by_p["edhec"]["deliverables"]}
+    assert {"learn_cards", "polyglot", "task"}.issubset(kinds)
+
+
+def test_screentime_fast_incremental_sync(monkeypatch):
+    calls: list[int] = []
+    monkeypatch.setattr(activity, "_LAST_ST_STATUS", None)
+    monkeypatch.setattr(activity, "_LAST_ST_SYNC_TS", 0.0)
+    monkeypatch.setattr(activity, "_ST_FULL_BACKFILL_DONE", True)  # évite le thread async en test
+
+    def fake_sync(days=30, classify_fn=None):
+        calls.append(days)
+        return {"ok": True, "days": days, "permission_required": False}
+
+    monkeypatch.setattr(screentime, "sync_to_store", fake_sync)
+    st = activity._screentime_status([], force_sync=False)
+    assert st["ok"] is True
+    assert calls == [2]
+

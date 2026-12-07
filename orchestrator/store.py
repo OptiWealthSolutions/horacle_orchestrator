@@ -264,6 +264,17 @@ CREATE TABLE IF NOT EXISTS screentime_sync (
     PRIMARY KEY (device, bundle_id, start_ts)
 );
 CREATE INDEX IF NOT EXISTS ix_st_day ON screentime_sync(day, device);
+CREATE TABLE IF NOT EXISTS activity_overrides (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    start_ts REAL NOT NULL,
+    end_ts REAL NOT NULL,
+    project TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    created_at REAL NOT NULL,
+    UNIQUE(day, start_ts, end_ts)
+);
+CREATE INDEX IF NOT EXISTS ix_act_ov_day ON activity_overrides(day);
 CREATE TABLE IF NOT EXISTS github_cache (
     key TEXT PRIMARY KEY,
     fetched_at REAL NOT NULL,
@@ -1096,6 +1107,45 @@ def reclassify_activity(bundle_id: str, title_substr: str, project: str, kind: s
             ).rowcount
             total += c1 + c2
     return total
+
+
+def upsert_activity_override(day: str, start_ts: float, end_ts: float, project: str, kind: str) -> dict:
+    """Enregistre la reclassification d'un bloc Timeline et met à jour les échantillons/lignes du créneau."""
+    now = datetime.now(UTC).timestamp()
+    s_ts = float(start_ts)
+    e_ts = float(end_ts)
+    with _LOCK, _connect() as con:
+        con.execute(
+            """INSERT INTO activity_overrides(day, start_ts, end_ts, project, kind, created_at)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(day, start_ts, end_ts) DO UPDATE SET
+                   project = excluded.project,
+                   kind = excluded.kind,
+                   created_at = excluded.created_at""",
+            (day, s_ts, e_ts, project, kind, now),
+        )
+        c1 = con.execute(
+            "UPDATE activity_samples SET project=?, kind=? WHERE day=? AND ts >= ? AND ts <= ?",
+            (project, kind, day, s_ts - 1.0, e_ts + 1.0),
+        ).rowcount
+        c2 = con.execute(
+            "UPDATE screentime_sync SET project=?, kind=? WHERE day=? AND end_ts > ? AND start_ts < ?",
+            (project, kind, day, s_ts - 1.0, e_ts + 1.0),
+        ).rowcount
+        row = con.execute(
+            "SELECT * FROM activity_overrides WHERE day=? AND start_ts=? AND end_ts=?",
+            (day, s_ts, e_ts),
+        ).fetchone()
+    return {"override": dict(row), "updated": int(c1 + c2)}
+
+
+def activity_overrides(day_from: str, day_to: str) -> list[dict]:
+    with _connect() as con:
+        rows = con.execute(
+            "SELECT * FROM activity_overrides WHERE day BETWEEN ? AND ? ORDER BY created_at ASC, id ASC",
+            (day_from, day_to),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 def upsert_screentime_rows(rows: list[dict]) -> int:

@@ -169,6 +169,10 @@ function project(id) { return S.eco && S.eco.projects.find((p) => p.id === id); 
 
 function servicesCard(pid) {
   const p = project(pid);
+  if (p && !p.services.some((s) => s.enabled !== false)) {
+    return card("Services", `<div class="muted">Application désactivée (remplacée par Perso › Productivité).</div>`,
+      { tag: p.path ? `<span class="mono" style="text-transform:none">${esc(p.path)}</span>` : "" });
+  }
   const actions = btn("Tout démarrer", { act: "project", id: pid, action: "start" }) +
     btn("Tout arrêter", { act: "project", id: pid, action: "stop" });
   return card("Services", `<div data-services="${esc(pid)}">${p ? p.services.map(svcRow).join("") : '<div class="skeleton">Sondage…</div>'}</div>`,
@@ -182,13 +186,14 @@ function paintServices() {
     const p = project(el.dataset.services);
     if (p) setHtml(el, p.services.map(svcRow).join(""));
   });
+  const activeProjects = S.eco.projects.filter((p) => p.services.some((s) => s.enabled !== false));
   const box = $("#ov-servers");
   if (box) {
-    const bad = S.eco.projects.filter((p) => ["down", "degraded"].includes(coreState(p).state));
+    const bad = activeProjects.filter((p) => ["down", "degraded"].includes(coreState(p).state));
     const sum = $("#ov-servers-sum");
     if (sum) setHtml(sum, bad.length
       ? `<b class="neg">${int(bad.length)} projet${bad.length > 1 ? "s" : ""} à regarder</b> : ${bad.map((p) => esc(p.name)).join(" · ")}`
-      : `${int(S.eco.projects.length)} projets en ligne · tâches de fond`);
+      : `${int(activeProjects.length)} projets en ligne · tâches de fond`);
     if (bad.length) box.dataset.foldForce = "open"; else delete box.dataset.foldForce;
     applyFolds(box.parentElement);
   }
@@ -235,6 +240,7 @@ const isOn = (s) => ["up", "idle", "degraded", "starting"].includes(s.status?.st
 // État d'un projet = état de son cœur (ui + api + app)
 function coreState(p) {
   const core = p.services.filter((s) => ["ui", "api", "app"].includes(s.role));
+  if (!core.length) return { core, on: 0, busy: false, state: "idle" };
   const states = core.map((s) => s.status?.state || "down");
   const busy = states.some((x) => x === "starting" || x === "stopping");
   const on = core.filter(isOn).length;
@@ -387,7 +393,8 @@ function paintTiles() {
   const el = $("[data-tiles]");
   if (!el || !S.eco) return;
   const main = [], side = [];
-  for (const p of S.eco.projects) {
+  const activeProjects = S.eco.projects.filter((p) => p.services.some((s) => s.enabled !== false));
+  for (const p of activeProjects) {
     main.push(projectTile(p));
     for (const s of p.services) {
       if (s.role === "tool" || s.role === "job" || (s.role === "dev" && isOn(s))) side.push(bgRow(p, s));
@@ -398,11 +405,11 @@ function paintTiles() {
       { tag: "outils, tâches planifiées, serveurs de dev en marche" })}</div>`);
   const box = $("#ov-servers");
   if (box) {
-    const bad = S.eco.projects.filter((p) => ["down", "degraded"].includes(coreState(p).state));
+    const bad = activeProjects.filter((p) => ["down", "degraded"].includes(coreState(p).state));
     const sum = $("#ov-servers-sum");
     if (sum) setHtml(sum, bad.length
       ? `<b class="neg">${int(bad.length)} projet${bad.length > 1 ? "s" : ""} à regarder</b> : ${bad.map((p) => esc(p.name)).join(" · ")}`
-      : `${int(S.eco.projects.length)} projets en ligne · tâches de fond`);
+      : `${int(activeProjects.length)} projets en ligne · tâches de fond`);
     if (bad.length) box.dataset.foldForce = "open"; else delete box.dataset.foldForce;
     applyFolds(box.parentElement);
   }
@@ -1804,6 +1811,67 @@ function liveQuality(d) {
   </div>`;
 }
 
+function macroUnifiedHtml(u) {
+  if (!u || !u.ok) return "";
+  const IND_LBL = {
+    policy_rate: "Taux", cpi_yoy: "CPI a/a", core_cpi_yoy: "Core CPI", pce_yoy: "PCE a/a",
+    gdp_yoy: "PIB a/a", gdp_qoq: "PIB t/t", unemployment: "Chômage",
+    pmi_mfg: "PMI Mfg", pmi_svc: "PMI Svc", retail_sales: "Ventes détail",
+  };
+  const warns = [];
+  if (!u.hub_ok) warns.push(`Hub : ${u.hub_error || "indisponible"}`);
+  if (!u.research_ok) warns.push(`Research : ${u.research_error || "indisponible"}`);
+  const agreeBadge = (a, signals) => {
+    if (a == null) return '<span class="muted">—</span>';
+    if (typeof a === "number") {
+      const net = (signals || []).reduce((s, x) => s + (Number(x.direction) || 0), 0);
+      if (a >= 0.99) {
+        const cls = net > 0 ? "pos" : (net < 0 ? "neg" : "ink");
+        const dirTxt = net > 0 ? " · haussier" : (net < 0 ? " · baissier" : "");
+        return `<span class="badge ${cls}">Accord ${Math.round(a * 100)} %${dirTxt}</span>`;
+      }
+      if (a > 0) return `<span class="badge warn">Partiel ${Math.round(a * 100)} %</span>`;
+      return '<span class="badge warn">Divergence</span>';
+    }
+    const cls = /bull|hauss|long/i.test(a) ? "pos" : (/bear|baiss|short/i.test(a) ? "neg" : (/split|div/i.test(a) ? "warn" : ""));
+    return `<span class="badge ${cls}">${esc(a)}</span>`;
+  };
+  const rows = (u.zones || []).map((z) => {
+    const sigs = (z.signals || []).map((s) => {
+      const dir = s.direction > 0 ? "pos" : (s.direction < 0 ? "neg" : "");
+      const dirTxt = s.direction > 0 ? "▲" : (s.direction < 0 ? "▼" : "•");
+      const val = s.score != null ? ` ${num(s.score, 2)}` : "";
+      return `<span class="badge ${dir}">${esc(s.model)} ${dirTxt}${esc(val)}</span>`;
+    }).join(" ") || '<span class="muted">—</span>';
+    const facts = (z.facts || []).map((f) => {
+      const la = f.last_actual || {};
+      const geoPrefix = (f.geo && f.geo !== z.zone) ? `${f.geo} · ` : "";
+      const lbl = `${geoPrefix}${IND_LBL[f.indicator] || f.indicator}`;
+      const decVal = (f.decision && typeof f.decision === "object" && f.decision.value != null)
+        ? `${num(f.decision.value, 2)}${f.decision.unit ? ` ${f.decision.unit}` : ""}`
+        : (typeof f.decision === "string" ? f.decision : "—");
+      const val = la.value != null ? `${num(la.value, 2)}${f.unit ? ` ${f.unit}` : ""}` : decVal;
+      const per = la.period ? ` (${la.period})` : "";
+      const surp = f.surprise != null ? ` · surp. ${f.surprise >= 0 ? "+" : ""}${num(f.surprise, 2)}` : "";
+      const txt = `${lbl} : ${val}${per}${surp}`;
+      const item = la.url ? link(la.url, esc(txt)) : esc(txt);
+      return `<div style="font-size:12px;line-height:1.35">${item}</div>`;
+    }).join("") || '<span class="muted">Aucun fait daté</span>';
+    return `<tr>
+      <td><b>${esc(z.zone)}</b></td>
+      <td>${agreeBadge(z.agreement, z.signals)}</td>
+      <td>${sigs}</td>
+      <td>${facts}</td>
+    </tr>`;
+  });
+  const regTxt = u.regime?.label ? ` · régime ${u.regime.label}` : "";
+  return card(
+    "Modèles × Faits par zone (D4)",
+    `${warns.length ? `<div class="note note-warn">${esc(warns.join(" · "))}</div>` : ""}${table(["Zone", "Consensus Hub", "Signaux (ELSM · Zones)", `Faits datés (${int(u.window_days || 14)} j)`], rows, "Aucune zone.")}`,
+    { tag: `${int(u.facts_in_window || 0)} faits${regTxt}${u.asof ? ` · au ${u.asof}` : ""}` }
+  );
+}
+
 function deskHtml(d) {
   const errs = Object.entries(d.errors || {});
   const nPub = d.publications.length, nNews = d.news.length;
@@ -1833,6 +1901,8 @@ function deskHtml(d) {
           ${card("Fil macro", nNews ? paperList(d.news, { showImpact: true }) : `<div class="empty">Rien sur ces devises depuis 2 jours.</div>`, { tag: "2 j · par impact" })}</div></details>
       <details class="tp-fold"><summary><b>Journal et mesure live</b><span class="muted">${int(d.stats.n)} trade(s) clos · R × risque engagé = P&L</span></summary>
         <div class="tp-fold-body">${card("Trades clos", journalBlock(d))}${card("Mesure live", liveQuality(d), { tag: "thèses closes et journal de ce compte" })}</div></details>
+      <details class="tp-fold"><summary><b>Modèles × Faits par zone (D4)</b><span class="muted">consensus Hub face aux derniers indicateurs Research (14 j)</span></summary>
+        <div class="tp-fold-body" id="dk-unified"><div class="skeleton">Chargement de la vue unifiée…</div></div></details>
       <details class="tp-fold"><summary><b>Modèles détaillés</b><span class="muted">scoreboard complet des zones, Edge Finder, ELSM</span></summary>
         <div class="tp-fold-body"><a class="btn btn-ghost btn-sm" href="#macro/modeles">Ouvrir les modèles du Hub</a></div></details>
     </div>
@@ -1931,7 +2001,10 @@ async function deskView(el, nav) {
     body.innerHTML = `${nav(right())}<div class="subtab-body">${d.ok === false ? failed(d, "Desk") : deskHtml(d)}</div>`;
     paintServices();
     window.scrollTo(0, y);
-    if (d.ok !== false) deskRailFill(el, d).catch(() => {});
+    if (d.ok !== false) {
+      deskRailFill(el, d).catch(() => {});
+      api("/api/macro/unified").then((u) => { const bx = $("#dk-unified", el); if (bx) bx.innerHTML = macroUnifiedHtml(u) || '<div class="empty">Vue unifiée indisponible.</div>'; }).catch(() => {});
+    }
   };
   d = await load(); stamp = deskStamp(d.ok === false ? { plan: 0, account: 0, candidates: [], theses: [], positions: [], journal: [], agenda: [], freshness: [], alerts: [] } : d);
   paint();
@@ -2453,11 +2526,14 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
         { tag: "valeur de chaque pilier" }) : `<div class="note note-bad">ELSM non prêt.</div>`;
       const pairs = el2 ? card("ELSM — paires validées", elsmPairs(el2), { tag: "écart de piliers base − cotée" }) : "";
       content = `${zoneBlock}
+        <div id="hub-unified"></div>
         <div class="block-head"><h3>Modèles</h3><span class="muted">Edge Finder et ELSM, chiffres repris tels quels</span></div>
         ${efCard}${elCard}${pairs}${servicesCard("hub")}`;
     }
     body.outerHTML = `<div id="v-body">${tabs}<div class="subtab-body">${content}</div></div>`;
     paintServices();
+    const hubUni = $("#hub-unified", el);
+    if (hubUni) api(`/api/macro/unified${refresh ? "?refresh=1" : ""}`).then((u) => { const bx = $("#hub-unified", el); if (bx) bx.innerHTML = macroUnifiedHtml(u); }).catch(() => {});
     const dm = $(".dm2", el);
     if (dm) bindDaily(dm, g);
     const sel = $("#dm-date", el);
@@ -2662,7 +2738,7 @@ VIEWS.activity = async (el, { refresh = false } = {}) => {
       (d.timeline?.blocks || []).slice(-12).reverse().map((b) => `<tr>
         <td class="nowrap mono">${esc(b.start_hm)}–${esc(b.end_hm)}</td>
         <td class="nowrap num">${esc(actDur(b.duration_s))}</td>
-        <td><b>${esc(b.project_name)}</b> <span class="badge ${b.kind === "WASTE" ? "neg" : b.kind === "VALUE" ? "pos" : ""}">${esc(b.kind)}</span></td>
+        <td class="nowrap"><select class="act-sel" data-act-block-reclassify="1" data-day="${esc(d.timeline?.day || "")}" data-start="${esc(b.start_ts)}" data-end="${esc(b.end_ts)}">${projOpts(b.project)}</select> <span class="badge ${b.kind === "WASTE" ? "neg" : b.kind === "VALUE" ? "pos" : ""}">${esc(b.kind)}</span></td>
         <td class="nowrap muted">${esc(b.device)}</td>
         <td class="muted">${esc(b.window_title || b.app_name || "—")}</td>
       </tr>`), "Aucun bloc enregistré sur ce jour.")}`;
@@ -2744,9 +2820,6 @@ VIEWS.activity = async (el, { refresh = false } = {}) => {
     </div>
     ${permBanner}
     ${gapsCard}
-    <div class="act-os-hint">
-      Popups 30 min d'Horacle OS : l'orchestrateur ne modifie pas le code d'Horacle OS (règle du dépôt). Pour les couper tout de suite : <b>clic droit sur l'icône Horacle OS (barre des menus) → Pause alertes → Reste de la journée</b> (ou arrêt depuis l'onglet Horacle OS).
-    </div>
     ${kpis([
       ["Temps actif", esc(actDur(k.total_s)), `Mac ${actDur(k.mac_s)} · iPhone ${actDur(k.ios_s)} · Hors-Mac ${actDur(k.offmac_s)}`],
       ["Value ratio", pct(k.value_ratio, 0), `${actDur(k.value_s)} value · ${actDur(k.waste_s)} waste`],
@@ -2856,6 +2929,27 @@ VIEWS.activity = async (el, { refresh = false } = {}) => {
           reclassify: true,
         });
         toast(`${appName || bundle} → ${project} (${int(r.reclassified)} mis à jour)`);
+        render();
+      } catch (err) {
+        toast(err.message, true);
+      }
+    });
+  });
+
+  el.querySelectorAll("[data-act-block-reclassify]").forEach((sel) => {
+    sel.addEventListener("change", async () => {
+      const dayVal = sel.dataset.day || "";
+      const startTs = Number(sel.dataset.start);
+      const endTs = Number(sel.dataset.end);
+      const project = sel.value;
+      try {
+        const r = await post("/api/activity/block-reclassify", {
+          day: dayVal,
+          start_ts: startTs,
+          end_ts: endTs,
+          project,
+        });
+        toast(`Bloc reclassé → ${project} (${int(r.updated)} échantillon(s))`);
         render();
       } catch (err) {
         toast(err.message, true);
@@ -3414,6 +3508,65 @@ function isFtmoAccount(acc) {
   return String(acc.category || "").startsWith("ftmo") || /ftmo/i.test(`${acc.label || ""} ${acc.server || ""}`);
 }
 
+function renderFtmoRulesHtml(r, ccy) {
+  if (!r) return "";
+  const dPct = Math.min(100, (r.daily_loss_pct / r.max_daily_loss_pct) * 100);
+  const tPct = Math.min(100, (r.total_loss_pct / r.max_total_loss_pct) * 100);
+  const dCls = r.daily_loss_pct >= 4 ? "neg" : r.daily_loss_pct >= 3 ? "warn" : "";
+  const tCls = r.total_loss_pct >= 8 ? "neg" : r.total_loss_pct >= 6 ? "warn" : "";
+  const pRatio = r.target_applicable ? Math.max(0, Math.min(100, (r.profit_pct / r.profit_target_pct) * 100)) : 0;
+  const alertsHtml = (r.alerts || []).map((a) => `<div class="note ${a.level === "warn" ? "note-warn" : "note-bad"}">${esc(a.message)}</div>`).join("");
+  return `${alertsHtml}<div class="tr-ftmo-grid">
+    <div class="tr-ftmo-box">
+      <div class="tr-ftmo-top"><span>Perte du jour</span><span>max ${num(r.max_daily_loss_pct, 0)} %</span></div>
+      <div class="tr-ftmo-val ${dCls}">${num(r.daily_loss_pct, 2)} % · P&L jour ${r.daily_pnl >= 0 ? "+" : ""}${num(r.daily_pnl, 2)} ${esc(ccy)}</div>
+      <div class="tr-ftmo-bar"><div class="tr-ftmo-fill ${dCls}" style="width:${num(dPct, 1)}%"></div></div>
+      <div class="tr-ftmo-sub">Marge restante : <b>${num(r.daily_remaining_usd, 0)} ${esc(ccy)}</b> / ${num(r.daily_limit_usd, 0)} ${esc(ccy)}</div>
+    </div>
+    <div class="tr-ftmo-box">
+      <div class="tr-ftmo-top"><span>Perte totale</span><span>max ${num(r.max_total_loss_pct, 0)} %</span></div>
+      <div class="tr-ftmo-val ${tCls}">${num(r.total_loss_pct, 2)} %</div>
+      <div class="tr-ftmo-bar"><div class="tr-ftmo-fill ${tCls}" style="width:${num(tPct, 1)}%"></div></div>
+      <div class="tr-ftmo-sub">Marge restante : <b>${num(r.total_remaining_usd, 0)} ${esc(ccy)}</b> / ${num(r.total_limit_usd, 0)} ${esc(ccy)}</div>
+    </div>
+    <div class="tr-ftmo-box">
+      <div class="tr-ftmo-top"><span>${r.target_applicable ? "Objectif Challenge" : "Rendement FTMO"}</span><span>${r.target_applicable ? `+${num(r.profit_target_pct, 0)} %` : "Funded / Live"}</span></div>
+      <div class="tr-ftmo-val ${sign(r.profit_pct)}">${r.profit_pct >= 0 ? "+" : ""}${num(r.profit_pct, 2)} %</div>
+      ${r.target_applicable ? `<div class="tr-ftmo-bar"><div class="tr-ftmo-fill pos" style="width:${num(pRatio, 1)}%"></div></div>` : ""}
+      <div class="tr-ftmo-sub">${r.target_applicable ? `Progression ${num(pRatio, 0)} % vers l'objectif` : "Seuil de perte statique sur capital initial"}</div>
+    </div>
+  </div>`;
+}
+
+function renderEquitySvg(curve, initBal, ccy) {
+  if (!curve || curve.length < 2) return '<div class="empty">Historique insuffisant pour tracer la courbe.</div>';
+  const vals = curve.map((p) => Number(p.equity));
+  if (initBal) vals.push(Number(initBal));
+  const minV = Math.min(...vals);
+  const maxV = Math.max(...vals);
+  const span = Math.max(1, maxV - minV);
+  const padY = span * 0.12;
+  const lo = minV - padY, hi = maxV + padY;
+  const W = 640, H = 130, L = 12, R = 12, T = 14, B = 22;
+  const xAt = (i) => L + (i / (curve.length - 1)) * (W - L - R);
+  const yAt = (v) => T + ((hi - v) / (hi - lo)) * (H - T - B);
+  const pts = curve.map((p, i) => `${xAt(i).toFixed(1)},${yAt(Number(p.equity)).toFixed(1)}`).join(" ");
+  const yBase = initBal ? yAt(Number(initBal)) : null;
+  const last = curve[curve.length - 1];
+  const color = (last.equity >= (initBal || curve[0].equity)) ? "var(--pos)" : "var(--neg)";
+  const maxDd = Math.max(0, ...curve.map((p) => Number(p.dd_pct || 0)));
+  return `<svg class="tr-eq-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-label="Courbe d'équité">
+    ${yBase != null ? `<line x1="${L}" y1="${yBase.toFixed(1)}" x2="${W - R}" y2="${yBase.toFixed(1)}" stroke="var(--line)" stroke-dasharray="4 3" stroke-width="1"/>` : ""}
+    <polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/>
+    <circle cx="${xAt(curve.length - 1).toFixed(1)}" cy="${yAt(Number(last.equity)).toFixed(1)}" r="3" fill="${color}"/>
+  </svg>
+  <div class="muted mono" style="display:flex;justify-content:space-between;font-size:11px;margin-top:4px">
+    <span>${esc(curve[0].date)} (${num(curve[0].equity, 0)} ${esc(ccy)})</span>
+    <span>Min ${num(minV, 0)} · Max ${num(maxV, 0)} · DD max -${num(maxDd, 2)} %</span>
+    <span>${esc(last.date)} (<b>${num(last.equity, 2)} ${esc(ccy)}</b>)</span>
+  </div>`;
+}
+
 function liveAccountVoletHtml(acc, isOpen) {
   const m = acc.metrics || {};
   const ccy = acc.currency || "USD";
@@ -3422,7 +3575,7 @@ function liveAccountVoletHtml(acc, isOpen) {
     <td class="r">${esc(p.price_open)}</td><td class="r">${esc(p.price_current)}</td>
     <td class="r">${esc(p.sl || "—")} / ${esc(p.tp || "—")}</td>
     <td class="r ${sign(p.profit)}">${num(p.profit, 2)} ${esc(ccy)}</td>
-    <td class="muted">${esc(p.comment || (p.magic ? `magic:${p.magic}` : "—"))}</td>
+    <td class="muted">${esc(p.strategy_name || p.comment || (p.magic ? `magic:${p.magic}` : "—"))}</td>
   </tr>`);
   const stratRows = (m.strategies || []).map((s) => `<tr>
     <td><b>${esc(s.strategy)}</b></td><td class="r">${int(s.trades)}</td>
@@ -3434,14 +3587,19 @@ function liveAccountVoletHtml(acc, isOpen) {
     <td class="nowrap muted">${esc(t.date || "—")}</td>
     <td><b>${esc(t.symbol)}</b></td><td>${esc(t.type)}</td><td class="r">${num(t.volume, 2)}</td>
     <td class="r ${sign(t.net)}">${t.net >= 0 ? "+" : ""}${num(t.net, 2)}</td>
-    <td class="muted">${esc(t.comment || "—")}</td>
+    <td class="muted">${esc(t.strategy_name || t.comment || (t.magic ? `magic:${t.magic}` : "—"))}</td>
   </tr>`);
 
   const retStr = m.return_pct != null ? ` (${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%)` : "";
+  const ftmoStatus = acc.ftmo_rules?.status;
+  const ftmoBadge = ftmoStatus && ftmoStatus !== "ok"
+    ? `<span class="badge ${ftmoStatus === "warn" ? "warn" : "neg"}">FTMO ${esc(ftmoStatus)}</span>`
+    : "";
   return `<details class="card tr-volet" id="tr-volet-${esc(acc.login)}" data-login="${esc(acc.login)}"${isOpen ? " open" : ""}>
     <summary class="card-head tr-volet-head">
       <div class="card-title">${esc(acc.label)} (#${esc(acc.login)})</div>
       <div class="tr-volet-meta">
+        ${ftmoBadge}
         <span class="badge ${acc.account_type === "Réel" ? "pos" : ""}">${esc(acc.account_type || "Démo")}</span>
         <span class="badge ${acc.online ? "pos" : "warn"}">${acc.online ? "En ligne" : "Terminal fermé"}</span>
         <span class="muted">${esc(acc.server || "MT5")}</span>
@@ -3468,11 +3626,13 @@ function liveAccountVoletHtml(acc, isOpen) {
         Volatilité ann. : <b>${fmtMetric(m.volatility_ann_pct, "%")}</b>
         ${m.trading_days < 2 ? ` · <span class="warn">Sharpe/VaR disponibles dès ≥ 2 jours tradés (${int(m.trading_days)} actuellement)</span>` : ""}
       </div>
+      ${renderFtmoRulesHtml(acc.ftmo_rules, ccy)}
+      ${(m.equity_curve || []).length >= 2 ? card("Courbe d'équité", renderEquitySvg(m.equity_curve, m.initial_balance, ccy), { tag: `${int(m.equity_curve.length)} pts` }) : ""}
       <div class="grid-2">
         ${card("Positions ouvertes", table(["Symbole", "Sens", ">Lots", ">Entrée", ">Actuel", ">SL / TP", ">P&L", "Stratégie"], posRows, "Aucune position ouverte."))}
-        ${card("Performance par stratégie (comment / magic)", table(["Stratégie", ">Trades", ">Net", ">Win %", ">PF"], stratRows, "Aucun trade clôturé."))}
+        ${card("Performance par stratégie (EA / magic)", table(["Stratégie", ">Trades", ">Net", ">Win %", ">PF"], stratRows, "Aucun trade clôturé."))}
       </div>
-      ${card("20 derniers trades clôturés", table(["Date", "Symbole", "Sens", ">Lots", ">Net", "Stratégie / Commentaire"], tradeRows, "Aucun trade clôturé enregistré."))}
+      ${card("20 derniers trades clôturés", table(["Date", "Symbole", "Sens", ">Lots", ">Net", "Stratégie"], tradeRows, "Aucun trade clôturé enregistré."))}
     </div>
   </details>`;
 }
@@ -3544,6 +3704,20 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
     <button class="btn btn-sm" type="submit">Importer l'historique</button>
   </form>`;
 
+  const expList = gl.net_exposure || [];
+  const expRows = expList.map((e) => `<tr>
+    <td><b>${esc(e.symbol)}</b></td>
+    <td><span class="badge ${e.direction === "LONG" ? "pos" : e.direction === "SHORT" ? "neg" : ""}">${esc(e.direction)}</span></td>
+    <td class="r mono"><b>${e.net_lots >= 0 ? "+" : ""}${num(e.net_lots, 2)}</b></td>
+    <td class="r muted mono">${num(e.long_lots, 2)} / ${num(e.short_lots, 2)}</td>
+    <td class="muted">${esc((e.accounts || []).join(", "))}</td>
+    <td class="r mono ${sign(e.floating_pnl)}">${e.floating_pnl >= 0 ? "+" : ""}${num(e.floating_pnl, 2)}</td>
+    <td>${e.warning ? `<span class="badge warn">${esc(e.warning)}</span>` : '<span class="muted">—</span>'}</td>
+  </tr>`);
+  const expCard = expList.length
+    ? card("Exposition nette consolidée (tous comptes)", table(["Symbole", "Sens", ">Net lots", ">Long / Short", "Comptes", ">Flottant", "Alerte"], expRows), { tag: `${int(expList.length)} symbole(s)` })
+    : "";
+
   $("#v-body", el).outerHTML = `
     <div class="card-head" style="margin:0 0 10px">
       <span class="muted">Agrégation temps réel : <b>${int(gl.online_count)}/${int(gl.accounts_count)}</b> compte(s) en ligne · <b>${int(gl.open_positions_count)}</b> position(s) ouverte(s)</span>
@@ -3560,6 +3734,7 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
     ${card("Track Record par compte (Fond propre, FTMO Free Trial, FTMO 100k × 2)",
       table(["Compte", "Type · État", ">Départ", ">Équité / Solde", ">Net Profit", ">Trades", ">PF", ">Sharpe", ">Max DD", ">VaR 95% (1j)"], accRows, "Aucun compte."),
       { tag: `cliquer un compte pour le détail · mis à jour ${ago(d.updated_at)}` })}
+    ${expCard}
     ${card("Importer un relevé MT5 pour un compte hors ligne (ex. Fond propre Blueberry)", importForm, { tag: "HTML / XML / CSV MT5" })}`;
 
   const detailBox = $("#track-detail", el);
@@ -5650,13 +5825,22 @@ function backupsCard(b) {
   });
   const last = b.days[0];
   const fails = last ? last.results.filter((r) => !r.ok) : [];
+  const lv = b.last_verify;
+  const lvOk = lv && lv.ok;
+  const lvRows = lv ? (lv.results || []).reduce((s, r) => s + (r.rows || 0), 0) : 0;
+  const lvTbls = lv ? (lv.results || []).reduce((s, r) => s + (r.tables || 0), 0) : 0;
+  const lvHtml = lv
+    ? `<div style="margin-top:6px"><span class="badge ${lvOk ? "pos" : "neg"}">${lvOk ? "intégrité vérifiée" : "échec vérification"}</span>
+        <span class="muted">archive ${esc(lv.day)} (${esc(ago(lv.at))}) · ${int((lv.results || []).filter((r) => r.ok).length)}/${int((lv.results || []).length)} bases · ${int(lvTbls)} tables · ${int(lvRows)} lignes · SHA-256 &amp; integrity_check</span></div>`
+    : `<div class="muted" style="margin-top:6px">Aucune vérification complète encore effectuée (planifiée tous les 7 jours).</div>`;
   return card("Sauvegardes des bases",
     `${fails.length ? `<div class="note note-bad">Dernière sauvegarde : ${fails.map((r) => `${esc(r.name)} · ${esc(r.error || "échec")}`).join(" ; ")}</div>` : ""}
     ${table(["Base", "Source", "Dernière copie", ">Taille .gz"], rows)}
     <div class="muted" style="margin-top:10px">Chaque jour à partir de ${b.hour} h (ou au réveil du Mac), lecture seule, vérifiée par <span class="mono">quick_check</span>, gardée ${b.keep_days} jours ·
       ${b.days.length} jour${b.days.length > 1 ? "s" : ""} · ${bytes(b.total_bytes)} · <span class="mono">${esc(b.dir.replace(/^\/Users\/[^/]+/, "~"))}</span>.
-      Restauration à la main, application arrêtée : voir le README.</div>`,
-    { actions: btn("Sauvegarder maintenant", { act: "backup" }, "btn btn-sm"), tag: b.ok ? "à jour" : "à vérifier" });
+      Restauration à la main, application arrêtée : voir le README.</div>
+    ${lvHtml}`,
+    { actions: `<div style="display:flex;gap:6px">${btn("Vérifier les archives", { act: "backup-verify" }, "btn-ghost btn-sm")}${btn("Sauvegarder maintenant", { act: "backup" }, "btn btn-sm")}</div>`, tag: b.ok ? "à jour" : "à vérifier" });
 }
 
 VIEWS.journal = async (el) => {
@@ -6273,6 +6457,13 @@ async function onAction(t) {
       const res = r.manifest.results;
       const bad = res.filter((x) => !x.ok);
       toast(bad.length ? `Échec : ${bad.map((x) => x.name).join(", ")}` : `${res.length} bases sauvegardées`, bad.length > 0);
+      render();
+    } else if (a === "backup-verify") {
+      const r = await post("/api/backups/verify");
+      const v = r.verify || {};
+      const res = v.results || [];
+      const bad = res.filter((x) => !x.ok);
+      toast(!r.ok ? `Vérification échouée : ${v.error || bad.map((x) => x.name).join(", ")}` : `${res.length} archive(s) vérifiée(s) (SHA-256 + integrity_check OK)`, !r.ok);
       render();
     } else if (a === "desk-open") {
       openTradeForm(t);

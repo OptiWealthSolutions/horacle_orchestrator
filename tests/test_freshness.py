@@ -43,6 +43,8 @@ def env(tmp_path, monkeypatch):
         {"name": "Fed Press", "status": "error", "days_since_last": 3, "error": "403"}]})
     sent = []
     monkeypatch.setattr(freshness, "_notify", lambda title, text: sent.append(text))
+    monkeypatch.setattr(freshness, "_track_live_items", lambda *a, **k: [])
+    monkeypatch.setattr(freshness, "_edge_oos_items", lambda *a, **k: [])
     return hub_sources, sent
 
 
@@ -91,3 +93,54 @@ def test_desk_freshness_case_blocks():
     assert desk.add_freshness(dict(cl, items=list(cl["items"])), [])["ok"]
     blocked = desk.add_freshness(cl, ["COT (Hub)"])
     assert not blocked["ok"] and blocked["items"][-1]["key"] == "fraicheur" and "COT" in blocked["items"][-1]["why"]
+
+
+def test_track_live_freshness(monkeypatch):
+    from datetime import datetime
+
+    # Lundi 14:00 (jour de semaine), relevé vieux de 4h -> warn
+    mon = datetime(2026, 12, 7, 14, 0)
+    monkeypatch.setattr(freshness.track_live, "_load_store", lambda: {
+        "accounts": {"510350436": {"updated_at": mon.timestamp() - 4 * 3600}}
+    })
+    it = freshness._track_live_items(mon)[0]
+    assert it["level"] == "warn" and it["id"] == "track:live"
+
+    # Lundi 14:00, relevé de 30 min -> ok
+    monkeypatch.setattr(freshness.track_live, "_load_store", lambda: {
+        "accounts": {"510350436": {"updated_at": mon.timestamp() - 1800}}
+    })
+    assert freshness._track_live_items(mon)[0]["level"] == "ok"
+
+    # Dimanche 14:00, relevé de 48h -> ok (marché fermé)
+    sun = datetime(2026, 12, 6, 14, 0)
+    monkeypatch.setattr(freshness.track_live, "_load_store", lambda: {
+        "accounts": {"510350436": {"updated_at": sun.timestamp() - 48 * 3600}}
+    })
+    assert freshness._track_live_items(sun)[0]["level"] == "ok"
+
+
+def test_edge_oos_freshness(monkeypatch):
+    from datetime import datetime
+
+    cfg = {
+        "start": "2026-12-07",
+        "run_weekday": 5,
+        "run_hour": 6,
+        "targets": {"leg_a": {"enabled": True, "expert": "EA_A"}},
+    }
+    monkeypatch.setattr(freshness.edge, "load_config", lambda: cfg)
+    monkeypatch.setattr(freshness.edge, "_latest_entries", dict)
+
+    # Avant le 1er samedi -> ok
+    wed = datetime(2026, 12, 9, 12, 0)
+    assert freshness._edge_oos_items(wed)[0]["level"] == "ok"
+
+    # Samedi soir avec jambe en échec -> warn
+    sat_late = datetime(2026, 12, 12, 20, 0)
+    monkeypatch.setattr(freshness.edge, "_latest_entries", lambda: {("2026-12-07", "leg_a"): {"status": "failed"}})
+    assert freshness._edge_oos_items(sat_late)[0]["level"] == "warn"
+
+    # Jambe terminée -> ok
+    monkeypatch.setattr(freshness.edge, "_latest_entries", lambda: {("2026-12-07", "leg_a"): {"status": "done"}})
+    assert freshness._edge_oos_items(sat_late)[0]["level"] == "ok"

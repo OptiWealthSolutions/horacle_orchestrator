@@ -6,6 +6,26 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-07
 
+- **A4 · A5 · D4 · G3 · Hygiène** — **Lot de 6 améliorations transverses de l'Orchestrator** :
+  - **Trading › Comptes live** (`orchestrator/track_live.py`, `web/app.js`, `web/style.css`, `tests/test_track_live.py`) : résolution lecture seule `magic → nom EA` (`.mq5`, `REGLAGES/LISEZMOI.md`, `strategies.yaml`), jauges FTMO (perte jour 5 %, perte totale 10 %, objectif 10 %) avec alertes, courbe d'équité SVG dans chaque volet, et carte d'exposition nette consolidée multi-comptes avec détection des cumuls.
+  - **Perso › Productivité** (`orchestrator/store.py`, `orchestrator/activity.py`, `orchestrator/main.py`, `web/app.js`, `tests/test_activity.py`) : livrables natifs EDHEC/Apprendre (`learn_cards`, `polyglot_evaluations`, `perso_tasks`, Anki Desktop RO), reclassification directe par bloc dans la Timeline (`POST /api/activity/block-reclassify` + `activity_overrides`), et synchronisation Screen Time incrémentale (2 j au démarrage + rattrapage 30 j asynchrone).
+  - **Macro › Modèles × Faits (D4)** (`orchestrator/bridges/research.py`, `desk.py`, `main.py`, `web/app.js`, `tests/test_bridges.py`) : nouvelle route `/api/macro/unified` et tableau par zone juxtaposant consensus Hub (`ELSM` + `monetary_zones`) et faits datés Research (`/api/macro/board`).
+  - **Garde de fraîcheur étendue (G3)** (`orchestrator/freshness.py`, `tests/test_freshness.py`) : surveillance de l'âge du relevé MT5 live (`track:live`, jours ouvrés > 2 h) et de la passe hebdomadaire OOS vierge (`edge:oos`).
+  - **Sauvegardes & hygiène** (`orchestrator/backups.py`, `main.py`, `web/app.js`, `services.toml`, `tests/test_core.py`) : vérification complète des archives `.db.gz` (SHA-256, `PRAGMA integrity_check`, comptage de lignes, passe hebdo auto + `POST /api/backups/verify`) et alignement `capitalis.branch = "main"` dans `services.toml`.
+  Orchestrator · `main` · Gemini.
+
+- **G** — **Moteur d'attribution contextuelle & Deep Work v2 (Perso › Productivité)** : suppression du biais
+  `orchestrator` par défaut sur `Claude`/`Antigravity`/`Terminal` (`screentime.py`) ; lecture par salves des tours
+  Antigravity (`conversation_summaries.db` + `transcript.jsonl`) et Claude Code (`claude-code-sessions` + JSONL) ;
+  lecture des documents PDF/Office Spotlight (`mdfind`), analyse des titres/fichiers locaux dans Brave/Zen sans fuite
+  et maintien de lecture 25 min (`context_engine.py`) ; lissage temporel par noyau exponentiel ±20 min et calcul
+  Deep Work tolérant les micro-coups d'œil ≤ 120s (`activity.py`, `tests/test_activity.py`). Orchestrator · `main`
+  · Gemini.
+- **G** — **Désactivation de Horacle OS.app** : application quittée via `/api/services/os-app/stop`, LaunchAgent
+  hérité `io.horacle.productivity` déchargé/désactivé (`.plist.disabled`), champ `enabled = false` ajouté sur
+  `Service` (`services.toml`, `registry.py`, `health.py`, `control.py`, `refresh.py`, `main.py`, `tests/test_core.py`)
+  et tuile masquée dans `web/app.js` sans alerte d'arrêt (base `horacle.db` conservée en lecture seule/sauvegarde).
+  Orchestrator · `main` · Gemini.
 - **G** — **Volets dépliables multi-comptes dans Trading › Comptes live** : `liveAccountVoletHtml` et
   `renderLiveAccountVolets` (`web/app.js`, styles `.tr-volet*` dans `web/style.css`) affichent désormais le détail de
   tous les comptes FTMO (`FTMO 100k #1`, `FTMO 100k #2` en réel, `FTMO Free Trial (200k)` en démo, plus

@@ -79,6 +79,18 @@ def test_unknown_action_is_refused():
         asyncio.run(control.act(svc, "rm -rf"))
 
 
+def test_disabled_service_cannot_start_and_probes_idle(tmp_path):
+    reg = _reg(tmp_path, BASE + '\n[[service]]\nid="app1"\nproject="p"\nname="App"\nkind="app"\nrole="app"\ncontrol="app"\nenabled=false\napp="/Applications/NoSuch.app"\nprocess="NoSuchApp"\n')
+    svc = reg.services["app1"]
+    assert svc.enabled is False
+    with pytest.raises(control.ControlError, match="désactivé"):
+        asyncio.run(control.act(svc, "start"))
+    from orchestrator import health
+    res = asyncio.run(health.probe_all(reg))
+    assert res["app1"]["state"] == "idle"
+    assert res["app1"]["detail"] == "désactivé"
+
+
 def test_owned_pids_require_match(monkeypatch):
     """Un PID qui écoute sur le port mais dont la commande ne contient pas `match` n'est jamais visé."""
     svc = registry.load().services["proplab-banc"]
@@ -251,3 +263,34 @@ def test_agent_block_is_idempotent(tmp_path):
     new = ar.BLOCK_RE.sub(lambda _m: b, doc)
     assert new.count("HORACLE-ECOSYSTEM:START") == 1 and "ANCIEN" not in new and new.endswith("fin\n")
     assert ar.BLOCK_RE.sub(lambda _m: b, new) == new
+
+
+def test_backup_verify_latest_and_corruption(tmp_path, monkeypatch):
+    import sqlite3
+
+    from orchestrator import backups
+
+    src = tmp_path / "app.db"
+    with sqlite3.connect(src) as c:
+        c.execute("CREATE TABLE items (id INTEGER PRIMARY KEY, name TEXT)")
+        c.executemany("INSERT INTO items(name) VALUES (?)", [("a",), ("b",), ("c",)])
+
+    reg = registry.load()
+    reg.databases = {"app": registry.Database(id="app", project="p", name="App DB", path=str(src))}
+    monkeypatch.setattr(backups, "BACKUPS", tmp_path / "bk")
+
+    m = backups.run(reg, day="2026-12-07")
+    assert m["results"][0]["ok"] is True
+    assert backups.needs_verify() is True
+
+    rep = backups.verify_latest(reg)
+    assert rep["ok"] is True
+    r0 = rep["results"][0]
+    assert r0["sha_ok"] is True and r0["check"] == "ok" and r0["tables"] == 1 and r0["rows"] == 3
+    assert backups.needs_verify() is False
+    assert backups.status(reg)["last_verify"]["ok"] is True
+
+    # Corruption du .db.gz -> échec détecté proprement sans lever d'exception
+    (tmp_path / "bk" / "2026-12-07" / "app.db.gz").write_bytes(b"corrupted")
+    bad = backups.verify_latest(reg)
+    assert bad["ok"] is False and bad["results"][0]["ok"] is False

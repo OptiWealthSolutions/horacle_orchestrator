@@ -17,9 +17,10 @@ import subprocess
 import sys
 import threading
 import time
+from datetime import datetime, timedelta
 
+from . import edge, store, track_live
 from . import httpclient as httpx
-from . import store
 from .bridges import hub, research
 
 log = logging.getLogger("orchestrator.freshness")
@@ -96,6 +97,71 @@ def _research_items() -> list[dict]:
     return items
 
 
+def _track_live_items(now: datetime | None = None) -> list[dict]:
+    """Fraîcheur du relevé MT5 live (local `track_history.json`, sans appel SSH)."""
+    now_dt = now or datetime.now()
+    data = track_live._load_store()
+    accs = list((data.get("accounts") or {}).values())
+    with_ts = [float(a["updated_at"]) for a in accs if a.get("updated_at")]
+    if not with_ts:
+        return [{"id": "track:live", "project": "track", "label": "Relevé MT5 live (VPS)",
+                 "level": "ok", "status": "aucun relevé", "critical": False, "detail": None, "fix": None}]
+    latest_ts = max(with_ts)
+    age_h = round(max(0.0, (now_dt.timestamp() - latest_ts) / 3600.0), 1)
+    is_weekday = 0 <= now_dt.weekday() <= 4
+    stale_warn = is_weekday and age_h > 2.0
+    return [{
+        "id": "track:live",
+        "project": "track",
+        "label": "Relevé MT5 live (VPS)",
+        "level": "warn" if stale_warn else "ok",
+        "status": f"relevé vieux de {age_h:.1f} h" if stale_warn else ("à jour" if age_h <= 2.0 else "marché fermé (week-end)"),
+        "age_h": age_h,
+        "threshold_h": 2,
+        "critical": False,
+        "detail": f"{len(with_ts)} compte(s) suivis",
+        "fix": "Trading › Comptes live : cliquer Actualiser historique MT5 (--history) ou vérifier Honor/OVH." if stale_warn else None,
+    }]
+
+
+def _edge_oos_items(now: datetime | None = None) -> list[dict]:
+    """Fraîcheur de la passe hebdomadaire OOS vierge (moteur Edge, lecture seule)."""
+    now_dt = now or datetime.now()
+    cfg = edge.load_config()
+    due = edge.due_weeks(now_dt, cfg)
+    if not due:
+        return [{"id": "edge:oos", "project": "proplab", "label": "OOS vierge hebdomadaire",
+                 "level": "ok", "status": f"ouverture {cfg.get('start')}", "critical": False, "detail": None, "fix": None}]
+    wk_dt = due[-1]
+    wk = wk_dt.isoformat()
+    latest = edge._latest_entries()
+    targets = [leg for leg, t in (cfg.get("targets") or {}).items() if t.get("enabled") and t.get("expert")]
+    if not targets:
+        return []
+    done = sum(1 for leg in targets if (latest.get((wk, leg)) or {}).get("status") == "done")
+    failed = sum(1 for leg in targets if (latest.get((wk, leg)) or {}).get("status") == "failed")
+    running = sum(1 for leg in targets if (latest.get((wk, leg)) or {}).get("status") in ("queued", "running"))
+    missing = len(targets) - done - failed - running
+    run_at = datetime.combine(wk_dt + timedelta(days=int(cfg.get("run_weekday", 5))), datetime.min.time()) \
+        + timedelta(hours=int(cfg.get("run_hour", 6)))
+    overdue = (now_dt - run_at) >= timedelta(hours=12)
+
+    if failed:
+        lvl = "warn"
+        status = f"{failed} échec(s) · {wk}"
+        fix = "Trading › Alpha & OOS : vérifier les jambes en échec et la connexion VPS MT5."
+    elif missing and not running and overdue:
+        lvl = "warn"
+        status = f"{missing} jambe(s) manquante(s) · {wk}"
+        fix = "Trading › Alpha & OOS : lancer la passe hebdomadaire OOS vierge."
+    else:
+        lvl = "ok"
+        status = f"{done}/{len(targets)} fait(s) · {wk}"
+        fix = None
+    return [{"id": "edge:oos", "project": "proplab", "label": "OOS vierge hebdomadaire",
+             "level": lvl, "status": status, "critical": False, "detail": f"{done}/{len(targets)} terminées", "fix": fix}]
+
+
 def _notify(title: str, text: str) -> None:
     """Notification macOS (Centre de notifications). Arguments passés à osascript, jamais par un shell."""
     if sys.platform != "darwin":
@@ -112,6 +178,8 @@ def check(notify: bool = True) -> dict:
     """Une passe : lit les gardes, alerte sur chaque changement de niveau, garde l'état pour l'UI et le desk."""
     items, err = _hub_items()
     items += _research_items()
+    items += _track_live_items()
+    items += _edge_oos_items()
     changed = []
     with _lock:
         for it in items:

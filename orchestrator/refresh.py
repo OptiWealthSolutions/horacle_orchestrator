@@ -126,7 +126,7 @@ async def _ensure_up() -> list[dict]:
     out = []
     for svc in reg.services.values():
         st = states.get(svc.id) or {}
-        if svc.control not in ENSURE_CONTROLS or svc.role not in ENSURE_ROLES:
+        if not svc.enabled or svc.control not in ENSURE_CONTROLS or svc.role not in ENSURE_ROLES:
             continue
         ld = st.get("launchd") or {}
         down = (svc.kind == "job" and not ld.get("loaded")) or (svc.kind == "server" and st.get("state") == "down")

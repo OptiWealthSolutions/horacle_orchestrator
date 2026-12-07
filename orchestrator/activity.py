@@ -12,9 +12,13 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import re
+import shutil
 import sqlite3
 import subprocess
+import tempfile
+import threading
 import time
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -157,8 +161,11 @@ _RULES_SEEDED = False
 _LAST_ACTIVE_TS: float | None = None
 _LAST_ST_SYNC_TS: float = 0.0
 _LAST_ST_STATUS: dict | None = None
+_ST_BG_SYNC = threading.Event()
+_ST_FULL_BACKFILL_DONE = False
 _OSASCRIPT_COOLDOWN_UNTIL: float = 0.0
 _LAST_PROBE_META: dict = {"ok": False, "at": 0.0, "accessibility_ok": False, "app": "", "title": "", "error": ""}
+ANKI_DESKTOP_ROOT = Path("~/Library/Application Support/Anki2").expanduser()
 
 
 def project_meta(pid: str) -> dict[str, str]:
@@ -494,6 +501,41 @@ def _map_task_project(ctx: str, title: str) -> str:
     return "perso"
 
 
+def _anki_desktop_reviews(day_from: str, day_to: str, anki_root: Path | None = None) -> int:
+    """Compte les révisions Anki Desktop (`revlog`) sur `[day_from, day_to]` en lecture seule."""
+    root = anki_root or ANKI_DESKTOP_ROOT
+    if not root.is_dir():
+        return 0
+    try:
+        ms_from = int(datetime.strptime(day_from, "%Y-%m-%d").timestamp() * 1000)
+        ms_to = int((datetime.strptime(day_to, "%Y-%m-%d") + timedelta(days=1)).timestamp() * 1000)
+    except ValueError:
+        return 0
+    total = 0
+    for col in root.glob("*/collection.anki2"):
+        if not col.is_file():
+            continue
+        tmp_dir = None
+        try:
+            try:
+                con = sqlite3.connect(f"file:{col}?mode=ro&immutable=1", uri=True, timeout=2)
+            except sqlite3.Error:
+                tmp_dir = Path(tempfile.mkdtemp(prefix="ho-anki-"))
+                cp = tmp_dir / "collection.anki2"
+                shutil.copy2(col, cp)
+                con = sqlite3.connect(cp, timeout=2)
+            with con:
+                row = con.execute("SELECT COUNT(*) FROM revlog WHERE id >= ? AND id < ?", (ms_from, ms_to)).fetchone()
+                total += int(row[0] or 0) if row else 0
+            con.close()
+        except (OSError, sqlite3.Error):
+            continue
+        finally:
+            if tmp_dir is not None:
+                shutil.rmtree(tmp_dir, ignore_errors=True)
+    return total
+
+
 def collect_outputs(
     reg: Registry,
     day_from: str,
@@ -501,6 +543,7 @@ def collect_outputs(
     gh_data: dict,
     os_data: dict,
     thanos_root: Path | None = None,
+    anki_root: Path | None = None,
 ) -> dict[str, list[dict]]:
     """Agrège les résultats concrets par projet sur `[day_from, day_to]` (lecture seule, aucun chiffre inventé)."""
     thanos_root = thanos_root or THANOS_ROOT
@@ -550,7 +593,9 @@ def collect_outputs(
                 continue
     _add("thanos", "hypothesis", f"{hyp_n} hypothèse{'s' if hyp_n > 1 else ''}", hyp_n)
 
-    # 3. Orchestrator SQLite : analyses macro, thèses, trades, jobs VPS
+    # 3. Orchestrator SQLite : analyses macro, thèses, trades, jobs VPS, Apprendre, PolyGlot, Perso
+    n_learn = n_pg = 0
+    perso_tasks: list[dict] = []
     try:
         with store._connect() as con:
             n_an = con.execute(
@@ -565,6 +610,28 @@ def collect_outputs(
                 "SELECT kind, COUNT(*) AS n FROM vps_jobs WHERE created_at >= ? AND created_at < ? AND status = 'completed' GROUP BY kind",
                 (t_from, t_to),
             ).fetchall()
+            for tbl, sql, dest in (
+                ("learn_cards", "SELECT COUNT(*) FROM learn_cards WHERE substr(COALESCE(last_review, ''), 1, 10) BETWEEN ? AND ?", "learn"),
+                ("polyglot_evaluations", "SELECT COUNT(*) FROM polyglot_evaluations WHERE day_key BETWEEN ? AND ?", "pg"),
+            ):
+                try:
+                    val = int(con.execute(sql, (day_from, day_to)).fetchone()[0] or 0)
+                    if dest == "learn":
+                        n_learn = val
+                    else:
+                        n_pg = val
+                except sqlite3.OperationalError:
+                    pass
+            try:
+                perso_tasks = [
+                    dict(r)
+                    for r in con.execute(
+                        "SELECT title, context FROM perso_tasks WHERE status = 'DONE' AND substr(COALESCE(completed_at, ''), 1, 10) BETWEEN ? AND ?",
+                        (day_from, day_to),
+                    ).fetchall()
+                ]
+            except sqlite3.OperationalError:
+                perso_tasks = []
     except Exception:
         n_an, n_tr, vps_rows = 0, 0, []
 
@@ -572,17 +639,28 @@ def collect_outputs(
     _add("trading", "trade", f"{n_tr} trade{'s' if n_tr > 1 else ''} desk", int(n_tr))
     vps_total = sum(int(r["n"]) for r in vps_rows)
     _add("vps", "vps_job", f"{vps_total} job{'s' if vps_total > 1 else ''} VPS/MT5", vps_total)
+    _add("edhec", "learn_cards", f"{n_learn} carte{'s' if n_learn > 1 else ''} révisée{'s' if n_learn > 1 else ''} (Apprendre)", n_learn)
+    _add("edhec", "polyglot", f"{n_pg} évaluation{'s' if n_pg > 1 else ''} PolyGlot", n_pg)
 
-    # 4. Horacle OS : tâches terminées + révisions Anki
+    # 4. Tâches terminées (Perso natif + Horacle OS historique, dédupliquées) & révisions Anki
     task_counts: dict[str, int] = {}
-    for t in os_data.get("tasks", []):
-        pid = _map_task_project(str(t.get("context") or ""), str(t.get("title") or ""))
+    seen_tasks: set[tuple[str, str]] = set()
+    for t in list(perso_tasks) + list(os_data.get("tasks", [])):
+        title_s = str(t.get("title") or "").strip()
+        pid = _map_task_project(str(t.get("context") or ""), title_s)
+        tkey = (pid, title_s.lower())
+        if title_s and tkey in seen_tasks:
+            continue
+        if title_s:
+            seen_tasks.add(tkey)
         task_counts[pid] = task_counts.get(pid, 0) + 1
     for pid, n in task_counts.items():
         _add(pid, "task", f"{n} tâche{'s' if n > 1 else ''} terminée{'s' if n > 1 else ''}", n)
 
     anki_n = sum((os_data.get("anki_by_day") or {}).values())
     _add("edhec", "anki", f"{anki_n} carte{'s' if anki_n > 1 else ''} Anki", anki_n)
+    anki_desk_n = _anki_desktop_reviews(day_from, day_to, anki_root=anki_root)
+    _add("edhec", "anki_desktop", f"{anki_desk_n} carte{'s' if anki_desk_n > 1 else ''} Anki Desktop", anki_desk_n)
 
     # 5. Apply Tracker (optionnel, rapide)
     try:
@@ -623,18 +701,38 @@ def _period_bounds(period: str, day: str = "") -> tuple[str, str, int]:
 
 
 def _screentime_status(rules: list[dict], force_sync: bool = False) -> dict:
-    global _LAST_ST_SYNC_TS, _LAST_ST_STATUS
-    if force_sync or _LAST_ST_STATUS is None or (time.time() - _LAST_ST_SYNC_TS) >= SCREENTIME_SYNC_EVERY_S:
+    """Sync Temps d'écran rapide (2j au démarrage) + rattrapage 30j en tâche de fond."""
+    global _LAST_ST_SYNC_TS, _LAST_ST_STATUS, _ST_FULL_BACKFILL_DONE
+    def classify(b, a, t):
+        return classify_activity(b, a, t, rules=rules)
+    if force_sync:
         _LAST_ST_SYNC_TS = time.time()
-        _LAST_ST_STATUS = screentime.sync_to_store(
-            days=30,
-            classify_fn=lambda b, a, t: classify_activity(b, a, t, rules=rules),
-        )
+        _LAST_ST_STATUS = screentime.sync_to_store(days=30, classify_fn=classify)
+        _ST_FULL_BACKFILL_DONE = True
+    elif _LAST_ST_STATUS is None or (time.time() - _LAST_ST_SYNC_TS) >= SCREENTIME_SYNC_EVERY_S:
+        _LAST_ST_SYNC_TS = time.time()
+        _LAST_ST_STATUS = screentime.sync_to_store(days=2, classify_fn=classify)
+        if not _ST_FULL_BACKFILL_DONE and not _ST_BG_SYNC.is_set():
+            _ST_BG_SYNC.set()
+
+            def _backfill() -> None:
+                global _LAST_ST_STATUS, _ST_FULL_BACKFILL_DONE
+                try:
+                    res = screentime.sync_to_store(days=30, classify_fn=classify)
+                    if res.get("ok"):
+                        _LAST_ST_STATUS = res
+                    _ST_FULL_BACKFILL_DONE = True
+                except Exception as exc:
+                    log.debug("rattrapage Temps d'écran 30j : %s", exc)
+                finally:
+                    _ST_BG_SYNC.clear()
+
+            threading.Thread(target=_backfill, name="screentime-backfill", daemon=True).start()
     return _LAST_ST_STATUS or {"ok": False, "permission_required": False}
 
 
 def _merge_blocks(segments: list[dict]) -> list[dict]:
-    """Fusionne les segments contigus du même projet (écart <= 120s) pour Deep Work & Timeline."""
+    """Fusionne les segments contigus du même projet (écart <= 180s) pour Deep Work & Timeline."""
     if not segments:
         return []
     ordered = sorted(segments, key=lambda x: x["start_ts"])
@@ -644,7 +742,7 @@ def _merge_blocks(segments: list[dict]) -> list[dict]:
             merged
             and merged[-1]["project"] == seg["project"]
             and merged[-1]["device"] == seg["device"]
-            and (seg["start_ts"] - merged[-1]["end_ts"]) <= 120
+            and (seg["start_ts"] - merged[-1]["end_ts"]) <= 180
         ):
             cur = merged[-1]
             cur["end_ts"] = max(cur["end_ts"], seg["end_ts"])
@@ -654,6 +752,103 @@ def _merge_blocks(segments: list[dict]) -> list[dict]:
         else:
             merged.append(dict(seg))
     return merged
+
+
+def _deep_work_blocks(segments: list[dict]) -> list[dict]:
+    """Fusionne les blocs VALUE par projet en tolérant les micro-coups d'œil <= 120s (onglet/Finder)."""
+    ordered = sorted(segments, key=lambda x: x["start_ts"])
+    # Passe 1 : regroupe les segments contigus identiques
+    base = _merge_blocks(ordered)
+    if len(base) < 2:
+        return base
+    # Passe 2 : absorbe un interlude <= 120s entre deux blocs du même projet VALUE sur le même appareil
+    out: list[dict] = [dict(base[0])]
+    i = 1
+    while i < len(base):
+        cur = base[i]
+        prev = out[-1]
+        if (
+            i + 1 < len(base)
+            and prev["kind"] == "VALUE"
+            and prev["project"] not in ("unclassified", "waste", "neutral")
+            and cur["duration_s"] <= 120
+            and base[i + 1]["project"] == prev["project"]
+            and base[i + 1]["device"] == prev["device"]
+            and (base[i + 1]["start_ts"] - prev["end_ts"]) <= 240
+        ):
+            nxt = base[i + 1]
+            prev["end_ts"] = max(prev["end_ts"], nxt["end_ts"])
+            prev["duration_s"] += nxt["duration_s"]
+            i += 2
+            continue
+        if (
+            cur["project"] == prev["project"]
+            and cur["device"] == prev["device"]
+            and (cur["start_ts"] - prev["end_ts"]) <= 180
+        ):
+            prev["end_ts"] = max(prev["end_ts"], cur["end_ts"])
+            prev["duration_s"] += cur["duration_s"]
+        else:
+            out.append(dict(cur))
+        i += 1
+    return out
+
+
+def _smooth_ambiguous_events(events: list[dict], window_s: float = 1200.0, decay_s: float = 360.0) -> None:
+    """Propage le contexte des évènements ancrés (±20 min, distance aux bornes) aux apps ambiguës.
+
+    Évite qu'une session Claude Desktop / navigateur sans titre / Finder entre deux blocs EDHEC ne soit
+    faussement classée `unclassified` ou `orchestrator`.
+    """
+    anchors = [
+        e for e in events
+        if e.get("anchored")
+        and e.get("kind") == "VALUE"
+        and e.get("project") not in ("", "unclassified", "waste", "neutral", "dev_ai")
+    ]
+    for ev in events:
+        if ev.get("anchored"):
+            continue
+        s_ts = float(ev["start_ts"])
+        e_ts = float(ev["end_ts"])
+        day = ev["day"]
+        scores: dict[str, float] = {}
+        for anc in anchors:
+            if anc["day"] != day:
+                continue
+            a_s = float(anc["start_ts"])
+            a_e = float(anc["end_ts"])
+            # Distance aux bords de l'intervalle ancré (0 si contigu)
+            dt = max(0.0, s_ts - a_e, a_s - e_ts)
+            if dt > window_s:
+                continue
+            w = min(float(anc["duration_s"]), 900.0) * math.exp(-dt / decay_s)
+            pid = anc["project"]
+            scores[pid] = scores.get(pid, 0.0) + w
+        if scores:
+            best_pid, best_score = max(scores.items(), key=lambda x: x[1])
+            if best_score >= 45.0:
+                ev["project"] = best_pid
+                ev["kind"] = "VALUE"
+                if not ev.get("work_label"):
+                    pname = project_meta(best_pid)["name"]
+                    app = ev.get("app_name") or "Session"
+                    ev["work_label"] = f"{app} (contexte {pname})"
+                    ev["inferred"] = True
+                    if not ev.get("window_title"):
+                        ev["window_title"] = ev["work_label"]
+                continue
+        if ev.get("bundle_id") == "com.anthropic.claudefordesktop":
+            ev["project"] = "research"
+            ev["kind"] = "VALUE"
+            if not ev.get("work_label"):
+                ev["work_label"] = "Claude (discussion libre)"
+                ev["inferred"] = True
+                if not ev.get("window_title"):
+                    ev["window_title"] = ev["work_label"]
+        elif ev.get("bundle_id") == "com.apple.finder":
+            ev["project"] = "perso"
+            ev["kind"] = "NEUTRAL"
 
 
 def dashboard(
@@ -700,17 +895,37 @@ def dashboard(
 
     ctx = context_engine.build_context(commits_all, days=max(trend_days, 30))
 
-    def _resolve_event(bundle_id: str, app_name: str, win_title: str, s_ts: float, e_ts: float, stored_proj: str = "", stored_kind: str = "") -> tuple[str, str, str]:
-        proj, kind, _, msrc = _classify_detailed(bundle_id, app_name, win_title, rules=rules)
+    def _resolve_event(
+        bundle_id: str,
+        app_name: str,
+        win_title: str,
+        s_ts: float,
+        e_ts: float,
+        stored_proj: str = "",
+        stored_kind: str = "",
+        rule_id: int | None = None,
+    ) -> tuple[str, str, str, bool]:
+        proj, kind, matched_rid, msrc = _classify_detailed(bundle_id, app_name, win_title, rules=rules)
         work_lbl = ""
-        if msrc not in ("user_rule", "title_rule") and bundle_id in context_engine.MULTI_PROJECT_BUNDLES:
+        if msrc in ("user_rule", "title_rule"):
+            return proj, kind, work_lbl, True
+        if bundle_id in context_engine.MULTI_PROJECT_BUNDLES:
             attr = context_engine.attribute_segment(bundle_id, win_title, s_ts, e_ts, ctx)
             if attr is not None:
                 proj, kind, work_lbl = attr
-                return proj, kind, work_lbl
+                return proj, kind, work_lbl, True
+            if bundle_id == "com.apple.finder":
+                return "perso", "NEUTRAL", work_lbl, False
+            if proj != "unclassified":
+                return proj, kind, work_lbl, True
+            # Ne réutilise stored_proj sur une app multi-projets que s'il vient d'une règle explicite
+            if rule_id is not None and stored_proj and stored_proj != "unclassified":
+                return stored_proj, stored_kind or project_meta(stored_proj)["kind"], work_lbl, True
+            return "unclassified", "VALUE", work_lbl, False
         if proj == "unclassified" and stored_proj and stored_proj != "unclassified":
             proj, kind = stored_proj, stored_kind or project_meta(stored_proj)["kind"]
-        return proj, kind, work_lbl
+        anchored = proj != "unclassified"
+        return proj, kind, work_lbl, anchored
 
     # Lecture des sources de temps sur [trend_from, day_to] (pour alimenter la tendance 7j/30j aussi)
     samples = store.activity_samples(trend_from, day_to)
@@ -728,7 +943,7 @@ def dashboard(
         src = s.get("source") or "mac_live"
         dur = int(s["duration_s"])
         ts = float(s["ts"])
-        proj, kind, work_lbl = _resolve_event(
+        proj, kind, work_lbl, anchored = _resolve_event(
             s.get("bundle_id", ""),
             s.get("app_name", ""),
             s.get("window_title", ""),
@@ -736,6 +951,7 @@ def dashboard(
             ts + dur,
             s.get("project", ""),
             s.get("kind", ""),
+            s.get("rule_id"),
         )
         if src == "mac_live":
             mac_live_slots.add(_slot_of(ts))
@@ -756,6 +972,7 @@ def dashboard(
                 "work_label": work_lbl,
                 "project": proj,
                 "kind": kind,
+                "anchored": anchored,
             }
         )
 
@@ -777,6 +994,7 @@ def dashboard(
                 "work_label": lbl,
                 "project": proj,
                 "kind": kind,
+                "anchored": True,
             }
         )
 
@@ -789,7 +1007,7 @@ def dashboard(
             if slot_key in mac_live_slots:
                 continue
             mac_st_slots.add(slot_key)
-        proj, kind, work_lbl = _resolve_event(
+        proj, kind, work_lbl, anchored = _resolve_event(
             r.get("bundle_id", ""),
             r.get("app_name", ""),
             "",
@@ -812,6 +1030,7 @@ def dashboard(
                 "work_label": work_lbl,
                 "project": proj,
                 "kind": kind,
+                "anchored": anchored,
             }
         )
 
@@ -826,7 +1045,7 @@ def dashboard(
         dur = min(1800, int(u["seconds"] or 0))
         if dur <= 0:
             continue
-        proj, kind, work_lbl = _resolve_event(
+        proj, kind, work_lbl, anchored = _resolve_event(
             u.get("bundle_id", ""),
             u.get("app_name", ""),
             "",
@@ -847,8 +1066,22 @@ def dashboard(
                 "work_label": work_lbl,
                 "project": proj,
                 "kind": kind,
+                "anchored": anchored,
             }
         )
+
+    overrides = store.activity_overrides(trend_from, day_to)
+    for ov in overrides:
+        o_day = ov["day"]
+        o_s = float(ov["start_ts"]) - 1.0
+        o_e = float(ov["end_ts"]) + 1.0
+        for ev in events:
+            if ev["day"] == o_day and ev["end_ts"] > o_s and ev["start_ts"] < o_e:
+                ev["project"] = ov["project"]
+                ev["kind"] = ov["kind"]
+                ev["anchored"] = True
+
+    _smooth_ambiguous_events(events)
 
     # Évènements de la période sélectionnée [day_from, day_to]
     period_events = [e for e in events if day_from <= e["day"] <= day_to]
@@ -901,7 +1134,7 @@ def dashboard(
         total_s += dur
 
         wl = (e.get("work_label") or "").strip()
-        if wl and pid not in ("waste", "neutral", "unclassified"):
+        if wl and not e.get("inferred") and pid not in ("waste", "neutral", "unclassified"):
             lst = work_labels_by_proj.setdefault(pid, [])
             if wl not in lst and len(lst) < 6:
                 lst.append(wl)
@@ -962,8 +1195,9 @@ def dashboard(
     # Deep Work & Context Switches (Mac + Hors-Mac)
     work_segments = [e for e in period_events if e["device"] in ("Mac", "Hors-Mac")]
     merged_blocks = _merge_blocks(work_segments)
+    dw_blocks = _deep_work_blocks(work_segments)
     deep_work_s = 0
-    for b in merged_blocks:
+    for b in dw_blocks:
         if b["kind"] == "VALUE" and b["duration_s"] >= DEEP_WORK_MIN_S:
             deep_work_s += b["duration_s"]
             ps = _pstat(b["project"])
@@ -980,6 +1214,8 @@ def dashboard(
     period_commits = [c for c in commits_all if day_from <= c["day"] <= day_to]
     git_ctx_period = context_engine.git_context(period_commits)["topics_by_project"]
     cl_topics = (ctx.get("claude") or {}).get("topics_by_project") or {}
+    ag_topics = (ctx.get("antigravity") or {}).get("topics_by_project") or {}
+    sp_topics = (ctx.get("spotlight") or {}).get("topics_by_project") or {}
     browser_topics = (ctx.get("browser") or ctx.get("zen") or {}).get("topics_by_project") or {}
 
     gh_by_p = gh_period.get("by_project") or {}
@@ -1000,6 +1236,8 @@ def dashboard(
         seen_t: set[str] = set()
         for src_list in (
             work_labels_by_proj.get(pid, []),
+            sp_topics.get(pid, []) if ps["total_s"] > 0 else [],
+            ag_topics.get(pid, []) if ps["total_s"] > 0 else [],
             git_ctx_period.get(pid, []),
             cl_topics.get(pid, []) if ps["total_s"] > 0 else [],
             browser_topics.get(pid, []) if ps["total_s"] > 0 else [],

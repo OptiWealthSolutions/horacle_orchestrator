@@ -95,8 +95,8 @@ name = "Capitalis"
 tagline = "Investissement actions : portefeuilles, mandats, scoring quantitatif et recherche qualitative"
 path = "/Users/leolombardini/Projets/capitalis_terminal"
 repo = "https://github.com/OptiWealthSolutions/capitalis_terminal"
-branch = "feat/sector-composite-scorer"
-flow = "feat/sector-composite-scorer servie par :8003 / :3002 ; chantier dans un git worktree, fusion dans main quand stable"
+branch = "main"
+flow = "main servie par :8003 / :3002 ; chantier dans un git worktree, fusion dans main quand stable"
 
 # ───────────────────────────── Services ─────────────────────────────
 
@@ -197,6 +197,7 @@ control = "launchd"
 label = "io.optiwealth.research.ingest"
 log = "/Users/leolombardini/Projets/Research Platform/logs/ingest.log"
 
+# Horacle OS.app désactivée (2026-12-07) : remplacée par l'onglet Perso › Productivité dans l'orchestrateur.
 [[service]]
 id = "os-app"
 role = "app"
@@ -204,6 +205,7 @@ project = "os"
 name = "Horacle OS.app"
 kind = "app"
 control = "app"
+enabled = false
 app = "/Users/leolombardini/Projets/horacle_ecosystem/macos/build/Horacle OS.app"
 process = "HoracleOS"
 app_name = "Horacle OS"

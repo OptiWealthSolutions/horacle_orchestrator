@@ -122,6 +122,20 @@ def board(days: int = 7) -> dict:
 
 
 @safe
+@cached(300, swr=1800)
+def macro_board(days: int = 14) -> dict:
+    """Tableau de faits macro datés par zone (`/api/macro/board`)."""
+    d = _get("/api/macro/board", days=days)
+    return {
+        "ok": True,
+        "window_days": d.get("window_days", days),
+        "generated_utc": d.get("generated_utc"),
+        "facts_in_window": d.get("facts_in_window"),
+        "rows": d.get("rows") if isinstance(d.get("rows"), list) else [],
+    }
+
+
+@safe
 @cached(600, swr=1800)
 def events(limit: int = 10) -> dict:
     d = _get("/mcp/get_events", limit=limit)

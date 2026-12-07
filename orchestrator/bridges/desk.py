@@ -109,8 +109,91 @@ def consensus() -> dict:
     d = _hub("/api/desk/consensus")
     zones = [{"zone": z.get("zone"), "agreement": z.get("agreement"), "n": z.get("n_models"),
               "dirs": [s.get("direction") for s in z.get("signals") or []],
+              "signals": z.get("signals") or [],
               "asof": max([s.get("asof") or "" for s in z.get("signals") or []] or [""])} for z in d.get("zones") or []]
     return {"ok": True, "asof": d.get("asof"), "regime": d.get("regime"), "zones": zones}
+
+
+UNIFIED_ZONES = ("USD", "EUR", "GBP", "JPY", "CHF", "AUD", "CAD", "NZD")
+UNIFIED_INDICATORS = (
+    "policy_rate", "cpi_yoy", "core_cpi_yoy", "pce_yoy", "gdp_yoy", "gdp_qoq",
+    "unemployment", "pmi_mfg", "pmi_svc", "retail_sales",
+)
+
+
+@safe
+@cached(120, swr=600)
+def unified_macro(days: int = 14) -> dict:
+    """Vue unifiée D4 : consensus Hub (ELSM + Zones monétaires) × faits datés Research par zone."""
+    with ThreadPoolExecutor(2) as ex:
+        f_co = ex.submit(consensus)
+        f_mb = ex.submit(research.macro_board, days)
+        co, mb = f_co.result(), f_mb.result()
+
+    hub_by_zone = {z["zone"]: z for z in (co.get("zones") or []) if z.get("zone")}
+    facts_by_zone: dict[str, list[dict]] = {}
+    for r in mb.get("rows") or []:
+        z = str(r.get("zone") or "").upper()
+        if z:
+            facts_by_zone.setdefault(z, []).append(r)
+
+    prio = {ind: idx for idx, ind in enumerate(UNIFIED_INDICATORS)}
+    ordered_zones = list(UNIFIED_ZONES) + [z for z in sorted(hub_by_zone) if z not in UNIFIED_ZONES]
+    zones_out = []
+    for z in ordered_zones:
+        hz = hub_by_zone.get(z) or {}
+        raw_facts = facts_by_zone.get(z) or []
+        raw_facts.sort(key=lambda r: (
+            prio.get(str(r.get("indicator") or ""), 99),
+            0 if r.get("last_actual") else 1,
+            str(r.get("indicator") or ""),
+        ))
+        facts_keep = [
+            {
+                "geo": f.get("geo"),
+                "indicator": f.get("indicator"),
+                "family": f.get("family"),
+                "unit": f.get("unit"),
+                "last_actual": f.get("last_actual"),
+                "consensus": f.get("consensus"),
+                "surprise": f.get("surprise"),
+                "previous": f.get("previous"),
+                "decision": f.get("decision"),
+                "forecasts": (f.get("forecasts") or [])[:2],
+            }
+            for f in raw_facts[:5]
+        ]
+        zones_out.append({
+            "zone": z,
+            "agreement": hz.get("agreement"),
+            "n_models": hz.get("n") or 0,
+            "signals": [
+                {
+                    "model": s.get("model"),
+                    "direction": s.get("direction"),
+                    "strength": s.get("strength"),
+                    "score": s.get("score") if s.get("score") is not None else s.get("expected_return_21j"),
+                    "bias": s.get("bias"),
+                    "rank": s.get("rank"),
+                    "asof": s.get("asof"),
+                }
+                for s in (hz.get("signals") or [])
+            ],
+            "facts": facts_keep,
+        })
+
+    return {
+        "ok": True,
+        "hub_ok": bool(co.get("ok")),
+        "research_ok": bool(mb.get("ok")),
+        "hub_error": co.get("error"),
+        "research_error": mb.get("error"),
+        "asof": co.get("asof"),
+        "regime": co.get("regime"),
+        "window_days": mb.get("window_days", days),
+        "facts_in_window": mb.get("facts_in_window"),
+        "zones": zones_out,
+    }
 
 
 @safe

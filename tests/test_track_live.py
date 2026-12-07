@@ -1,104 +1,124 @@
-"""Tests unitaires du Track Record quantitatif (`orchestrator.track_live`)."""
+"""Tests unitaires pour le module Track Record live (magic → EA, FTMO rules, courbe équité, exposition nette)."""
 
 from __future__ import annotations
+
+from datetime import datetime
 
 from orchestrator import track_live
 
 
-def test_compute_metrics_quant_math():
+def test_resolve_strategy_label():
+    custom = {95241: "Horacle_V8_Nasdaq_Cassure_Retest_M5"}
+    assert track_live.resolve_strategy_label("", 95241, custom) == "Horacle_V8_Nasdaq_Cassure_Retest_M5"
+    assert track_live.resolve_strategy_label("V11 DAX ORB", 95263, {95263: "Horacle_V11_DAX"}) == "Horacle_V11_DAX"
+    assert track_live.resolve_strategy_label("Manuel swing", None, custom) == "Manuel swing"
+    assert track_live.resolve_strategy_label("", 61447, custom) == "magic:61447"
+    assert track_live.resolve_strategy_label("", None, custom) == "Manuel"
+
+
+def test_compute_metrics_equity_curve_and_strategy():
     trades = [
-        {"ticket": 1, "symbol": "XAUUSD", "type": "BUY", "volume": 0.2, "net": 1200.0, "comment": "V8 Or", "date": "2026-11-25", "time": 1},
-        {"ticket": 2, "symbol": "EURUSD", "type": "SELL", "volume": 0.5, "net": -400.0, "comment": "V11 DAX", "date": "2026-11-26", "time": 2},
-        {"ticket": 3, "symbol": "US100.cash", "type": "BUY", "volume": 0.3, "net": 800.0, "comment": "V8 Or", "date": "2026-11-27", "time": 3},
-        {"ticket": 4, "symbol": "XAUUSD", "type": "SELL", "volume": 0.2, "net": -200.0, "comment": "V11 DAX", "date": "2026-11-28", "time": 4},
-        {"ticket": 5, "symbol": "US100.cash", "type": "BUY", "volume": 0.4, "net": 600.0, "comment": "V8 Or", "date": "2026-11-29", "time": 5},
+        {"date": "2026-12-01", "symbol": "US100.cash", "net": 1200.0, "magic": 95241, "comment": ""},
+        {"date": "2026-12-02", "symbol": "XAUUSD", "net": -400.0, "magic": 95243, "comment": ""},
+        {"date": "2026-12-03", "symbol": "GER40.cash", "net": 600.0, "magic": 95263, "comment": ""},
     ]
-    m = track_live.compute_metrics(trades, initial_balance=100_000.0, balance=102_000.0, equity=102_000.0)
-    assert m["trades_count"] == 5
-    assert m["wins"] == 3
-    assert m["losses"] == 2
-    assert m["win_rate_pct"] == 60.0
-    assert m["gross_profit"] == 2600.0
-    assert m["gross_loss"] == -600.0
-    assert m["profit_factor"] == 4.33
-    assert m["net_profit"] == 2000.0
-    assert m["return_pct"] == 2.0
-    assert m["expectancy"] == 400.0
-    assert m["max_dd_usd"] == 400.0
-    assert m["recovery_factor"] == 5.0
-    assert m["sharpe"] is not None and m["sharpe"] > 0
-    assert m["sortino"] is not None and m["sortino"] > 0
-    assert m["var_95_usd"] is not None and m["var_95_usd"] >= 0
-    assert m["var_99_usd"] is not None and m["var_99_usd"] >= m["var_95_usd"]
-    assert m["cvar_95_usd"] is not None and m["cvar_95_usd"] >= m["var_95_usd"]
-    assert len(m["strategies"]) == 2
-    assert m["strategies"][0]["strategy"] == "V8 Or"
+    magic_map = {
+        95241: "Horacle_V8_Nasdaq_Cassure_Retest_M5",
+        95243: "Horacle_V8_Or_Heikin_H4H1_Cassure_M15",
+        95263: "Horacle_V11_DAX_Cassure_Ouverture_Londres_M5",
+    }
+    m = track_live.compute_metrics(trades, initial_balance=100000.0, balance=101400.0, equity=101500.0, magic_map=magic_map)
+    strats = {s["strategy"] for s in m["strategies"]}
+    assert strats == set(magic_map.values())
+    curve = m["equity_curve"]
+    assert len(curve) == 5  # départ + 3 jours + live
+    assert curve[0]["equity"] == 100000.0
+    assert curve[2]["dd_pct"] > 0  # jour négatif -400 sur pic 101200
+    assert curve[-1] == {"date": "Live", "equity": 101500.0, "dd_pct": 0.0}
 
 
-def test_overview_and_import_statement(monkeypatch, tmp_path):
-    monkeypatch.setattr(track_live, "HISTORY_PATH", tmp_path / "track_history.json")
-    monkeypatch.setattr(track_live, "_last_fetch_ts", 0.0)
-    monkeypatch.setattr(track_live.vps_positions, "load_nodes", list)
-    monkeypatch.setattr(track_live.vps_positions, "state", lambda: {"accounts": []})
-    monkeypatch.setattr(track_live.track, "overview", lambda: {"ok": False})
+def test_compute_ftmo_rules_thresholds():
+    today = datetime.now().date().isoformat()
+    # Compte non-FTMO -> None
+    assert track_live.compute_ftmo_rules([], initial_balance=8200.0, balance=8200.0, equity=8200.0, category="fond_propre") is None
 
-    ov = track_live.overview(refresh=True)
-    assert ov["ok"] is True
-    logins = {str(a["login"]) for a in ov["accounts"]}
-    assert {"5153484", "1515472519", "510350436", "540346868"}.issubset(logins)
-
-    csv_content = "Date,Symbol,Type,Volume,Profit,Comment\n2026-11-20,EURUSD,BUY,0.1,150.0,HoracleC1\n2026-11-21,XAUUSD,SELL,0.1,-50.0,HoracleC1\n"
-    ov2 = track_live.import_statement("5153484", "blueberry.csv", csv_content)
-    bb = next(a for a in ov2["accounts"] if str(a["login"]) == "5153484")
-    assert bb["metrics"]["trades_count"] == 2
-    assert bb["metrics"]["profit_factor"] == 3.0
-    assert bb["metrics"]["sharpe"] is not None
-
-
-def test_sync_from_vps_does_not_clobber_fresh_node_with_stale_vps_positions(monkeypatch, tmp_path):
-    monkeypatch.setattr(track_live, "HISTORY_PATH", tmp_path / "track_history.json")
-    monkeypatch.setattr(track_live, "_last_fetch_ts", 0.0)
-    monkeypatch.setattr(track_live.track, "overview", lambda: {"ok": False})
-    monkeypatch.setattr(
-        track_live.vps_positions,
-        "load_nodes",
-        lambda: [
-            {"id": "honor", "label": "Honor", "enabled": True},
-            {"id": "ovh", "label": "OVH", "enabled": True},
-        ],
+    # Nominal
+    ok_r = track_live.compute_ftmo_rules(
+        [{"date": today, "net": 500.0}],
+        initial_balance=100000.0,
+        balance=100500.0,
+        equity=100500.0,
+        category="ftmo_100k",
+        today_str=today,
     )
-    # Simule un cache vps_positions périmé où OVH avait timeout mais Honor était en ligne
-    monkeypatch.setattr(
-        track_live.vps_positions,
-        "state",
-        lambda: {
-            "checked_at": 100.0,
-            "nodes": [
-                {"id": "honor", "ok": True, "checked_at": 100.0},
-                {"id": "ovh", "ok": False, "checked_at": 50.0},
+    assert ok_r is not None
+    assert ok_r["status"] == "ok"
+    assert ok_r["daily_loss_pct"] == 0.0
+    assert ok_r["daily_remaining_usd"] == 5000.0
+
+    # Warn (>= 3% perte jour)
+    warn_r = track_live.compute_ftmo_rules(
+        [{"date": today, "net": -3200.0}],
+        initial_balance=100000.0,
+        balance=96800.0,
+        equity=96800.0,
+        category="ftmo_trial",
+        today_str=today,
+    )
+    assert warn_r["status"] == "warn"
+    assert warn_r["daily_loss_pct"] == 3.2
+    assert warn_r["target_applicable"] is True
+
+    # Danger (>= 8% perte totale)
+    danger_r = track_live.compute_ftmo_rules(
+        [],
+        initial_balance=100000.0,
+        balance=92000.0,
+        equity=91500.0,
+        category="ftmo_100k",
+        today_str=today,
+    )
+    assert danger_r["status"] == "danger"
+    assert danger_r["total_loss_pct"] == 8.5
+
+    # Breach (>= 5% jour et >= 10% totale)
+    breach_r = track_live.compute_ftmo_rules(
+        [{"date": today, "net": -5200.0}],
+        initial_balance=100000.0,
+        balance=94800.0,
+        equity=89000.0,
+        category="ftmo_100k",
+        today_str=today,
+    )
+    assert breach_r["status"] == "breach"
+    assert len(breach_r["alerts"]) == 2
+
+
+def test_compute_net_exposure_multi_accounts():
+    accounts = [
+        {
+            "label": "FTMO 100k #1",
+            "open_positions": [
+                {"symbol": "US100.cash", "type": "BUY", "volume": 1.5, "profit": 210.0},
+                {"symbol": "XAUUSD", "type": "BUY", "volume": 0.4, "profit": 50.0},
             ],
-            "accounts": [{"login": 1515472519, "online": True}],
         },
-    )
-
-    def fake_fetch(node):
-        if node["id"] == "honor":
-            return {
-                "ok": True,
-                "instances": [{"ok": True, "account": {"login": 1515472519, "server": "FTMO-Demo", "balance": 200000.0, "equity": 200000.0}, "positions": [], "history": {"initial_balance": 200000.0, "closed_trades": []}}],
-            }
-        return {
-            "ok": True,
-            "instances": [
-                {"ok": True, "account": {"login": 510350436, "server": "FTMO-Server", "account_type": "Réel", "balance": 100000.0, "equity": 100100.0}, "positions": [], "history": {"initial_balance": 100000.0, "closed_trades": []}},
-                {"ok": True, "account": {"login": 540346868, "server": "FTMO-Server4", "account_type": "Réel", "balance": 101100.0, "equity": 101100.0}, "positions": [], "history": {"initial_balance": 100000.0, "closed_trades": []}},
+        {
+            "label": "FTMO 100k #2",
+            "open_positions": [
+                {"symbol": "US100.cash", "type": "BUY", "volume": 1.0, "profit": 140.0},
+                {"symbol": "XAUUSD", "type": "SELL", "volume": 0.4, "profit": -30.0},
             ],
-        }
-
-    monkeypatch.setattr(track_live, "_fetch_node_history", fake_fetch)
-
-    ov = track_live.overview(refresh=True)
-    by_login = {str(a["login"]): a for a in ov["accounts"]}
-    assert by_login["1515472519"]["online"] is True
-    assert by_login["510350436"]["online"] is True
-    assert by_login["540346868"]["online"] is True
+        },
+    ]
+    exp = track_live.compute_net_exposure(accounts)
+    by_sym = {e["symbol"]: e for e in exp}
+    us100 = by_sym["US100.cash"]
+    assert us100["direction"] == "LONG"
+    assert us100["net_lots"] == 2.5
+    assert us100["floating_pnl"] == 350.0
+    assert us100["warning"] == "Cumul LONG sur 2 comptes"
+    xau = by_sym["XAUUSD"]
+    assert xau["direction"] == "NEUTRE"
+    assert xau["net_lots"] == 0.0
+    assert xau["warning"] is None

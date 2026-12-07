@@ -47,6 +47,8 @@ def overlay(state: dict) -> dict:
 async def act(svc: Service, action: str) -> str:
     if action not in ACTIONS:
         raise ControlError(f"action inconnue : {action}")
+    if not svc.enabled and action in ("start", "restart"):
+        raise ControlError(f"{svc.name} est désactivé dans services.toml")
     pending[svc.id] = (action, time.monotonic() + TRANSITION_TIMEOUT)
     try:
         fn = {"launchd": _launchd, "process": _process, "app": _app}[svc.control]

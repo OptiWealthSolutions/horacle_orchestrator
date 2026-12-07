@@ -116,6 +116,10 @@ async def probe(svc: Service, client: httpx.AsyncClient, ld_table: dict[str, dic
     t0 = time.perf_counter()
     res: dict = {"id": svc.id, "state": "down", "port_open": None, "http": None, "latency_ms": None,
                  "pid": None, "detail": ""}
+    if not svc.enabled:
+        res["state"] = "idle"
+        res["detail"] = "désactivé"
+        return res
     if svc.control == "launchd":
         if ld_table is None:
             ld = await launchd_state(svc.label)
