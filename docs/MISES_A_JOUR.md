@@ -6,6 +6,12 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-07
 
+- **G** — **Refonte de la section Aujourd'hui du Dashboard (2 colonnes, 4 blocs)** (`orchestrator/today.py`,
+  `main.py`, `web/app.js`, `web/style.css`, `tests/test_portfolio_live.py`) : remplacement de l'ancien panneau
+  surchargé (« 284 points à traiter ») par une grille compacte 2×2 : **Productivité Daily & Weekly**, **Statut des
+  VPS**, **Comptes de trading & positions en cours**, et **To-do liste** interactive (case `Faite` + ajout rapide).
+  Orchestrator · `main` · Gemini.
+
 - **A4 · A5 · D4 · G3 · Hygiène** — **Lot de 6 améliorations transverses de l'Orchestrator** :
   - **Trading › Comptes live** (`orchestrator/track_live.py`, `web/app.js`, `web/style.css`, `tests/test_track_live.py`) : résolution lecture seule `magic → nom EA` (`.mq5`, `REGLAGES/LISEZMOI.md`, `strategies.yaml`), jauges FTMO (perte jour 5 %, perte totale 10 %, objectif 10 %) avec alertes, courbe d'équité SVG dans chaque volet, et carte d'exposition nette consolidée multi-comptes avec détection des cumuls.
   - **Perso › Productivité** (`orchestrator/store.py`, `orchestrator/activity.py`, `orchestrator/main.py`, `web/app.js`, `tests/test_activity.py`) : livrables natifs EDHEC/Apprendre (`learn_cards`, `polyglot_evaluations`, `perso_tasks`, Anki Desktop RO), reclassification directe par bloc dans la Timeline (`POST /api/activity/block-reclassify` + `activity_overrides`), et synchronisation Screen Time incrémentale (2 j au démarrage + rattrapage 30 j asynchrone).

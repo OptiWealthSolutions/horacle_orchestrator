@@ -6099,40 +6099,163 @@ async function pollAlertCount() {
   S.alertCountTimer = setTimeout(pollAlertCount, 30000);
 }
 
-// ── Aujourd'hui : ce qui demande une action dans la journée (Dashboard) ───────────────────────────────────
-const TD_PARTS = [["publications", "Publications qui touchent tes positions"], ["taches", "Tâches du jour et en retard"], ["apprendre", "À réviser"], ["suivi", "Points de suivi échus"],
-  ["capitalis", "Plan Capitalis"], ["donnees", "Données périmées"], ["alertes", "Alertes non traitées"]];
-const TD_SHOW = 3;
+// ── Aujourd'hui : 4 blocs en 2 colonnes (Productivité, VPS, Trading, To-do) ─────────────────────────────
 function todayHtml(d) {
   if (!d || d.ok === false) return `<div class="note note-bad">Aujourd'hui indisponible : ${esc((d && d.error) || "—")}</div>`;
-  const P = d.parts || {};
-  const expo = Object.entries(d.exposures || {});
-  const row = (x) => `<li class="td-it ${esc(x.level || "")}${x.ts ? " has-t" : ""}">
-      ${x.ts ? `<span class="td-when">${lvTime(x.ts)}</span>` : ""}
-      <div class="td-main"><a class="td-title" href="${esc(x.href || "#")}">${esc(x.title)}</a>${x.detail ? `<div class="td-detail">${esc(x.detail)}</div>` : ""}</div>
-      ${x.kind === "tache" ? `<span class="td-acts">${btn("Faite", { act: "td-task-done", id: x.id }, "btn-ghost btn-xs")}</span>` : ""}
-      ${x.kind === "alerte" ? `<span class="td-acts">${x.url ? link(x.url, "source") : ""}${btn("Traitée", { act: "al-mark", ids: x.id, status: "done" }, "btn-ghost btn-xs")}</span>` : ""}</li>`;
-  const groups = TD_PARTS.map(([k, label]) => {
-    const p = P[k] || { items: [] };
-    const n = k === "alertes" ? ((p.counts || {}).new || 0) : p.items.length;
-    if (!n && p.ok !== false) return "";
-    // Trois lignes par groupe ; le reste se déplie sur place (les alertes renvoient à leur boîte)
-    const hidden = p.items.length - TD_SHOW;
-    const more = k === "alertes" && n > TD_SHOW ? `<li class="td-more"><a href="#recherche/alertes">${int(n - TD_SHOW)} de plus dans la boîte d'alertes</a></li>`
-      : hidden > 0 ? `<li class="td-more"><button class="btn-link" data-act="td-more">${int(hidden)} de plus</button></li>` : "";
-    return `<section class="td-group" data-td="${esc(k)}"><h4>${esc(label)}<span>${int(n)}</span></h4>
-      ${p.ok === false ? `<div class="note note-warn">Source illisible : ${esc(p.error || "—")}</div>` : ""}
-      <ul class="td-list">${p.items.map((x, i) => (i < TD_SHOW || (k !== "alertes" && S.tdOpen?.[k]) ? row(x) : k === "alertes" ? "" : row(x).replace('<li class="td-it', '<li hidden class="td-it'))).join("")}${S.tdOpen?.[k] ? "" : more}</ul></section>`;
-  }).filter(Boolean);
-  return `<div class="block-head"><h3>Aujourd'hui</h3><span class="muted">${d.n ? `${int(d.n)} point${d.n > 1 ? "s" : ""} à traiter` : "rien à traiter"} · exposition : ${expo.length ? expo.map(([c, w]) => `<b title="${esc(w.join(" · "))}">${esc(c)}</b>`).join(" ") : "aucune position ni thèse active"}</span>
+  const db = d.dashboard || {};
+  const prod = db.productivity || {};
+  const vpsB = db.vps || {};
+  const tr = db.trading || {};
+  const todo = db.todo || {};
+
+  // 1. Bloc Productivité Daily & Weekly
+  const dy = prod.daily || {};
+  const wk = prod.weekly || {};
+  const wDays = wk.days || [];
+  const maxD = Math.max(1800, ...wDays.map((x) => (x.value_s || 0) + (x.waste_s || 0)));
+  const miniBars = wDays.length ? `<div class="td-mini-bars">${wDays.map((x) => {
+    const hv = Math.round(((x.value_s || 0) / maxD) * 100);
+    const hw = Math.round(((x.waste_s || 0) / maxD) * 100);
+    return `<div class="td-mini-bar" title="${esc(`${x.day} · Value ${actDur(x.value_s)} · Waste ${actDur(x.waste_s)} · ${x.commits} commit(s)`)}">
+      ${hw ? `<i style="height:${hw}%;background:var(--neg)"></i>` : ""}
+      ${hv ? `<i style="height:${hv}%;background:var(--ink)"></i>` : ""}
+    </div>`;
+  }).join("")}</div>` : "";
+  const topProjs = (dy.top_projects || []).map((p) => `${p.name} ${actDur(p.total_s)}`).join(" · ");
+  const prodBody = prod.ok === false
+    ? `<div class="note note-warn">${esc(prod.error || "Indisponible")}</div>`
+    : `<div class="td-prod-split">
+        <div class="td-prod-col">
+          <div class="td-prod-lbl"><span>Daily · aujourd'hui</span><span>Ratio <b>${dy.value_ratio != null ? pct(dy.value_ratio, 0) : "—"}</b></span></div>
+          <div class="td-prod-big">${esc(actDur(dy.value_s))} <span class="muted" style="font-size:12px;font-weight:400">value</span></div>
+          <div class="td-prod-kv">Deep Work <b>${esc(actDur(dy.deep_work_s))}</b> · Waste <b>${esc(actDur(dy.waste_s))}</b></div>
+          <div class="td-prod-kv">Commits <b>${int(dy.commits)}</b> · Livrables <b>${int(dy.deliverables_count)}</b></div>
+        </div>
+        <div class="td-prod-col">
+          <div class="td-prod-lbl"><span>Weekly · 7 jours</span><span>Ratio <b>${wk.value_ratio != null ? pct(wk.value_ratio, 0) : "—"}</b></span></div>
+          <div class="td-prod-big">${esc(actDur(wk.value_s))} <span class="muted" style="font-size:12px;font-weight:400">value</span></div>
+          <div class="td-prod-kv">Deep Work <b>${esc(actDur(wk.deep_work_s))}</b> · Commits <b>${int(wk.commits)}</b> · Streak <b>${int(wk.streak_days)}j</b></div>
+          ${miniBars}
+        </div>
+      </div>
+      <div class="td-foot"><span>${topProjs ? `Actif aujourd'hui : ${esc(topProjs)}` : "En attente d'activité mesurée"}</span><a href="#perso/productivite">Détails →</a></div>`;
+
+  // 2. Bloc Statut des VPS
+  const vpsNodes = vpsB.nodes || [];
+  const vpsRows = vpsNodes.map((n) => {
+    const stCls = n.ok === true ? "pos" : (n.ok === false ? "neg" : "warn");
+    const stTxt = n.ok === true ? "En ligne" : (n.ok === false ? "Hors ligne" : "En attente");
+    const temps = [n.cpu_temp_c != null ? `CPU ${num(n.cpu_temp_c, 0)}°C` : "", n.ssd_temp_c != null ? `SSD ${num(n.ssd_temp_c, 0)}°C` : ""].filter(Boolean).join(" · ");
+    return `<div class="td-vps-row">
+      <div>
+        <div><b>${esc(n.label)}</b> <span class="muted mono" style="font-size:11px">${esc(n.host || "")}</span></div>
+        <div class="td-vps-meta">${n.ok === false ? esc(n.error || "injoignable") : `MT5 ${int(n.online_accounts)}/${int(n.accounts_count)} · ${int(n.positions_count)} pos.${temps ? ` · ${temps}` : ""}`}</div>
+      </div>
+      <div style="text-align:right">
+        <span class="badge ${stCls}">${stTxt}</span>
+        <div class="td-vps-meta">${n.checked_at ? esc(ago(n.checked_at)) : "—"}</div>
+      </div>
+    </div>`;
+  }).join("");
+  const vpsBody = vpsB.ok === false
+    ? `<div class="note note-warn">${esc(vpsB.error || "Indisponible")}</div>`
+    : `${vpsNodes.length ? `<div class="td-vps-list">${vpsRows}</div>` : '<div class="empty">Aucun nœud VPS configuré.</div>'}
+       <div class="td-foot"><span>${vpsB.jobs_active ? `${int(vpsB.jobs_active)} job(s) backtest en cours` : "Aucun backtest en file"}</span><a href="#account/vps">Console VPS →</a></div>`;
+
+  // 3. Bloc Comptes de trading & positions en cours
+  const accs = tr.accounts || [];
+  const pos = tr.open_positions || [];
+  const accTbl = accs.length
+    ? `<table class="td-tbl"><thead><tr><th>Compte</th><th>État</th><th class="r">Équité</th><th class="r">P&amp;L</th><th class="r">Pos.</th></tr></thead>
+      <tbody>${accs.map((a) => {
+        const ret = a.return_pct != null ? ` (${a.return_pct >= 0 ? "+" : ""}${num(a.return_pct, 1)}%)` : "";
+        const ftBadge = a.ftmo_status && a.ftmo_status !== "ok" ? ` <span class="badge ${a.ftmo_status === "warn" ? "warn" : "neg"}">FTMO</span>` : "";
+        return `<tr>
+          <td><b>${esc(a.label)}</b>${ftBadge}</td>
+          <td><span class="badge ${a.online ? "pos" : "warn"}">${a.online ? "En ligne" : "Fermé"}</span></td>
+          <td class="r">${num(a.equity, 0)} <span class="muted">${esc(a.currency)}</span></td>
+          <td class="r ${sign(a.net_profit)}">${a.net_profit >= 0 ? "+" : ""}${num(a.net_profit, 0)}${esc(ret)}</td>
+          <td class="r">${int(a.positions_count)}</td>
+        </tr>`;
+      }).join("")}</tbody></table>`
+    : '<div class="empty">Aucun compte configuré.</div>';
+  const posHtml = pos.length
+    ? `<div class="td-subsec">Positions en cours (${int(pos.length)})</div>
+       <table class="td-tbl"><thead><tr><th>Symbole</th><th>Sens</th><th class="r">Lots</th><th>Compte · EA</th><th class="r">P&amp;L</th></tr></thead>
+       <tbody>${pos.slice(0, 5).map((p) => `<tr>
+         <td><b>${esc(p.symbol)}</b></td>
+         <td><span class="badge ${/buy/i.test(p.type) ? "pos" : "neg"}">${esc(p.type)}</span></td>
+         <td class="r">${num(p.volume, 2)}</td>
+         <td class="muted">${esc(p.account_label)} · ${esc(p.strategy_name || "—")}</td>
+         <td class="r ${sign(p.profit)}">${p.profit >= 0 ? "+" : ""}${num(p.profit, 2)}</td>
+       </tr>`).join("")}</tbody></table>`
+    : `<div class="td-foot"><span>Aucune position ouverte sur les comptes</span><span></span></div>`;
+  const trBody = tr.ok === false
+    ? `<div class="note note-warn">${esc(tr.error || "Indisponible")}</div>`
+    : `${accTbl}${posHtml}`;
+
+  // 4. Bloc To-do liste
+  const tItems = todo.items || [];
+  const tCounts = todo.counts || {};
+  const todoList = tItems.length
+    ? `<ul class="td-list">${tItems.map((x) => {
+        const cls = x.overdue ? "neg" : (x.due_today || x.quadrant === "Q1" ? "warn" : "");
+        const when = x.overdue ? `retard ${x.due_date}` : (x.due_today ? "aujourd'hui" : (x.due_date || ""));
+        const meta = [x.quadrant, x.context, when].filter(Boolean).join(" · ");
+        return `<li class="td-it ${cls}">
+          <div style="min-width:0"><a class="td-title" href="#perso/taches">${esc(x.title)}</a><div class="td-detail">${esc(meta)}</div></div>
+          <span class="td-acts">${btn("Faite", { act: "td-task-done", id: x.id }, "btn-ghost btn-xs")}</span>
+        </li>`;
+      }).join("")}</ul>`
+    : '<div class="empty" style="padding:10px 0">Aucune tâche prioritaire en attente.</div>';
+  const todoBody = todo.ok === false
+    ? `<div class="note note-warn">${esc(todo.error || "Indisponible")}</div>`
+    : `${todoList}
+       <form class="td-todo-add" id="td-todo-form">
+         <input class="input" name="title" placeholder="Ajouter une tâche…" autocomplete="off" style="flex:1">
+         <select class="input" name="quadrant" style="width:auto"><option value="Q1">Q1</option><option value="Q2" selected>Q2</option></select>
+         <button class="btn btn-sm" type="submit">+</button>
+       </form>
+       <div class="td-foot">
+         <span>${int(tCounts.open)} ouverte(s) · ${int(tCounts.overdue)} en retard · ${int(tCounts.inbox)} inbox${todo.learn_due ? ` · <a href="#learning/apprendre">${int(todo.learn_due)} carte(s)</a>` : ""}</span>
+         <a href="#perso/taches">Toutes les tâches →</a>
+       </div>`;
+
+  const sumLine = [
+    prod.ok ? `Value ${dy.value_ratio != null ? pct(dy.value_ratio, 0) : "—"} (${actDur(dy.value_s)})` : "",
+    vpsB.ok ? `VPS ${int(vpsB.online_nodes)}/${int(vpsB.total_nodes)}` : "",
+    tr.ok ? `${int(tr.open_positions_count)} position(s)` : "",
+    todo.ok ? `${int(tCounts.open)} tâche(s)` : "",
+  ].filter(Boolean).join(" · ");
+
+  return `<div class="block-head"><h3>Aujourd'hui</h3><span class="muted">${esc(sumLine || d.today || "")}</span>
       <span class="refresh-state">${btn("Relire", { act: "td-reload" }, "btn-ghost btn-sm")}</span></div>
-    ${groups.length ? `<div class="td-grid">${groups.join("")}</div>` : `<div class="empty">Aucune publication sur tes devises dans les 36 h, aucun point de suivi échu, données à jour, aucune alerte en attente.</div>`}`;
+    <div class="td-2x2">
+      <section class="td-card"><div class="td-card-head"><h4>Productivité · Daily &amp; Weekly</h4><a href="#perso/productivite">Productivité</a></div>${prodBody}</section>
+      <section class="td-card"><div class="td-card-head"><h4>Statut des VPS</h4><a href="#account/vps">${int(vpsB.online_nodes)}/${int(vpsB.total_nodes)} en ligne</a></div>${vpsBody}</section>
+      <section class="td-card"><div class="td-card-head"><h4>Comptes de trading &amp; positions</h4><a href="#account/track">${int(tr.online_count)}/${int(tr.accounts_count)} en ligne</a></div>${trBody}</section>
+      <section class="td-card"><div class="td-card-head"><h4>To-do liste</h4><a href="#perso/taches">${int(tCounts.open)} ouverte(s)</a></div>${todoBody}</section>
+    </div>`;
 }
 async function loadToday(el) {
   const host = $("#ov-today", el || document);
   if (!host) return;
   const d = await apiFetch("/api/today").catch((e) => ({ ok: false, error: e.message }));
   setHtml(host, todayHtml(d));
+  const form = $("#td-todo-form", host);
+  if (form) {
+    form.onsubmit = async (e) => {
+      e.preventDefault();
+      const title = (form.title.value || "").trim();
+      if (!title) return;
+      try {
+        await post("/api/perso/tasks", { title, quadrant: form.quadrant.value || "Q2", due_date: d.today || null });
+        form.title.value = "";
+        toast("Tâche ajoutée");
+        loadToday(el);
+      } catch (err) { toast(err.message, true); }
+    };
+  }
 }
 
 // ── Recherche › Alertes : boîte d'alertes (nouvelle, lue, traitée) ────────────────────────────────────────

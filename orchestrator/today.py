@@ -18,7 +18,8 @@ import re
 import time
 from datetime import UTC, date, datetime, timedelta
 
-from . import analyses, freshness, learn_hub, perso, store, vps_positions
+from . import analyses, freshness, learn_hub, perso, registry, store, track_live, vps_positions
+from .bridges import activity as activity_bridge
 from .bridges import live, portfolio
 
 WINDOW_H = 36
@@ -164,9 +165,208 @@ def _part(fn):
         return {"ok": False, "items": [], "error": f"{type(e).__name__}: {e}"}
 
 
-def build() -> dict:
+def _productivity_block(reg: registry.Registry) -> dict:
+    """Métriques Productivité du jour (daily) et sur 7 jours (weekly) via le pont en cache."""
+    d_ov = activity_bridge.overview(reg, period="today")
+    w_ov = activity_bridge.overview(reg, period="7d")
+    if not d_ov.get("ok") and not w_ov.get("ok"):
+        return {"ok": False, "error": d_ov.get("error") or w_ov.get("error") or "indisponible"}
+
+    dk = d_ov.get("kpis") or {}
+    wk = w_ov.get("kpis") or {}
+    return {
+        "ok": True,
+        "daily": {
+            "total_s": dk.get("total_s") or 0,
+            "value_s": dk.get("value_s") or 0,
+            "waste_s": dk.get("waste_s") or 0,
+            "neutral_s": dk.get("neutral_s") or 0,
+            "value_ratio": dk.get("value_ratio"),
+            "deep_work_s": dk.get("deep_work_s") or 0,
+            "deep_work_pct": dk.get("deep_work_pct"),
+            "commits": dk.get("commits") or 0,
+            "deliverables_count": dk.get("deliverables_count") or 0,
+            "top_projects": [
+                {"id": p["id"], "name": p["name"], "total_s": p["total_s"], "share": p.get("share")}
+                for p in (d_ov.get("work_summary") or [])[:3]
+            ],
+        },
+        "weekly": {
+            "total_s": wk.get("total_s") or 0,
+            "value_s": wk.get("value_s") or 0,
+            "waste_s": wk.get("waste_s") or 0,
+            "neutral_s": wk.get("neutral_s") or 0,
+            "value_ratio": wk.get("value_ratio"),
+            "deep_work_s": wk.get("deep_work_s") or 0,
+            "deep_work_pct": wk.get("deep_work_pct"),
+            "commits": wk.get("commits") or 0,
+            "deliverables_count": wk.get("deliverables_count") or 0,
+            "streak_days": wk.get("streak_days") or 0,
+            "days": [
+                {
+                    "day": x["day"],
+                    "value_s": x.get("value_s") or 0,
+                    "waste_s": x.get("waste_s") or 0,
+                    "neutral_s": x.get("neutral_s") or 0,
+                    "commits": x.get("commits") or 0,
+                }
+                for x in (w_ov.get("daily_trend") or [])[-7:]
+            ],
+        },
+    }
+
+
+def _vps_block() -> dict:
+    """Statut des nœuds VPS (Honor, OVHCloud), thermique et jobs MT5 en cours."""
+    st = vps_positions.state()
+    nodes_cfg = {n["id"]: n for n in vps_positions.load_nodes() if n.get("id")}
+    st_nodes = {n.get("id"): n for n in (st.get("nodes") or []) if n.get("id")}
+    thermal = st.get("thermal") or {}
+    accs = st.get("accounts") or []
+
+    nodes_out: list[dict] = []
+    for nid in sorted(set(nodes_cfg) | set(st_nodes), key=lambda k: (k != "honor", k)):
+        cfg = nodes_cfg.get(nid) or {}
+        sn = st_nodes.get(nid) or {}
+        if cfg and not cfg.get("enabled", True):
+            continue
+        th = thermal.get(nid) or {}
+        n_accs = [a for a in accs if a.get("node_id") == nid]
+        nodes_out.append({
+            "id": nid,
+            "label": sn.get("label") or cfg.get("label") or nid,
+            "host": sn.get("host") or cfg.get("host") or "",
+            "ok": bool(sn.get("ok")) if sn else None,
+            "checked_at": sn.get("checked_at"),
+            "error": sn.get("error"),
+            "terminal_running": sn.get("terminal_running"),
+            "accounts_count": len(n_accs) if n_accs else int(cfg.get("expected_accounts") or 0),
+            "online_accounts": sum(1 for a in n_accs if a.get("online")),
+            "positions_count": sum(len(a.get("positions") or []) for a in n_accs),
+            "cpu_temp_c": th.get("cpu_temp_c"),
+            "ssd_temp_c": th.get("ssd_temp_c"),
+        })
+
+    running_jobs = store.vps_jobs(status="running", limit=10)
+    queued_jobs = store.vps_jobs(status="queued", limit=10)
+    return {
+        "ok": True,
+        "checked_at": st.get("checked_at"),
+        "online_nodes": sum(1 for n in nodes_out if n.get("ok") is True),
+        "total_nodes": len(nodes_out),
+        "jobs_active": len(running_jobs) + len(queued_jobs),
+        "nodes": nodes_out,
+    }
+
+
+def _trading_block() -> dict:
+    """Statut des comptes de trading live et positions en cours."""
+    tr = track_live.overview(refresh=False)
+    accs_out: list[dict] = []
+    open_positions: list[dict] = []
+    for a in tr.get("accounts") or []:
+        m = a.get("metrics") or {}
+        ft = a.get("ftmo_rules")
+        pos = a.get("open_positions") or []
+        accs_out.append({
+            "login": a.get("login"),
+            "label": a.get("label"),
+            "category": a.get("category"),
+            "account_type": a.get("account_type"),
+            "currency": a.get("currency") or "USD",
+            "online": bool(a.get("online")),
+            "equity": m.get("equity"),
+            "balance": m.get("balance"),
+            "floating": m.get("floating"),
+            "net_profit": m.get("net_profit"),
+            "return_pct": m.get("return_pct"),
+            "ftmo_status": ft.get("status") if ft else None,
+            "daily_loss_pct": ft.get("daily_loss_pct") if ft else None,
+            "total_loss_pct": ft.get("total_loss_pct") if ft else None,
+            "positions_count": len(pos),
+        })
+        for p in pos:
+            open_positions.append({
+                "account_label": a.get("label"),
+                "login": a.get("login"),
+                "currency": a.get("currency") or "USD",
+                "symbol": p.get("symbol"),
+                "type": p.get("type"),
+                "volume": p.get("volume"),
+                "price_open": p.get("price_open"),
+                "price_current": p.get("price_current"),
+                "profit": p.get("profit"),
+                "strategy_name": p.get("strategy_name") or p.get("comment") or (f"magic:{p['magic']}" if p.get("magic") else "Manuel"),
+            })
+    gl = tr.get("global") or {}
+    gm = gl.get("metrics") or {}
+    return {
+        "ok": bool(tr.get("ok")),
+        "updated_at": tr.get("updated_at"),
+        "accounts_count": gl.get("accounts_count") or len(accs_out),
+        "online_count": gl.get("online_count") or sum(1 for a in accs_out if a["online"]),
+        "open_positions_count": gl.get("open_positions_count") or len(open_positions),
+        "total_equity": gm.get("equity"),
+        "total_net_profit": gm.get("net_profit"),
+        "total_floating": gm.get("floating"),
+        "accounts": accs_out,
+        "open_positions": open_positions,
+        "net_exposure": gl.get("net_exposure") or [],
+    }
+
+
+def _todo_block(today_s: str) -> dict:
+    """Todo liste prioritaire : tâches ouvertes (en retard, du jour, Q1/Q2) + compteurs."""
+    tv = perso.tasks_view(done_days=7)
+    quads = tv.get("quadrants") or {}
+    flat: list[dict] = []
+    seen: set[int] = set()
+    for q in ("Q1", "Q2", "Q3", "Q4"):
+        for t in quads.get(q) or []:
+            if t["id"] not in seen:
+                seen.add(t["id"])
+                flat.append(t)
+    flat.sort(key=lambda t: (
+        0 if t.get("overdue") else (1 if t.get("due_today") else 2),
+        0 if t.get("status") == "IN_PROGRESS" else 1,
+        {"Q1": 0, "Q2": 1, "Q3": 2, "Q4": 3}.get(t.get("quadrant") or "Q4", 9),
+        t.get("due_date") or "9999-12-31",
+        t["id"],
+    ))
+    items = [
+        {
+            "id": t["id"],
+            "title": t["title"],
+            "quadrant": t.get("quadrant") or "Q2",
+            "context": t.get("context") or "GENERAL",
+            "due_date": t.get("due_date"),
+            "overdue": bool(t.get("overdue")),
+            "due_today": bool(t.get("due_today")),
+            "status": t.get("status") or "TODO",
+        }
+        for t in flat[:6]
+    ]
+    return {
+        "ok": True,
+        "today": today_s,
+        "items": items,
+        "counts": tv.get("counts") or {},
+        "learn_due": learn_hub.due_count(),
+        "pending_gaps": len(store.pending_activity_gaps(days=7)),
+    }
+
+
+def _block_safe(fn):
+    try:
+        return fn()
+    except Exception as e:
+        return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+def build(reg: registry.Registry | None = None) -> dict:
     now = time.time()
     today = datetime.now().strftime("%Y-%m-%d")
+    reg = reg or registry.load()
     expo = {}
 
     def cal():
@@ -192,5 +392,11 @@ def build() -> dict:
          "id": a["id"], "url": a.get("url")} for a in store.alerts("new", limit=6, days=2)],
         "counts": counts}
     n = sum(len(p["items"]) for k, p in parts.items() if k != "alertes") + counts.get("new", 0)
+    dashboard = {
+        "productivity": _block_safe(lambda: _productivity_block(reg)),
+        "vps": _block_safe(_vps_block),
+        "trading": _block_safe(_trading_block),
+        "todo": _block_safe(lambda: _todo_block(today)),
+    }
     return {"ok": True, "today": today, "now": now, "exposures": expo, "parts": parts, "n": n,
-            "utc": datetime.now(UTC).strftime("%H:%M")}
+            "dashboard": dashboard, "utc": datetime.now(UTC).strftime("%H:%M")}

@@ -263,7 +263,7 @@ def _prewarm_views() -> list:
     les appellent, pour tomber sur les mêmes clés de cache. Rien qui écrive (pas de PolyGlot, ni d'Aujourd'hui)."""
     return [
         thanos_view, proplab_view, proplab_baskets, proplab_fonds_propres, hub_view, hub_models_view, desk_view, macro_unified_view,
-        research_view, research_articles, apply_view, capitalis_view, live_calendar, activity_view, os_view,
+        research_view, research_articles, apply_view, capitalis_view, live_calendar, activity_view, lambda: activity_bridge.overview(REG, period="7d"), os_view,
         lambda: edge.overview(False), apply_reminder._fetch_all_offers, apply_reminder._fetch_suggestions,
     ]
 
@@ -895,7 +895,7 @@ def live_calendar(days_back: int = 1, days_ahead: int = 7, refresh: bool = False
 # ── Aujourd'hui, boîte d'alertes, bilan des analyses ───────────────────────────────────────────────────────
 @app.get("/api/today")
 def today_view():
-    return today.build()
+    return today.build(reg=REG)
 
 
 @app.get("/api/alerts")

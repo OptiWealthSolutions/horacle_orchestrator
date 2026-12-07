@@ -206,3 +206,46 @@ def test_today_pure_parts():
     assert [x["title"] for x in today.calendar_items(ev, {}, now)] == ["NZD · RBNZ"]  # sans exposition : fort seulement
     w = today.watch_items([{"text": "a", "due": "2026-12-03", "instrument": "EURUSD"}, {"text": "b", "due": "2026-12-09"}], "2026-12-04")
     assert len(w) == 1 and w[0]["detail"].startswith("échu le")
+
+
+def test_today_dashboard_four_blocks(monkeypatch):
+    from orchestrator import registry, today
+    from orchestrator.bridges import activity as activity_bridge
+    from orchestrator.bridges import live, portfolio
+
+    reg = registry.load()
+    monkeypatch.setattr(today.vps_positions, "state", lambda: {
+        "ok": True,
+        "checked_at": 1700000000.0,
+        "nodes": [{"id": "honor", "label": "Honor", "host": "100.72.135.100", "ok": True, "checked_at": 1700000000.0}],
+        "accounts": [{"node_id": "honor", "online": True, "positions": []}],
+        "thermal": {"honor": {"cpu_temp_c": 52, "ssd_temp_c": 29}},
+        "positions": [],
+    })
+    monkeypatch.setattr(today.vps_positions, "load_nodes", lambda: [{"id": "honor", "label": "Honor", "enabled": True, "expected_accounts": 1}])
+    monkeypatch.setattr(today.track_live, "overview", lambda refresh=False: {
+        "ok": True,
+        "updated_at": 1700000000.0,
+        "accounts": [{"login": 510350436, "label": "FTMO 100k #1", "category": "ftmo_100k", "account_type": "Réel",
+                      "currency": "USD", "online": True, "open_positions": [], "ftmo_rules": {"status": "ok"},
+                      "metrics": {"equity": 100500.0, "balance": 100500.0, "floating": 0.0, "net_profit": 500.0, "return_pct": 0.5}}],
+        "global": {"accounts_count": 1, "online_count": 1, "open_positions_count": 0, "metrics": {"equity": 100500.0, "net_profit": 500.0, "floating": 0.0}},
+    })
+    monkeypatch.setattr(activity_bridge, "overview", lambda _r, period="today": {
+        "ok": True,
+        "kpis": {"total_s": 7200, "value_s": 5400, "waste_s": 1200, "neutral_s": 600, "value_ratio": 0.818, "deep_work_s": 3600, "commits": 3, "deliverables_count": 4, "streak_days": 2},
+        "work_summary": [{"id": "edhec", "name": "EDHEC / Études", "total_s": 3600, "share": 0.5}],
+        "daily_trend": [{"day": "2026-12-07", "value_s": 5400, "waste_s": 1200, "neutral_s": 600, "commits": 3}],
+    })
+    monkeypatch.setattr(live, "calendar", lambda *_a, **_k: {"ok": True, "events": []})
+    monkeypatch.setattr(portfolio, "overview", lambda: {"ok": True, "plan": {"date": "2026-12-07"}, "accounts": []})
+
+    out = today.build(reg=reg)
+    assert out["ok"] is True
+    db = out["dashboard"]
+    assert set(db) == {"productivity", "vps", "trading", "todo"}
+    assert db["productivity"]["daily"]["value_s"] == 5400
+    assert db["productivity"]["weekly"]["streak_days"] == 2
+    assert db["vps"]["online_nodes"] == 1 and db["vps"]["nodes"][0]["cpu_temp_c"] == 52
+    assert db["trading"]["accounts"][0]["label"] == "FTMO 100k #1"
+    assert db["todo"]["ok"] is True and "items" in db["todo"]
