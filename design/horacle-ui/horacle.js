@@ -85,6 +85,7 @@
       { id: "doctrine_invest", label: "Doctrine", sub: "méthode", hash: "investissement/doctrine_invest" },
     ], apps: [{ id: "capitalis_app", label: "Capitalis", sub: ":3002 ↗", url: "http://127.0.0.1:3002/", ports: ["3002", "8003"] }] },
     { id: "perso", label: "Perso", children: [
+      { id: "agenda", label: "Agenda", sub: "calendrier, révisions, récurrences", hash: "perso/agenda" },
       { id: "taches", label: "Tâches", sub: "matrice, capture", hash: "perso/taches" },
       { id: "objectifs", label: "Objectifs", sub: "objectifs, habitudes", hash: "perso/objectifs" },
       { id: "activity", label: "Productivité", sub: "temps, livrables", hash: "perso/activity" },

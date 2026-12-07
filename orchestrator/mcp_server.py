@@ -615,6 +615,22 @@ def alerts_inbox(status: str = "open", limit: int = 50) -> dict:
 
 
 @mcp.tool()
+def agenda_view(start: str = "", end: str = "", category: str = "") -> dict:
+    """Agenda & révisions : occurrences sur la fenêtre [start..end] (AAAA-MM-JJ), séries récurrentes et compteurs."""
+    return _get("/api/agenda", start=start, end=end, category=category)
+
+
+@mcp.tool()
+def agenda_event_save(event: dict) -> dict:
+    """Crée ou modifie un événement Agenda (infos, heure, date, récurrence). Champs : title (requis à la création),
+    start_date (AAAA-MM-JJ), end_date, start_time (HH:MM), end_time, all_day (bool), category (REVISION|EDHEC|QUANT|
+    TRADING|PERSO), subject, location, notes, priority (HIGH|NORMAL|LOW), status (PLANNED|IN_PROGRESS|DONE|CANCELLED),
+    recurrence_type (NONE|DAILY|WEEKDAYS|WEEKLY|BIWEEKLY|MONTHLY|SPACED|CUSTOM_DAYS), recurrence_interval,
+    recurrence_days ("0,2,4"), recurrence_end, recurrence_count ; scope ("series"|"occurrence") + occurrence_date."""
+    return _send("/api/agenda/events", event)
+
+
+@mcp.tool()
 def analysis_scorecard(days: int = 365) -> dict:
     """Bilan des analyses : chaque thèse face au cours à son terme (juste, faux, neutre, en cours), taux de réussite
     par instrument, horizon, décision et conviction ; points de suivi par statut ; issues des thèses macro."""

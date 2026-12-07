@@ -107,3 +107,26 @@ def test_api_routes(env):
     assert c.delete(f"/api/learn/card/{card['id']}").json()["ok"] is True
     assert c.get("/api/learn/topics/999").status_code == 404
     assert c.post("/api/learn/topics", json={"title": ""}).status_code == 400
+
+
+def test_fsrs_engine_proactive_queue_timing_and_csv_import(env):
+    c = TestClient(main.app)
+    t = c.post("/api/learn/topics", json={"title": "EDHEC Econometrics", "domain": "EDHEC"}).json()["topic"]
+    csv_body = "ChapterTag;Level;Question;Answer;Note\nCh.1;Concept;Log-return ?;\\(r_t = \\ln(P_t/P_{t-1})\\);Trap check\nCh.2;Preuve;BLUE ?;OLS optimal;A1-A5"
+    imp = c.post(f"/api/learn/topics/{t['id']}/import", json={"filename": "eco.csv", "content": csv_body, "due": "2099-01-01"}).json()
+    assert imp["added"] == 2
+
+    # 0 due today, but due_only=false returns both cards with FSRS interval previews
+    q_due = c.get(f"/api/learn/review?topic_id={t['id']}&due_only=true&engine=fsrs").json()
+    assert len(q_due["cards"]) == 0 and q_due["n_total"] == 2
+    q_all = c.get(f"/api/learn/review?topic_id={t['id']}&due_only=false&deck=Ch.1&engine=fsrs").json()
+    assert len(q_all["cards"]) == 1
+    card = q_all["cards"][0]
+    assert set(card["previews"]) == {"again", "hard", "good", "easy"}
+    assert card["previews"]["hard"]["days"] <= card["previews"]["good"]["days"] < card["previews"]["easy"]["days"]
+
+    # Review with duration_ms + FSRS-6 logs timing metrics
+    rev = c.post(f"/api/learn/cards/{card['id']}/review", json={"grade": "good", "duration_ms": 15000, "engine": "fsrs"}).json()
+    assert rev["engine"] == "fsrs" and rev["card_state"] == "REVIEW" and rev["stability"] > 0
+    ov = c.get("/api/learn").json()
+    assert ov["stats"]["avg_sec"] == 15.0 and ov["stats"]["accuracy_pct"] == 100.0

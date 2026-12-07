@@ -10,14 +10,14 @@ const SECTIONS = [
   { id: "recherche", label: "Recherche", tabs: ["veille", "alertes", "research"], scene: "research", sub: "annonces et calendrier en temps réel, boîte d'alertes, Research Platform : articles, banques centrales, arXiv" },
   { id: "trading", label: "Trading", tabs: ["track", "trade_record", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, trade record FTMO réels, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
-  { id: "perso", label: "Perso", tabs: ["taches", "objectifs", "activity", "apply"], scene: "apply", sub: "tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
+  { id: "perso", label: "Perso", tabs: ["agenda", "taches", "objectifs", "activity", "apply"], scene: "apply", sub: "agenda et révisions, tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
   { id: "learning", label: "Learning", tabs: ["apprendre", "polyglot"], scene: "research", sub: "hub d'apprentissage d'une idée (plan, ressources, questions, cartes), PolyGlot FR→EN/ES" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
 const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", trade_record: "Trade Record", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
-  taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", apprendre: "Apprendre", polyglot: "PolyGlot",
+  agenda: "Agenda", taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", apprendre: "Apprendre", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 const VPS_TABS = ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"];
 // Anciennes adresses (#live, #strategies, #systeme, #vps/vps_results, #journal…) → nouvelle section/onglet
@@ -78,7 +78,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
 const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
-const API_NOCACHE = /^\/api\/(perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
+const API_NOCACHE = /^\/api\/(agenda|perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
 async function apiFetch(path, opts) {
@@ -436,6 +436,7 @@ VIEWS.overview = async (el, opts = {}) => {
       <div class="os-stats" id="os-stats"></div></div>
     ${stSlot()}
     <section id="ov-today" class="ov-today"><div class="skeleton">Lecture de la journée…</div></section>
+    <section id="ov-agenda" class="ov-agenda"><div class="skeleton">Lecture de l'agenda…</div></section>
     <section id="ov-digest" class="ov-digest" data-fold="digest" data-fold-default="closed"><div class="skeleton">Lecture du Macro Digest…</div></section>
     <section id="ov-servers" data-fold="servers" data-fold-default="closed">
       <div class="block-head"><h3>Serveurs</h3><span class="muted" id="ov-servers-sum">projets de l'écosystème et tâches de fond</span><span class="refresh-state" id="ov-refresh"></span></div>
@@ -444,6 +445,7 @@ VIEWS.overview = async (el, opts = {}) => {
   paintStatus();
   S.timers.push(setInterval(osClock, 1000));
   loadToday(el);
+  loadAgendaDash(el);
   S.timers.push(setInterval(() => { if (!document.hidden) loadToday(el); }, 60000));
   paintTiles();
   const loadFacts = async () => {
@@ -6267,7 +6269,7 @@ VIEWS.code = async (el) => {
 // ── Réglages (roue crantée de la barre) : apparence, variables, surveillance ─────────────────────────────────
 const THEMES = [["blanc", "Blanc", "noir sur blanc, la charte d'origine"], ["gris", "Gris", "gris anthracite, contraste doux"],
   ["noir", "Noir", "fond noir, pour le soir"], ["auto", "Auto", "suit le réglage clair / sombre du Mac"]];
-const START_PAGES = [["overview", "Dashboard"], ["macro/desk", "Macro › Desk"], ["macro/theses", "Macro › Thèses"], ["trading/track", "Trading › Comptes live"],
+const START_PAGES = [["overview", "Dashboard"], ["perso/agenda", "Perso › Agenda"], ["macro/desk", "Macro › Desk"], ["macro/theses", "Macro › Thèses"], ["trading/track", "Trading › Comptes live"],
   ["investissement/capitalis", "Investissement › Capitalis"], ["perso/activity", "Perso › Productivité"]];
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* navigation privée */ } };
@@ -7269,6 +7271,950 @@ VIEWS.taches = async (el) => {
   await ptLoad(root);
 };
 
+// ── Agenda & calendrier (orchestrator/agenda.py : Dashboard 2e section + Page dédiée #perso/agenda) ─────────
+const AG_CAT = { REVISION: "Révision", EDHEC: "EDHEC", QUANT: "Quant", TRADING: "Trading", PERSO: "Perso" };
+const AG_PRIO = { HIGH: "Haute", NORMAL: "Normale", LOW: "Basse" };
+const AG_STAT = { PLANNED: "Planifié", IN_PROGRESS: "En cours", DONE: "Fait", CANCELLED: "Annulé" };
+const AG_REC = {
+  NONE: "Aucune (ponctuel)",
+  DAILY: "Tous les jours",
+  WEEKDAYS: "Jours ouvrés (Lun–Ven)",
+  WEEKLY: "Toutes les semaines",
+  BIWEEKLY: "Toutes les 2 semaines",
+  MONTHLY: "Tous les mois",
+  SPACED: "Révision espacée (J+1/3/7/14/30)",
+  CUSTOM_DAYS: "Tous les N jours",
+};
+const AG_WD = ["L", "M", "M", "J", "V", "S", "D"];
+const AG_STATE = {
+  dash: { view: lsGet("horacle.agDashView", "week"), anchor: null, cat: "", hideDone: false, q: "", editing: null, data: null, showDoneCl: false },
+  page: { view: lsGet("horacle.agPageView", "week"), anchor: null, cat: "", hideDone: false, q: "", editing: null, data: null, showDoneCl: false },
+};
+let AG_TIMER = (() => {
+  try { return JSON.parse(lsGet("horacle.agTimer", "null")); } catch { return null; }
+})();
+const agTimerSave = () => { try { lsSet("horacle.agTimer", AG_TIMER ? JSON.stringify(AG_TIMER) : null); } catch {} };
+const agTimerElapsedMs = (t = AG_TIMER) => (!t ? 0 : (t.pausedMs || 0) + (t.running && t.startedAt ? (Date.now() - t.startedAt) : 0));
+const agFmtClock = (sec) => {
+  const s = Math.max(0, Math.floor(sec));
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60), r = s % 60;
+  return h > 0 ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}` : `${String(m).padStart(2, "0")}:${String(r).padStart(2, "0")}`;
+};
+
+const agParse = (iso) => new Date(`${String(iso).slice(0, 10)}T12:00:00`);
+const agIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const agAddDays = (iso, n) => { const d = agParse(iso); d.setDate(d.getDate() + n); return agIso(d); };
+const agMonday = (iso) => { const d = agParse(iso); const w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return agIso(d); };
+const agAddMonths = (iso, n) => { const d = agParse(iso); const day0 = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + n); const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate(); d.setDate(Math.min(day0, last)); return agIso(d); };
+const agMin = (hhmm) => { const [h, m] = String(hhmm || "09:00").split(":").map(Number); return (h || 0) * 60 + (m || 0); };
+const agMinStr = (tot) => { const c = Math.max(0, Math.min(23 * 60 + 59, tot)); return `${String(Math.floor(c / 60)).padStart(2, "0")}:${String(c % 60).padStart(2, "0")}`; };
+
+function agWindowFor(view, anchor) {
+  if (view === "day") return [anchor, anchor];
+  if (view === "week") { const m = agMonday(anchor); return [m, agAddDays(m, 6)]; }
+  if (view === "month") {
+    const d0 = agParse(anchor);
+    const first = `${d0.getFullYear()}-${String(d0.getMonth() + 1).padStart(2, "0")}-01`;
+    const lastD = new Date(d0.getFullYear(), d0.getMonth() + 1, 0);
+    const last = agIso(lastD);
+    const start = agMonday(first);
+    const endW = (lastD.getDay() + 6) % 7;
+    return [start, agAddDays(last, 6 - endW)];
+  }
+  return [agAddDays(anchor, -1), agAddDays(anchor, 21)];
+}
+
+function agShiftAnchor(view, anchor, dir) {
+  if (view === "day") return agAddDays(anchor, dir);
+  if (view === "week") return agAddDays(anchor, dir * 7);
+  if (view === "month") return agAddMonths(anchor, dir);
+  return agAddDays(anchor, dir * 14);
+}
+
+function agRangeTitle(view, anchor) {
+  const d = agParse(anchor);
+  if (view === "day") return d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  if (view === "month") return d.toLocaleDateString("fr-FR", { month: "long", year: "numeric" });
+  if (view === "week") {
+    const m = agMonday(anchor), s = agAddDays(m, 6);
+    return `${agParse(m).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })} – ${agParse(s).toLocaleDateString("fr-FR", { day: "numeric", month: "short", year: "numeric" })}`;
+  }
+  return `À partir du ${d.toLocaleDateString("fr-FR", { day: "numeric", month: "long" })}`;
+}
+
+function agFiltered(st) {
+  const q = (st.q || "").trim().toLowerCase();
+  return ((st.data && st.data.occurrences) || []).filter((o) => {
+    if (st.cat && o.category !== st.cat) return false;
+    if (st.hideDone && (o.status === "DONE" || o.status === "CANCELLED")) return false;
+    if (q) {
+      const hay = `${o.title} ${o.subject} ${o.location} ${o.notes}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function agSelectedKey(st) {
+  const e = st.editing;
+  if (!e || !e.id) return null;
+  return e.occurrence_date ? `${e.id}:${e.occurrence_date}` : String(e.id);
+}
+
+function agBlankDraft(dateIso, startTime = "09:00", endTime = "10:00") {
+  return {
+    id: null, title: "", category: "REVISION", subject: "", location: "", notes: "",
+    start_date: dateIso, end_date: dateIso, start_time: startTime, end_time: endTime,
+    all_day: false, priority: "NORMAL", status: "PLANNED", checklist: [], actual_min: null,
+    recurrence_type: "NONE", recurrence_interval: 1, recurrence_days: [],
+    recurrence_end: "", recurrence_count: "", is_recurring: false, scope: "series",
+  };
+}
+
+function agOccCard(o, selKey) {
+  const key = o.occurrence_id || `${o.id}:${o.occurrence_date}`;
+  const isDone = o.status === "DONE";
+  const timeTxt = o.all_day ? "journée" : `${o.start_time}–${o.end_time}`;
+  const recTxt = o.is_recurring ? `<span class="ag-rec-tag" title="${esc(AG_REC[o.recurrence_type] || o.recurrence_type)}">rép.</span>` : "";
+  const prio = o.priority === "HIGH" ? `<span class="ag-prio-dot" title="Priorité haute"></span>` : "";
+  const cl = o.checklist || [];
+  const clTxt = cl.length ? ` · ${cl.filter((x) => x.done).length}/${cl.length}` : "";
+  return `<div class="ag-ev cat-${esc(o.category)}${isDone ? " done" : ""}${selKey === key ? " sel" : ""}"
+      draggable="true" data-ag-ev="${o.id}" data-occ="${esc(o.occurrence_date)}">
+    <div class="ag-ev-top">
+      <span>${prio}${esc(timeTxt)} ${recTxt}</span>
+      <button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}" title="Marquer fait / à faire">${isDone ? "✓" : ""}</button>
+    </div>
+    <div class="ag-ev-t" title="${esc(o.title)}">${esc(o.title)}</div>
+    ${o.subject || clTxt ? `<div class="ag-ev-sub" title="${esc(o.subject)}">${esc(o.subject || "")}${esc(clTxt)}</div>` : ""}
+  </div>`;
+}
+
+function agWeekStrip(occurrences, anchor, today, selKey) {
+  const m = agMonday(anchor);
+  const cols = [];
+  for (let i = 0; i < 7; i++) {
+    const dIso = agAddDays(m, i);
+    const dObj = agParse(dIso);
+    const dayItems = occurrences.filter((o) => o.start_date <= dIso && o.end_date >= dIso);
+    const wd = dObj.toLocaleDateString("fr-FR", { weekday: "short" });
+    const numTxt = dObj.toLocaleDateString("fr-FR", { day: "2-digit", month: "short" });
+    cols.push(`<div class="ag-day-col${dIso === today ? " today" : dIso < today ? " past" : ""}" data-ag-drop="${dIso}">
+      <div class="ag-day-hd">
+        <span>${esc(wd)} <span class="ag-dnum">${esc(numTxt)}</span></span>
+        <button type="button" class="ag-day-add" data-ag="new-on" data-date="${dIso}" title="Ajouter le ${dIso}">+</button>
+      </div>
+      <div class="ag-day-items">${dayItems.length ? dayItems.map((o) => agOccCard(o, selKey)).join("") : `<span class="faint" style="font-size:11px;padding:4px 2px">—</span>`}</div>
+    </div>`);
+  }
+  return `<div class="ag-wk-strip">${cols.join("")}</div>`;
+}
+
+function agPackTimed(items) {
+  const evs = items.map((o) => {
+    const s = Math.max(7 * 60, agMin(o.start_time));
+    const e = Math.max(s + 25, Math.min(23 * 60, agMin(o.end_time)));
+    return { ...o, _s: s, _e: e };
+  }).sort((a, b) => a._s - b._s || (b._e - b._s) - (a._e - a._s));
+  const groups = [];
+  let cur = [], maxEnd = -1;
+  for (const x of evs) {
+    if (cur.length && x._s >= maxEnd) { groups.push(cur); cur = []; maxEnd = -1; }
+    cur.push(x);
+    maxEnd = Math.max(maxEnd, x._e);
+  }
+  if (cur.length) groups.push(cur);
+  const out = [];
+  for (const g of groups) {
+    const colEnds = [];
+    for (const x of g) {
+      let col = colEnds.findIndex((end) => end <= x._s);
+      if (col < 0) { col = colEnds.length; colEnds.push(x._e); } else colEnds[col] = x._e;
+      x._col = col;
+    }
+    const nCols = Math.max(1, colEnds.length);
+    for (const x of g) { x._nCols = nCols; out.push(x); }
+  }
+  return out;
+}
+
+function agTimeGrid(occurrences, days, today, selKey) {
+  const rowPx = 48;
+  const colsTemplate = `52px repeat(${days.length}, minmax(0, 1fr))`;
+  const hours = Array.from({ length: 16 }, (_, i) => i + 7);
+  const allDayRow = `<div class="ag-tg-allday" style="grid-template-columns:${colsTemplate}">
+    <div class="ag-tg-allday-gutter">Journée</div>
+    ${days.map((dIso) => {
+      const ad = occurrences.filter((o) => o.start_date <= dIso && o.end_date >= dIso && (o.all_day || o.start_date !== o.end_date));
+      return `<div class="ag-tg-allday-cell">${ad.map((o) => agOccCard(o, selKey)).join("")}</div>`;
+    }).join("")}
+  </div>`;
+
+  const hd = `<div class="ag-tg-hd" style="grid-template-columns:${colsTemplate}">
+    <div class="ag-tg-hd-gutter">Heure</div>
+    ${days.map((dIso) => {
+      const dObj = agParse(dIso);
+      const lbl = days.length === 1
+        ? dObj.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })
+        : dObj.toLocaleDateString("fr-FR", { weekday: "short", day: "2-digit" });
+      return `<div class="ag-tg-hd-col${dIso === today ? " today" : ""}">
+        <span>${esc(lbl)}</span>
+        <button type="button" class="ag-day-add" data-ag="new-on" data-date="${dIso}" title="Ajouter le ${dIso}">+</button>
+      </div>`;
+    }).join("")}
+  </div>`;
+
+  const now = new Date();
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  const nowTop = nowMin >= 7 * 60 && nowMin <= 23 * 60 ? ((nowMin - 7 * 60) / 60) * rowPx : null;
+
+  const hourCol = `<div class="ag-tg-hours">${hours.map((h) => `<div class="ag-tg-hr">${String(h).padStart(2, "0")}:00</div>`).join("")}</div>`;
+  const dayCols = days.map((dIso) => {
+    const timed = agPackTimed(occurrences.filter((o) => o.start_date === dIso && !o.all_day && o.start_date === o.end_date));
+    const slots = hours.map((h) => `<div class="ag-tg-slot" data-ag-slot="${dIso}" data-hour="${String(h).padStart(2, "0")}:00" title="Cliquer pour créer à ${String(h).padStart(2, "0")}:00"></div>`).join("");
+    const blocks = timed.map((o) => {
+      const top = ((o._s - 7 * 60) / 60) * rowPx;
+      const height = Math.max(25, ((o._e - o._s) / 60) * rowPx - 2);
+      const isShort = height < 40;
+      const wPct = 100 / o._nCols;
+      const lPct = o._col * wPct;
+      const key = o.occurrence_id || `${o.id}:${o.occurrence_date}`;
+      const isDone = o.status === "DONE";
+      const chkBtn = `<button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}">${isDone ? "✓" : ""}</button>`;
+      const inner = isShort
+        ? `<span class="ag-tg-st">${esc(o.start_time)}</span><span class="ag-ev-t">${esc(o.title)}</span>${chkBtn}`
+        : `<div class="ag-ev-top"><span>${esc(o.start_time)}–${esc(o.end_time)}${o.is_recurring ? " · r" : ""}</span>${chkBtn}</div>
+           <div class="ag-ev-t">${esc(o.title)}</div>
+           ${height >= 64 && o.subject ? `<div class="ag-ev-sub">${esc(o.subject)}</div>` : ""}`;
+      return `<div class="ag-tg-block cat-${esc(o.category)}${isShort ? " short" : ""}${isDone ? " done" : ""}${selKey === key ? " sel" : ""}"
+          draggable="true" data-ag-ev="${o.id}" data-occ="${esc(o.occurrence_date)}"
+          style="top:${top}px;height:${height}px;left:calc(${lPct}% + 2px);width:calc(${wPct}% - 4px)"
+          title="${esc(`${o.start_time}–${o.end_time} · ${o.title}`)}">${inner}</div>`;
+    }).join("");
+    const nowLine = dIso === today && nowTop != null ? `<div class="ag-tg-now" style="top:${nowTop}px"></div>` : "";
+    return `<div class="ag-tg-col${dIso === today ? " today" : ""}" data-ag-drop="${dIso}">${slots}${nowLine}${blocks}</div>`;
+  }).join("");
+
+  return `<div class="ag-tg-wrap">${hd}${allDayRow}<div class="ag-tg-body" style="grid-template-columns:${colsTemplate}">${hourCol}${dayCols}</div></div>`;
+}
+
+function agMonthView(occurrences, anchor, today, selKey) {
+  const [r0, r1] = agWindowFor("month", anchor);
+  const curMonth = anchor.slice(0, 7);
+  const cells = [];
+  for (let d = r0; d <= r1; d = agAddDays(d, 1)) {
+    const items = occurrences.filter((o) => o.start_date <= d && o.end_date >= d);
+    const visible = items.slice(0, 4);
+    const extra = items.length - visible.length;
+    const dNum = +d.slice(8, 10);
+    cells.push(`<div class="ag-mo-cell${d.slice(0, 7) !== curMonth ? " out" : ""}${d === today ? " today" : ""}" data-ag-drop="${d}">
+      <div class="ag-mo-cell-hd">
+        <b>${dNum === 1 ? esc(agParse(d).toLocaleDateString("fr-FR", { day: "numeric", month: "short" })) : dNum}</b>
+        <button type="button" class="ag-day-add" data-ag="new-on" data-date="${d}" title="Ajouter le ${d}">+</button>
+      </div>
+      ${visible.map((o) => agOccCard(o, selKey)).join("")}
+      ${extra > 0 ? `<div class="ag-mo-more">+${int(extra)} autre(s)</div>` : ""}
+    </div>`);
+  }
+  return `<div class="ag-mo-head">${["Lun", "Mar", "Mer", "Jeu", "Ven", "Sam", "Dim"].map((x) => `<div>${x}</div>`).join("")}</div>
+    <div class="ag-mo-grid">${cells.join("")}</div>`;
+}
+
+function agListView(occurrences, today, selKey) {
+  if (!occurrences.length) return `<div class="empty">Aucun événement sur la fenêtre sélectionnée.</div>`;
+  const byDay = new Map();
+  for (const o of occurrences) {
+    const k = o.start_date;
+    if (!byDay.has(k)) byDay.set(k, []);
+    byDay.get(k).push(o);
+  }
+  return `<div class="ag-list">${[...byDay.entries()].map(([dIso, list]) => {
+    const lbl = dIso === today ? `Aujourd'hui · ${agParse(dIso).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })}`
+      : agParse(dIso).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    return `<div class="ag-list-day${dIso === today ? " today" : ""}">
+      <div class="ag-list-day-hd"><span>${esc(lbl)}</span><span>${int(list.length)} séance(s)</span></div>
+      ${list.map((o) => {
+        const key = o.occurrence_id || `${o.id}:${o.occurrence_date}`;
+        const isDone = o.status === "DONE";
+        const timeTxt = o.all_day ? "Toute la journée" : `${o.start_time} – ${o.end_time}`;
+        return `<div class="ag-list-row${isDone ? " done" : ""}${selKey === key ? " sel" : ""}" data-ag-ev="${o.id}" data-occ="${esc(o.occurrence_date)}">
+          <button type="button" class="ag-ev-chk${isDone ? " on" : ""}" data-ag="toggle" data-id="${o.id}" data-occ="${esc(o.occurrence_date)}">${isDone ? "✓" : ""}</button>
+          <span class="mono muted">${esc(timeTxt)}</span>
+          <span class="badge ${o.category === "TRADING" ? "neg" : o.category === "EDHEC" ? "pos" : o.category === "QUANT" ? "warn" : ""}">${esc(AG_CAT[o.category] || o.category)}</span>
+          <div style="min-width:0">
+            <div><b>${esc(o.title)}</b> ${o.is_recurring ? `<span class="badge">rép. · ${esc(AG_REC[o.recurrence_type] || o.recurrence_type)}</span>` : ""} ${o.priority === "HIGH" ? `<span class="badge neg">prioritaire</span>` : ""}</div>
+            ${o.subject || o.location || o.notes ? `<div class="muted" style="font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc([o.subject, o.location, o.notes].filter(Boolean).join(" · "))}</div>` : ""}
+          </div>
+          <div class="ag-list-acts">
+            ${btn("+1 j", { ag: "shift1", id: o.id, occ: o.occurrence_date }, "btn-ghost btn-xs")}
+            ${btn("Modifier", { ag: "edit-btn", id: o.id, occ: o.occurrence_date }, "btn-ghost btn-xs")}
+          </div>
+        </div>`;
+      }).join("")}
+    </div>`;
+  }).join("")}</div>`;
+}
+
+function agTimerHtml(ev) {
+  if (!ev || !ev.id) return "";
+  const occ = ev.occurrence_date || ev.start_date;
+  const isThis = AG_TIMER && AG_TIMER.eventId === ev.id && AG_TIMER.occDate === occ;
+  const durMin = ev.duration_min || Math.max(15, agMin(ev.end_time) - agMin(ev.start_time));
+  const elapsedMin = Math.floor(agTimerElapsedMs() / 60000);
+  const loggedTxt = ev.actual_min != null ? `${int(ev.actual_min)} min logguées / ${int(durMin)} min prévues` : `${int(durMin)} min prévues`;
+  return `<div class="ag-timer${isThis && AG_TIMER.running ? " running" : ""}">
+    <div class="ag-timer-top">
+      <div>
+        <div class="ag-ev-top" style="margin-bottom:2px"><span>CHRONO FOCUS</span></div>
+        <div class="ag-timer-meta">${esc(loggedTxt)}</div>
+      </div>
+      ${isThis
+        ? `<div style="display:flex;align-items:center;gap:6px">
+            <span class="ag-timer-clock" id="ag-timer-clock">${agFmtClock(agTimerElapsedMs() / 1000)}</span>
+            ${btn(AG_TIMER.running ? "Pause" : "Reprendre", { ag: "timer-pause" }, "btn-ghost btn-xs")}
+            ${btn("Terminer", { ag: "timer-stop", id: ev.id, occ }, "btn btn-xs")}
+          </div>`
+        : `<div style="display:flex;align-items:center;gap:6px">
+            ${btn(`Lancer ${int(durMin)}m`, { ag: "timer-start", id: ev.id, occ, min: durMin }, "btn btn-xs")}
+          </div>`}
+    </div>
+    <div class="ag-timer-manual">
+      <span>Ajout rapide durée réelle :</span>
+      <input class="input mono" type="number" min="1" max="720" placeholder="${int(Math.max(15, elapsedMin || durMin))}" data-ag-manual-min>
+      <span>min</span>
+      ${btn("Logguer", { ag: "timer-log", id: ev.id, occ }, "btn-ghost btn-xs")}
+      ${btn("+ Fait", { ag: "timer-log", id: ev.id, occ, done: "1" }, "btn-ghost btn-xs")}
+    </div>
+  </div>`;
+}
+
+function agChecklistHtml(ev, st) {
+  const cl = ev.checklist || [];
+  const open = cl.filter((x) => !x.done);
+  const done = cl.filter((x) => x.done);
+  const pctDone = cl.length ? Math.round((done.length / cl.length) * 100) : 0;
+
+  if (!ev.id) {
+    return `<div class="ag-cl">
+      <div class="ag-cl-hd"><span>Todo list / Objectifs de séance</span><span>1 ligne = 1 case</span></div>
+      <textarea class="input" name="checklist_text" rows="4" placeholder="- Revoir le cours&#10;- Résoudre Exo 1 & 2&#10;- Page blanche 10 min">${esc(ev.checklist_text || "")}</textarea>
+    </div>`;
+  }
+
+  const row = (x) => `<li class="ag-cl-it${x.done ? " done" : ""}" data-cl-id="${esc(x.id)}">
+    <button type="button" class="ag-ev-chk${x.done ? " on" : ""}" data-ag="cl-toggle" data-id="${ev.id}" data-cid="${esc(x.id)}">${x.done ? "✓" : ""}</button>
+    <span>${esc(x.text)}</span>
+    <button type="button" class="pt-x" style="opacity:0.6" data-ag="cl-del" data-id="${ev.id}" data-cid="${esc(x.id)}" title="Retirer">×</button>
+  </li>`;
+
+  return `<div class="ag-cl">
+    <div class="ag-cl-hd"><span>Objectifs de la séance</span><span>${int(done.length)}/${int(cl.length)} faits${cl.length ? ` (${pctDone}%)` : ""}</span></div>
+    ${cl.length ? `<div class="ag-cl-prog"><i style="width:${pctDone}%"></i></div>` : ""}
+    ${open.length ? `<ul class="ag-cl-list">${open.map(row).join("")}</ul>` : (cl.length ? `<div class="pos" style="font-size:11.5px;font-weight:600">Toutes les étapes de la séance sont cochées.</div>` : `<div class="muted" style="font-size:11.5px">Aucune case à cocher encore.</div>`)}
+    ${done.length ? `<button type="button" class="ag-cl-done-btn" data-ag="cl-toggle-done">${st.showDoneCl ? `▾ Masquer ${done.length} action(s) terminée(s)` : `▸ Afficher ${done.length} action(s) terminée(s)`}</button>
+      ${st.showDoneCl ? `<ul class="ag-cl-list">${done.map(row).join("")}</ul>` : ""}` : ""}
+    <div class="ag-cl-add">
+      <input class="input" data-ag-cl-input placeholder="Ajouter une action à cocher (Entrée)…" autocomplete="off">
+      ${btn("+", { ag: "cl-add", id: ev.id }, "btn-ghost btn-xs")}
+    </div>
+  </div>`;
+}
+
+function agEfficiencyHtml(eff, occs) {
+  if (!eff) return "";
+  const plannedWeekMin = (occs || []).reduce((s, o) => s + (o.duration_min || 0), 0);
+  const ratio = eff.pace_ratio;
+  const paceTxt = ratio == null ? "—" : `${num(ratio, 2)}× (${ratio <= 1 ? `${Math.round((1 - ratio) * 100)} % plus rapide` : `+${Math.round((ratio - 1) * 100)} %`})`;
+  const paceCls = ratio == null ? "" : ratio <= 1 ? "pos" : "warn";
+  return `<div class="ag-eff">
+    <div class="ag-eff-cell"><span>Temps moyen / séance</span><b>${eff.avg_session_min != null ? `${num(eff.avg_session_min, 0)} min` : "—"}</b><small>${eff.avg_estimated_min != null ? `vs ${num(eff.avg_estimated_min, 0)} min prévues` : `${int(Math.round(plannedWeekMin / 60))} h planifiées sur fenêtre`}</small></div>
+    <div class="ag-eff-cell"><span>Allure réel / prévu</span><b class="${paceCls}">${esc(paceTxt)}</b><small>${eff.sessions_logged ? `sur ${int(eff.sessions_logged)} séance(s) mesurée(s)` : "lancer le chrono pour calibrer"}</small></div>
+    <div class="ag-eff-cell"><span>Temps / objectif coché</span><b>${eff.avg_per_subtask_min != null ? `${num(eff.avg_per_subtask_min, 1)} min` : "—"}</b><small>par case validée</small></div>
+    <div class="ag-eff-cell"><span>Cumul focus mesuré</span><b>${eff.total_actual_min ? `${int(eff.total_actual_min)} min` : "0 min"}</b><small>${Object.keys(eff.by_category || {}).map((k) => `${k}: ${int(eff.by_category[k].avg_min)}m`).join(" · ") || "aucun log encore"}</small></div>
+  </div>`;
+}
+
+function agEditorHtml(ev, subjects, { inline = false, today = "", st = null } = {}) {
+  if (!ev) {
+    return inline ? "" : `<aside class="ag-editor">
+      <div class="ag-ed-head"><h4>Session &amp; Éditeur</h4>${btn("+ Nouveau", { ag: "new" }, "btn btn-xs")}</div>
+      <p class="muted" style="font-size:12.5px;margin:0">Cliquer sur une séance pour lancer le chrono Focus, cocher la todo list ou modifier date, horaire et récurrence.</p>
+      <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px">
+        ${btn("Nouvelle révision EDHEC (1h30)", { ag: "preset-edhec" }, "btn-ghost btn-sm")}
+        ${btn("Nouvelle session Anki quotidienne", { ag: "preset-anki" }, "btn-ghost btn-sm")}
+        ${btn("Nouveau bloc Quant hebdo", { ag: "preset-quant" }, "btn-ghost btn-sm")}
+      </div>
+    </aside>`;
+  }
+  const sel = (name, map, val) => `<select class="input" name="${name}">${Object.entries(map).map(([k, l]) => `<option value="${k}" ${k === val ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const rtype = ev.recurrence_type || "NONE";
+  const rdays = new Set((ev.recurrence_days || []).map(Number));
+  const showWeekdays = rtype === "WEEKLY" || rtype === "BIWEEKLY";
+  const showInterval = rtype === "DAILY" || rtype === "WEEKLY" || rtype === "MONTHLY" || rtype === "CUSTOM_DAYS";
+  const isRecExisting = Boolean(ev.id && ev.is_recurring && ev.occurrence_date);
+  const scopeVal = ev.scope || "series";
+
+  const scopeBlock = isRecExisting ? `<div class="ag-scope-box">
+    <div style="font-weight:600">Événement récurrent (${esc(AG_REC[rtype] || rtype)})</div>
+    <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="scope" value="series" ${scopeVal === "series" ? "checked" : ""}> Modifier toute la série</label>
+    <label style="display:flex;gap:6px;align-items:center;cursor:pointer"><input type="radio" name="scope" value="occurrence" ${scopeVal === "occurrence" ? "checked" : ""}> Détacher uniquement la séance du <b>${esc(ev.occurrence_date)}</b></label>
+  </div>` : `<input type="hidden" name="scope" value="series">`;
+
+  return `<aside class="${inline ? "ag-editor-inline" : "ag-editor"}">
+    <div class="ag-ed-head">
+      <h4>${ev.id ? esc(ev.title || "Séance") : "Nouvel événement"}</h4>
+      <div style="display:flex;gap:4px">
+        ${ev.id ? btn("Dupliquer", { ag: "dup" }, "btn-ghost btn-xs") : ""}
+        ${btn(inline ? "Fermer" : "Réinitialiser", { ag: "close-ed" }, "btn-ghost btn-xs")}
+      </div>
+    </div>
+    ${agTimerHtml(ev)}
+    ${agChecklistHtml(ev, st || { showDoneCl: false })}
+    <datalist id="ag-subjects">${(subjects || []).map((s) => `<option value="${esc(s)}">`).join("")}</datalist>
+    <form class="ag-ed-form" id="ag-form">
+      ${ev.id ? `<input type="hidden" name="id" value="${ev.id}">` : ""}
+      ${ev.occurrence_date ? `<input type="hidden" name="occurrence_date" value="${esc(ev.occurrence_date)}">` : ""}
+      ${scopeBlock}
+      <details ${ev.id ? "" : "open"}>
+        <summary style="cursor:pointer;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);padding:4px 0">Paramètres, Horaire &amp; Récurrence</summary>
+        <div class="${inline ? "ag-ed-inline-cols" : ""}" style="${inline ? "margin-top:8px" : "display:flex;flex-direction:column;gap:9px;margin-top:8px"}">
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <label class="ag-f"><span>Titre</span><input class="input" name="title" value="${esc(ev.title || "")}" placeholder="ex. Révision EDHEC · Portfolio Ch3" required></label>
+            <div class="ag-ed-grid">
+              <label class="ag-f"><span>Catégorie</span>${sel("category", AG_CAT, ev.category || "REVISION")}</label>
+              <label class="ag-f"><span>Priorité</span>${sel("priority", AG_PRIO, ev.priority || "NORMAL")}</label>
+            </div>
+            <label class="ag-f"><span>Matière / Thème</span><input class="input" name="subject" list="ag-subjects" value="${esc(ev.subject || "")}" placeholder="ex. Econometrics · E1"></label>
+            <div class="ag-ed-grid">
+              <label class="ag-f"><span>Statut</span>${sel("status", AG_STAT, ev.status || "PLANNED")}</label>
+              <label class="ag-f"><span>Lieu / Lien</span><input class="input" name="location" value="${esc(ev.location || "")}" placeholder="Bureau, #learning…"></label>
+            </div>
+          </div>
+          <div style="display:flex;flex-direction:column;gap:8px">
+            <div class="ag-ed-grid">
+              <label class="ag-f"><span>Date début</span><input class="input" type="date" name="start_date" value="${esc(ev.start_date || today)}" required></label>
+              <label class="ag-f"><span>Date fin</span><input class="input" type="date" name="end_date" value="${esc(ev.end_date || ev.start_date || today)}"></label>
+            </div>
+            <label class="ag-chk-lbl"><input type="checkbox" name="all_day" ${ev.all_day ? "checked" : ""}> Toute la journée</label>
+            <div class="ag-ed-grid">
+              <label class="ag-f"><span>Heure début</span><input class="input mono" type="time" name="start_time" value="${esc(ev.start_time || "09:00")}" ${ev.all_day ? "disabled" : ""}></label>
+              <label class="ag-f"><span>Heure fin</span><input class="input mono" type="time" name="end_time" value="${esc(ev.end_time || "10:00")}" ${ev.all_day ? "disabled" : ""}></label>
+            </div>
+            <div class="ag-dur-pills">
+              <span class="muted" style="font-size:11px;align-self:center">Durée :</span>
+              ${[["30m", 30], ["1h", 60], ["1h30", 90], ["2h", 120], ["2h20", 140], ["3h", 180]].map(([l, m]) => `<button type="button" class="btn btn-ghost btn-xs" data-ag="dur" data-min="${m}">${l}</button>`).join("")}
+            </div>
+            <label class="ag-f"><span>Notes complémentaires</span><textarea class="input" name="notes" placeholder="Sources, remarques…">${esc(ev.notes || "")}</textarea></label>
+          </div>
+          <div class="ag-rec-box">
+            <label class="ag-f"><span>Récurrence</span>${sel("recurrence_type", AG_REC, rtype)}</label>
+            <input type="hidden" name="recurrence_days" value="${[...rdays].sort((a, b) => a - b).join(",")}">
+            ${showInterval ? `<label class="ag-f"><span>Intervalle (tous les N)</span><input class="input mono" type="number" name="recurrence_interval" min="1" max="365" value="${int(ev.recurrence_interval || 1)}"></label>` : `<input type="hidden" name="recurrence_interval" value="${int(ev.recurrence_interval || 1)}">`}
+            ${showWeekdays ? `<div class="ag-f"><span>Jours actifs</span><div class="ag-wd-row">${AG_WD.map((l, idx) => `<button type="button" class="ag-wd-btn${rdays.has(idx) ? " on" : ""}" data-ag="wd" data-wd="${idx}">${l}</button>`).join("")}</div></div>` : ""}
+            ${rtype !== "NONE" ? `<div class="ag-ed-grid">
+              <label class="ag-f"><span>Fin (date)</span><input class="input" type="date" name="recurrence_end" value="${esc(ev.recurrence_end || "")}"></label>
+              <label class="ag-f"><span>Ou max séances</span><input class="input mono" type="number" name="recurrence_count" min="1" max="500" placeholder="illimité" value="${ev.recurrence_count || ""}"></label>
+            </div>` : ""}
+          </div>
+        </div>
+      </details>
+      <div class="ag-ed-foot">
+        <div style="display:flex;gap:6px;flex-wrap:wrap">
+          <button class="btn btn-sm" type="submit">${ev.id ? "Enregistrer" : "Créer"}</button>
+          ${ev.id ? btn(ev.status === "DONE" ? "Rouvrir" : "Marquer fait", { ag: "toggle", id: ev.id, occ: ev.occurrence_date || ev.start_date }, "btn-ghost btn-sm") : ""}
+        </div>
+        ${ev.id ? `<div style="display:flex;gap:4px;flex-wrap:wrap">
+          ${isRecExisting ? btn("Suppr. séance", { ag: "del-occ", id: ev.id, occ: ev.occurrence_date }, "btn-ghost btn-xs") : ""}
+          ${btn(isRecExisting ? "Suppr. série" : "Supprimer", { ag: "del-series", id: ev.id }, "btn-ghost btn-xs")}
+        </div>` : ""}
+      </div>
+    </form>
+  </aside>`;
+}
+
+function agHtml(mode, st) {
+  const d = st.data || { today: agIso(new Date()), occurrences: [], counts: {}, subjects: [], efficiency: null };
+  const today = d.today || agIso(new Date());
+  const anchor = st.anchor || today;
+  const items = agFiltered(st);
+  const selKey = agSelectedKey(st);
+  const viewModes = mode === "dash"
+    ? [["week", "Semaine"], ["month", "Mois"], ["list", "Liste"]]
+    : [["day", "Jour"], ["week", "Semaine"], ["month", "Mois"], ["list", "Liste"]];
+
+  let bodyView = "";
+  if (st.view === "day") bodyView = agTimeGrid(items, [anchor], today, selKey);
+  else if (st.view === "week") {
+    if (mode === "dash") bodyView = agWeekStrip(items, anchor, today, selKey);
+    else {
+      const m = agMonday(anchor);
+      bodyView = agTimeGrid(items, Array.from({ length: 7 }, (_, i) => agAddDays(m, i)), today, selKey);
+    }
+  } else if (st.view === "month") bodyView = agMonthView(items, anchor, today, selKey);
+  else bodyView = agListView(items, today, selKey);
+
+  const bar = `<div class="ag-bar">
+    <div class="ag-bar-grp">
+      ${btn("‹", { ag: "prev" }, "btn-ghost btn-xs")}
+      ${btn("Aujourd'hui", { ag: "today" }, "btn-ghost btn-xs")}
+      ${btn("›", { ag: "next" }, "btn-ghost btn-xs")}
+      <span class="ag-title-range">${esc(agRangeTitle(st.view, anchor))}</span>
+    </div>
+    <div class="ag-bar-grp">
+      <div class="seg">${viewModes.map(([k, l]) => `<button type="button" data-ag="view" data-view="${k}" class="${st.view === k ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+      ${btn("+ Événement", { ag: "new" }, "btn btn-xs")}
+      ${mode === "page" ? `${btn("Importer Horacle OS / Learning", { ag: "import" }, "btn-ghost btn-xs")}
+        <a class="btn btn-ghost btn-xs" href="/api/agenda/ics?start=${esc(d.start || "")}&amp;end=${esc(d.end || "")}">.ics</a>` : ""}
+    </div>
+  </div>`;
+
+  const filters = `<div class="ag-filters">
+    <div class="ag-cats">
+      <button type="button" class="ag-cat-btn${!st.cat ? " on" : ""}" data-ag="cat" data-cat="">Tous</button>
+      ${Object.entries(AG_CAT).map(([k, l]) => `<button type="button" class="ag-cat-btn${st.cat === k ? " on" : ""}" data-ag="cat" data-cat="${k}">${esc(l)}</button>`).join("")}
+    </div>
+    <div class="ag-bar-grp">
+      <input class="input ag-search" data-ag-search placeholder="Filtrer titre, matière…" value="${esc(st.q || "")}">
+      <label class="ag-chk-lbl"><input type="checkbox" data-ag-hidedone ${st.hideDone ? "checked" : ""}> Masquer faits</label>
+    </div>
+  </div>`;
+
+  if (mode === "dash") {
+    const c = d.counts || {};
+    const sum = `${int(c.today_open)} à faire aujourd'hui · ${int(c.week)} cette semaine · ${int(c.revisions_upcoming)} révision(s) à venir`;
+    return `<div class="block-head"><h3>Agenda</h3><span class="muted">${esc(sum)}</span>
+        <span class="refresh-state"><a href="#perso/agenda" style="font-size:12px;margin-right:8px">Agenda complet →</a>${btn("Relire", { ag: "reload" }, "btn-ghost btn-sm")}</span></div>
+      <div class="ag-main">${bar}${filters}${bodyView}</div>
+      ${agEditorHtml(st.editing, d.subjects, { inline: true, today, st })}`;
+  }
+  return `<div class="ag-layout">
+    <div class="ag-main">${agEfficiencyHtml(d.efficiency, items)}${bar}${filters}${bodyView}</div>
+    ${agEditorHtml(st.editing, d.subjects, { inline: false, today, st })}
+  </div>`;
+}
+
+async function agLoad(host, mode) {
+  const st = AG_STATE[mode];
+  const anchor = st.anchor || agIso(new Date());
+  const [r0, r1] = agWindowFor(st.view, anchor);
+  const d = await apiFetch(`/api/agenda?start=${r0}&end=${r1}`).catch((e) => ({ ok: false, error: e.message }));
+  if (!host.isConnected) return;
+  if (d.ok === false) { setHtml(host, failed(d, "Agenda")); return; }
+  st.data = d;
+  if (!st.anchor) st.anchor = d.today;
+  if (st.editing && st.editing.id) {
+    const fresh = (d.occurrences || []).find((x) => x.id === st.editing.id && (!st.editing.occurrence_date || x.occurrence_date === st.editing.occurrence_date))
+      || (d.events || []).find((x) => x.id === st.editing.id);
+    if (fresh) {
+      st.editing = {
+        ...fresh,
+        occurrence_date: st.editing.occurrence_date || fresh.occurrence_date || fresh.start_date,
+        is_recurring: Boolean(fresh.is_recurring ?? (fresh.recurrence_type !== "NONE")),
+        scope: st.editing.scope || "series",
+      };
+    }
+  }
+  if (mode === "page") {
+    const c = d.counts || {};
+    setPageStatus([
+      { key: "ag-td", label: "Aujourd'hui", value: `${int(c.today_open)}/${int(c.today)}` },
+      { key: "ag-wk", label: "Cette semaine", value: int(c.week) },
+      { key: "ag-rev", label: "Révisions à venir", value: int(c.revisions_upcoming), tone: c.revisions_upcoming ? "pos" : "" },
+      c.overdue ? { key: "ag-late", label: "En retard", value: int(c.overdue), tone: "warn" } : null,
+    ]);
+  }
+  setHtml(host, agHtml(mode, st));
+}
+
+function agSyncFormDraft(form, st) {
+  if (!form || !st.editing) return;
+  const f = new FormData(form);
+  const daysStr = String(f.get("recurrence_days") || "");
+  st.editing = {
+    ...st.editing,
+    title: String(f.get("title") || ""),
+    category: String(f.get("category") || "REVISION"),
+    priority: String(f.get("priority") || "NORMAL"),
+    status: String(f.get("status") || "PLANNED"),
+    subject: String(f.get("subject") || ""),
+    location: String(f.get("location") || ""),
+    start_date: String(f.get("start_date") || ""),
+    end_date: String(f.get("end_date") || ""),
+    all_day: form.all_day ? form.all_day.checked : false,
+    start_time: String(f.get("start_time") || st.editing.start_time || "09:00"),
+    end_time: String(f.get("end_time") || st.editing.end_time || "10:00"),
+    notes: String(f.get("notes") || ""),
+    checklist_text: f.get("checklist_text") != null ? String(f.get("checklist_text")) : st.editing.checklist_text,
+    recurrence_type: String(f.get("recurrence_type") || "NONE"),
+    recurrence_interval: +(f.get("recurrence_interval") || 1),
+    recurrence_days: daysStr ? daysStr.split(",").map(Number) : [],
+    recurrence_end: String(f.get("recurrence_end") || ""),
+    recurrence_count: f.get("recurrence_count") ? +f.get("recurrence_count") : "",
+    scope: String(f.get("scope") || "series"),
+  };
+}
+
+function agBind(host, mode) {
+  if (host.dataset.agBound) return;
+  host.dataset.agBound = "1";
+  const st = AG_STATE[mode];
+  const paint = () => setHtml(host, agHtml(mode, st));
+  const reloadBoth = async () => {
+    await agLoad(host, mode);
+    const otherHost = mode === "page" ? $("#ov-agenda") : $("#ag-page-root");
+    if (otherHost && otherHost.isConnected) await agLoad(otherHost, mode === "page" ? "dash" : "page");
+  };
+
+  host.addEventListener("change", (e) => {
+    if (e.target.matches("[data-ag-hidedone]")) { st.hideDone = e.target.checked; paint(); return; }
+    const form = e.target.closest("#ag-form");
+    if (!form) return;
+    if (e.target.name === "all_day" || e.target.name === "recurrence_type") {
+      agSyncFormDraft(form, st);
+      paint();
+    }
+  });
+
+  host.addEventListener("input", (e) => {
+    if (e.target.matches("[data-ag-search]")) {
+      st.q = e.target.value;
+      const pos = e.target.selectionStart;
+      paint();
+      const inp = host.querySelector("[data-ag-search]");
+      if (inp) { inp.focus(); inp.setSelectionRange(pos, pos); }
+    }
+  });
+
+  host.addEventListener("keydown", async (e) => {
+    if (e.key === "Enter" && e.target.matches("[data-ag-cl-input]")) {
+      e.preventDefault();
+      const text = e.target.value.trim();
+      const eid = st.editing && st.editing.id;
+      if (!text || !eid) return;
+      try {
+        await post(`/api/agenda/events/${eid}/checklist`, { action: "add", text });
+        await reloadBoth();
+        host.querySelector("[data-ag-cl-input]")?.focus();
+      } catch (err) { toast(err.message, true); }
+    }
+  });
+
+  host.addEventListener("submit", async (e) => {
+    const form = e.target.closest("#ag-form");
+    if (!form) return;
+    e.preventDefault();
+    agSyncFormDraft(form, st);
+    const ed = st.editing;
+    const clLines = !ed.id && ed.checklist_text
+      ? ed.checklist_text.split("\n").map((s) => s.replace(/^[-*•\[\]x ]+/i, "").trim()).filter(Boolean).map((text) => ({ text, done: false }))
+      : undefined;
+    const payload = {
+      ...(ed.id ? { id: ed.id } : {}),
+      ...(ed.occurrence_date ? { occurrence_date: ed.occurrence_date } : {}),
+      scope: ed.scope || "series",
+      title: ed.title.trim(),
+      category: ed.category,
+      priority: ed.priority,
+      status: ed.status,
+      subject: ed.subject.trim(),
+      location: ed.location.trim(),
+      notes: ed.notes.trim(),
+      ...(clLines ? { checklist: clLines } : {}),
+      start_date: ed.start_date,
+      end_date: ed.end_date || ed.start_date,
+      all_day: Boolean(ed.all_day),
+      start_time: ed.start_time,
+      end_time: ed.end_time,
+      recurrence_type: ed.recurrence_type,
+      recurrence_interval: ed.recurrence_interval || 1,
+      recurrence_days: ed.recurrence_days || [],
+      recurrence_end: ed.recurrence_end || null,
+      recurrence_count: ed.recurrence_count ? +ed.recurrence_count : null,
+    };
+    try {
+      const r = await post("/api/agenda/events", payload);
+      if (r && r.event) {
+        st.editing = {
+          ...r.event,
+          occurrence_date: r.event.recurrence_type === "NONE" ? r.event.start_date : (ed.occurrence_date || r.event.start_date),
+          is_recurring: r.event.recurrence_type !== "NONE",
+          scope: "series",
+        };
+      }
+      toast(ed.id ? "Événement enregistré" : "Événement créé");
+      await reloadBoth();
+    } catch (err) { toast(err.message, true); }
+  });
+
+  host.addEventListener("click", async (e) => {
+    const actBtn = e.target.closest("[data-ag]");
+    const evEl = e.target.closest("[data-ag-ev]");
+    const slotEl = !actBtn && !evEl ? e.target.closest("[data-ag-slot]") : null;
+    const today = (st.data && st.data.today) || agIso(new Date());
+
+    if (actBtn) {
+      e.stopPropagation();
+      const a = actBtn.dataset.ag;
+      if (a === "prev") { st.anchor = agShiftAnchor(st.view, st.anchor || today, -1); await agLoad(host, mode); return; }
+      if (a === "next") { st.anchor = agShiftAnchor(st.view, st.anchor || today, 1); await agLoad(host, mode); return; }
+      if (a === "today") { st.anchor = today; await agLoad(host, mode); return; }
+      if (a === "reload") { await agLoad(host, mode); return; }
+      if (a === "view") {
+        st.view = actBtn.dataset.view;
+        lsSet(mode === "dash" ? "horacle.agDashView" : "horacle.agPageView", st.view);
+        await agLoad(host, mode);
+        return;
+      }
+      if (a === "cat") { st.cat = actBtn.dataset.cat; paint(); return; }
+      if (a === "new") { st.editing = agBlankDraft(st.anchor || today); paint(); host.querySelector("#ag-form input[name='title']")?.focus(); return; }
+      if (a === "new-on") { st.editing = agBlankDraft(actBtn.dataset.date || today); paint(); host.querySelector("#ag-form input[name='title']")?.focus(); return; }
+      if (a === "preset-edhec") {
+        st.editing = { ...agBlankDraft(st.anchor || today, "14:00", "15:30"), category: "EDHEC", priority: "HIGH", title: "Révision EDHEC · ", location: "Bureau · Page blanche", recurrence_type: "SPACED" };
+        paint(); host.querySelector("#ag-form input[name='title']")?.focus(); return;
+      }
+      if (a === "preset-anki") {
+        st.editing = { ...agBlankDraft(today, "08:30", "09:00"), category: "REVISION", title: "Cartes Anki & PolyGlot", location: "#learning/apprendre", recurrence_type: "WEEKDAYS" };
+        paint(); return;
+      }
+      if (a === "preset-quant") {
+        st.editing = { ...agBlankDraft(st.anchor || today, "17:30", "19:00"), category: "QUANT", title: "Curriculum Quant · ", location: "Bureau · Python", recurrence_type: "WEEKLY", recurrence_days: [((agParse(st.anchor || today).getDay() + 6) % 7)] };
+        paint(); host.querySelector("#ag-form input[name='title']")?.focus(); return;
+      }
+      if (a === "close-ed") { st.editing = null; paint(); return; }
+      if (a === "dup" && st.editing) {
+        st.editing = { ...st.editing, id: null, source_ref: null, occurrence_date: null, status: "PLANNED", scope: "series" };
+        paint(); toast("Copie prête à être enregistrée"); return;
+      }
+      if (a === "dur") {
+        const form = host.querySelector("#ag-form");
+        if (form) {
+          agSyncFormDraft(form, st);
+          const s = agMin(st.editing.start_time || "09:00");
+          st.editing.all_day = false;
+          st.editing.end_time = agMinStr(s + (+actBtn.dataset.min || 60));
+          paint();
+        }
+        return;
+      }
+      if (a === "wd") {
+        const form = host.querySelector("#ag-form");
+        if (form) agSyncFormDraft(form, st);
+        const w = +actBtn.dataset.wd;
+        const set = new Set((st.editing.recurrence_days || []).map(Number));
+        set.has(w) ? set.delete(w) : set.add(w);
+        st.editing.recurrence_days = [...set].sort((x, y) => x - y);
+        paint();
+        return;
+      }
+      if (a === "toggle") {
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/toggle`, { occurrence_date: actBtn.dataset.occ || null });
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "shift1") {
+        const occ = actBtn.dataset.occ || today;
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/move`, { start_date: agAddDays(occ, 1), scope: "occurrence", occurrence_date: occ });
+          toast("Reporté au lendemain");
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "del-occ") {
+        try {
+          await api(`/api/agenda/events/${+actBtn.dataset.id}?scope=occurrence&occurrence_date=${encodeURIComponent(actBtn.dataset.occ)}`, { method: "DELETE" });
+          st.editing = null;
+          toast("Séance retirée de la série");
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "del-series") {
+        try {
+          await api(`/api/agenda/events/${+actBtn.dataset.id}?scope=series`, { method: "DELETE" });
+          st.editing = null;
+          toast("Événement supprimé");
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "import") {
+        try {
+          const r = await post("/api/agenda/import_revisions");
+          toast(`Révisions importées : +${int(r.inserted)} nouvelle(s) sur ${int(r.candidates)} analysée(s)`);
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "cl-toggle") {
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/checklist`, { action: "toggle", item_id: actBtn.dataset.cid });
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "cl-del") {
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/checklist`, { action: "delete", item_id: actBtn.dataset.cid });
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "cl-add") {
+        const inp = host.querySelector("[data-ag-cl-input]");
+        const text = inp ? inp.value.trim() : "";
+        if (!text) { inp?.focus(); return; }
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/checklist`, { action: "add", text });
+          await reloadBoth();
+          host.querySelector("[data-ag-cl-input]")?.focus();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "cl-toggle-done") {
+        st.showDoneCl = !st.showDoneCl;
+        paint();
+        return;
+      }
+      if (a === "timer-start") {
+        AG_TIMER = {
+          eventId: +actBtn.dataset.id, occDate: actBtn.dataset.occ || today,
+          plannedMin: +(actBtn.dataset.min || 60), pausedMs: 0, startedAt: Date.now(), running: true,
+        };
+        agTimerSave();
+        paint();
+        toast(`Chrono lancé (${AG_TIMER.plannedMin} min)`);
+        return;
+      }
+      if (a === "timer-pause" && AG_TIMER) {
+        if (AG_TIMER.running) {
+          AG_TIMER.pausedMs = agTimerElapsedMs();
+          AG_TIMER.startedAt = null;
+          AG_TIMER.running = false;
+        } else {
+          AG_TIMER.startedAt = Date.now();
+          AG_TIMER.running = true;
+        }
+        agTimerSave();
+        paint();
+        return;
+      }
+      if (a === "timer-stop") {
+        const mins = Math.max(1, Math.round(agTimerElapsedMs() / 60000));
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/timer`, {
+            actual_min: mins, occurrence_date: actBtn.dataset.occ || today,
+          });
+          AG_TIMER = null;
+          agTimerSave();
+          toast(`Séance enregistrée : +${mins} min`);
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "timer-log") {
+        const inp = host.querySelector("[data-ag-manual-min]");
+        const raw = inp && inp.value ? +inp.value : Math.max(1, Math.round(agTimerElapsedMs() / 60000) || +(inp?.placeholder || 30));
+        try {
+          await post(`/api/agenda/events/${+actBtn.dataset.id}/timer`, {
+            actual_min: raw, occurrence_date: actBtn.dataset.occ || today, mark_done: actBtn.dataset.done === "1",
+          });
+          toast(`Durée logguée : +${raw} min`);
+          await reloadBoth();
+        } catch (err) { toast(err.message, true); }
+        return;
+      }
+      if (a === "edit-btn" && evEl) {
+        const occ = (st.data?.occurrences || []).find((x) => x.id === +actBtn.dataset.id && x.occurrence_date === actBtn.dataset.occ);
+        if (occ) { st.editing = { ...occ, scope: "series" }; paint(); }
+        return;
+      }
+    }
+
+    if (evEl) {
+      const id = +evEl.dataset.agEv, occDate = evEl.dataset.occ;
+      const occ = (st.data?.occurrences || []).find((x) => x.id === id && x.occurrence_date === occDate)
+        || (st.data?.events || []).find((x) => x.id === id);
+      if (occ) {
+        st.editing = { ...occ, occurrence_date: occDate || occ.start_date, is_recurring: Boolean(occ.is_recurring ?? (occ.recurrence_type !== "NONE")), scope: "series" };
+        paint();
+        if (mode === "dash") host.querySelector(".ag-editor-inline")?.scrollIntoView({ block: "nearest" });
+      }
+      return;
+    }
+
+    if (slotEl) {
+      const dt = slotEl.dataset.agSlot, hr = slotEl.dataset.hour;
+      st.editing = agBlankDraft(dt, hr, agMinStr(agMin(hr) + 60));
+      paint();
+      host.querySelector("#ag-form input[name='title']")?.focus();
+    }
+  });
+
+  // Glisser-déposer pour déplacer date et/ou heure
+  host.addEventListener("dragstart", (e) => {
+    const cardEl = e.target.closest?.("[data-ag-ev][draggable]");
+    if (!cardEl) return;
+    e.dataTransfer.setData("application/json", JSON.stringify({ id: +cardEl.dataset.agEv, occ: cardEl.dataset.occ }));
+    e.dataTransfer.effectAllowed = "move";
+  });
+  host.addEventListener("dragover", (e) => {
+    const zone = e.target.closest("[data-ag-drop]");
+    if (!zone) return;
+    e.preventDefault();
+    host.querySelectorAll("[data-ag-drop].over").forEach((x) => x !== zone && x.classList.remove("over"));
+    zone.classList.add("over");
+  });
+  host.addEventListener("dragleave", (e) => {
+    const zone = e.target.closest("[data-ag-drop]");
+    if (zone && !zone.contains(e.relatedTarget)) zone.classList.remove("over");
+  });
+  host.addEventListener("drop", async (e) => {
+    const zone = e.target.closest("[data-ag-drop]");
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.remove("over");
+    let info = null;
+    try { info = JSON.parse(e.dataTransfer.getData("application/json") || "null"); } catch { info = null; }
+    if (!info || !info.id) return;
+    const targetDate = zone.dataset.agDrop;
+    const slot = e.target.closest("[data-ag-slot]");
+    const startTime = slot ? slot.dataset.hour : undefined;
+    if (targetDate === info.occ && !startTime) return;
+    try {
+      await post(`/api/agenda/events/${info.id}/move`, {
+        start_date: targetDate,
+        ...(startTime ? { start_time: startTime } : {}),
+        scope: "occurrence",
+        occurrence_date: info.occ,
+      });
+      toast(`Déplacé au ${targetDate}${startTime ? ` à ${startTime}` : ""}`);
+      await reloadBoth();
+    } catch (err) { toast(err.message, true); }
+  });
+}
+
+async function loadAgendaDash(el) {
+  const host = $("#ov-agenda", el || document);
+  if (!host) return;
+  agBind(host, "dash");
+  await agLoad(host, "dash");
+}
+
+VIEWS.agenda = async (el) => {
+  el.innerHTML = `<div id="ag-page-root"><div class="skeleton">Lecture de l'agenda…</div></div>`;
+  const root = $("#ag-page-root", el);
+  agBind(root, "page");
+  await agLoad(root, "page");
+  S.timers.push(setInterval(() => {
+    if (!AG_TIMER || !AG_TIMER.running) return;
+    const ck = $("#ag-timer-clock", root);
+    if (ck) ck.textContent = agFmtClock(agTimerElapsedMs() / 1000);
+  }, 1000));
+};
+
 // ── Perso › Objectifs : objectifs mesurés et habitudes (orchestrator/perso.py) ──────────────────────────────
 const OG_H = { "1W": "1 semaine", "1M": "1 mois", "3M": "3 mois", "1Y": "1 an", "3Y": "3 ans" };
 const OG_M = { NUMERIC: "chiffre", LEVEL: "niveau", MILESTONE: "jalon" };
@@ -7387,26 +8333,180 @@ VIEWS.objectifs = async (el) => {
   await ogLoad(root);
 };
 
-// ── Learning › Apprendre : hub d'apprentissage d'une idée (orchestrator/learn_hub.py) ───────────────────────
+// ── Learning › Apprendre : moteur Anki FSRS-6 + KaTeX + hub d'apprentissage (orchestrator/learn_hub.py) ──
 const LH_ST = { EN_COURS: "En cours", IDEE: "Idées", PAUSE: "En pause", ACQUIS: "Acquis" };
 const LH_ST1 = { EN_COURS: "en cours", IDEE: "idée", PAUSE: "en pause", ACQUIS: "acquis" };
-const LH = { sel: +lsGet("horacle.learnTopic", "0") || null, ov: null, t: null, rv: null };
+const LH = {
+  sel: +lsGet("horacle.learnTopic", "0") || null, ov: null, t: null, rv: null,
+  mode: "anki", deck: "ALL", dueOnly: true, errorsOnly: false, search: "",
+  engine: lsGet("horacle.ankiEngine", "fsrs"),
+  showAddCard: false, showImport: false,
+  cardStartMs: 0, sessDone: 0, sessPass: 0, sessMs: 0,
+};
+
+const _LH_SAFE_TAGS = new Set(["B", "STRONG", "I", "EM", "CODE", "BR", "P", "UL", "OL", "LI", "SUB", "SUP", "DIV", "SPAN"]);
+function lhSafeHtml(raw) {
+  const s = String(raw ?? "");
+  if (!/<[a-z][\s\S]*>/i.test(s)) return esc(s).replace(/\n/g, "<br>");
+  const doc = new DOMParser().parseFromString(s, "text/html");
+  const walk = (node) => {
+    if (node.nodeType === 3) return esc(node.nodeValue || "");
+    if (node.nodeType !== 1) return "";
+    const tag = node.tagName.toUpperCase();
+    if (tag === "SCRIPT" || tag === "STYLE" || tag === "IFRAME" || tag === "OBJECT") return "";
+    const inner = [...node.childNodes].map(walk).join("");
+    if (!_LH_SAFE_TAGS.has(tag)) return inner;
+    const tLow = tag.toLowerCase();
+    if (tLow === "br") return "<br>";
+    let cls = "";
+    if (tag === "DIV" || tag === "SPAN") {
+      const c = node.getAttribute("class") || "";
+      if (c === "box-formula" || c === "box-proof") cls = ` class="${c}"`;
+    }
+    return `<${tLow}${cls}>${inner}</${tLow}>`;
+  };
+  return walk(doc.body);
+}
+
+function lhMath(el) {
+  if (el && typeof window.renderMathInElement === "function") {
+    try {
+      window.renderMathInElement(el, {
+        delimiters: [
+          { left: "\\[", right: "\\]", display: true },
+          { left: "$$", right: "$$", display: true },
+          { left: "\\(", right: "\\)", display: false },
+          { left: "$", right: "$", display: false },
+        ],
+        throwOnError: false,
+      });
+    } catch { /* fallback texte */ }
+  }
+}
 
 function lhList(ov) {
   const row = (t) => `<li class="lh-it${t.id === LH.sel ? " on" : ""}" data-lh="open" data-id="${t.id}">
       <b>${esc(t.title)}</b>
       <div class="meta">${[t.domain ? esc(t.domain) : "", t.n_steps ? `plan ${int(t.n_steps_done)}/${int(t.n_steps)}` : "",
         t.n_cards ? `${int(t.n_cards)} cartes` : "", t.n_due ? `<span class="warn">${int(t.n_due)} dues</span>` : "",
-        t.n_open_q ? `${int(t.n_open_q)} question${t.n_open_q > 1 ? "s" : ""}` : ""].filter(Boolean).join(" · ")}</div></li>`;
+        t.avg_sec ? `${num(t.avg_sec, 1)} s/c` : "",
+        t.n_open_q ? `${int(t.n_open_q)} q.` : ""].filter(Boolean).join(" · ")}</div></li>`;
   const groups = Object.keys(LH_ST).map((s) => {
     const ts = ov.topics.filter((t) => t.status === s);
     return ts.length ? `<div class="lh-grp"><h5>${esc(LH_ST[s])}<span>${int(ts.length)}</span></h5><ul>${ts.map(row).join("")}</ul></div>` : "";
   }).join("");
-  return `<form class="lh-new" id="lh-new"><input class="input" name="title" placeholder="Une idée à apprendre…" autocomplete="off" required>
+  return `<form class="lh-new" id="lh-new"><input class="input" name="title" placeholder="Une idée ou deck à créer…" autocomplete="off" required>
       <button class="btn btn-sm" type="submit">Créer</button></form>
-    ${ov.due ? `<button class="lh-due" data-lh="review"><b>${int(ov.due)}</b> carte${ov.due > 1 ? "s" : ""} à réviser<span>Réviser</span></button>` : ""}
-    ${groups || `<div class="empty">Aucun sujet. Écrire une idée ci-dessus, ou demander à un agent d'en bâtir un (outil MCP learn_topic_save).</div>`}
+    ${ov.due ? `<button class="lh-due" data-lh="review"><b>${int(ov.due)}</b> carte${ov.due > 1 ? "s" : ""} dues au total<span>Réviser</span></button>` : ""}
+    ${groups || `<div class="empty">Aucun sujet.</div>`}
     <div class="pt-foot muted">${btn("Importer depuis Horacle OS", { lh: "import" }, "btn-ghost btn-sm")}</div>`;
+}
+
+function lhStatsBar(stats, nDue) {
+  const s = stats || {};
+  const sessAvg = LH.sessDone ? (LH.sessMs / LH.sessDone) / 1000 : null;
+  const avgSec = sessAvg ?? s.avg_sec;
+  const cpm = avgSec ? (60 / avgSec) : s.cards_per_min;
+  const acc = LH.sessDone ? (100 * LH.sessPass / LH.sessDone) : s.accuracy_pct;
+  const eta = avgSec && nDue ? Math.max(1, Math.round((nDue * avgSec) / 60)) : s.eta_due_min;
+  return `<div class="lh-anki-stats">
+    <div class="lh-anki-stat"><span>Chrono carte</span><b id="lh-card-sec" class="mono">0 s</b></div>
+    <div class="lh-anki-stat"><span>Temps moyen / carte</span><b>${avgSec != null ? `${num(avgSec, 1)} s` : "—"}</b></div>
+    <div class="lh-anki-stat"><span>Vitesse · Précision</span><b>${cpm != null ? `${num(cpm, 1)} c/min` : "—"} · ${acc != null ? `${num(acc, 0)} %` : "—"}</b></div>
+    <div class="lh-anki-stat"><span>Fait séance · ETA dues</span><b>${int(LH.sessDone)} c. · ${eta ? `~${int(eta)} min` : "0 min"}</b></div>
+  </div>`;
+}
+
+function lhAnkiStage(t) {
+  const r = LH.rv || { cards: [], i: 0, shown: false, done: 0, decks: t.decks || [], n_due: t.n_due, n_total: t.cards.length, stats: t.stats };
+  const decks = r.decks || t.decks || [];
+  const toolbar = `<div class="lh-anki-bar">
+    <select class="input" data-lh-filter="deck">
+      <option value="ALL">Tous les chapitres (${int(t.cards.length)})</option>
+      ${decks.map((d) => `<option value="${esc(d.deck)}" ${LH.deck === d.deck ? "selected" : ""}>${esc(d.deck)} (${int(d.due)}/${int(d.total)})</option>`).join("")}
+    </select>
+    <label class="ag-chk-lbl"><input type="checkbox" data-lh-filter="dueOnly" ${LH.dueOnly ? "checked" : ""}> À réviser seulement (${int(t.n_due)})</label>
+    <label class="ag-chk-lbl"><input type="checkbox" data-lh-filter="errorsOnly" ${LH.errorsOnly ? "checked" : ""}> Erreurs / Difficiles</label>
+    <input class="input" data-lh-search placeholder="Filtrer mots-clés…" value="${esc(LH.search || "")}">
+    <select class="input" data-lh-filter="engine" title="Moteur de planification">
+      <option value="fsrs" ${LH.engine === "fsrs" ? "selected" : ""}>FSRS-6 (Horacle OS)</option>
+      <option value="sm2" ${LH.engine === "sm2" ? "selected" : ""}>SM-2</option>
+    </select>
+    ${btn("+ Carte", { lh: "toggle-add" }, "btn-ghost btn-xs")}
+    ${btn("Importer CSV / MD", { lh: "toggle-imp" }, "btn-ghost btn-xs")}
+  </div>`;
+
+  const addBox = LH.showAddCard ? `<form class="lh-imp-box" data-add="card">
+    <div style="display:grid;grid-template-columns:180px 120px 1fr;gap:6px">
+      <input class="input" name="deck" placeholder="Chapitre / Tag" value="${esc(LH.deck !== "ALL" ? LH.deck : "")}">
+      <input class="input" name="level" placeholder="Niveau (Concept…)">
+      <input class="input" name="note" placeholder="Note / piège examen (facultatif)">
+    </div>
+    <input class="input" name="front" placeholder="Recto : question (supporte \\(...\\) LaTeX)" required>
+    <textarea class="input" name="back" rows="3" placeholder="Verso : réponse / formule \\[...\\]" required></textarea>
+    <div style="display:flex;gap:6px"><button class="btn btn-sm" type="submit">Ajouter la carte</button>${btn("Fermer", { lh: "toggle-add" }, "btn-ghost btn-sm")}</div>
+  </form>` : "";
+
+  const impBox = LH.showImport ? `<form class="lh-imp-box" id="lh-imp-form">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <b>Importer un deck CSV (ChapterTag;Level;Question;Answer;Note) ou Markdown (Q :: R)</b>
+      <input type="file" accept=".csv,.md,.txt" data-lh-file>
+    </div>
+    <input class="input" name="filename" placeholder="Nom du fichier (ex. ECO_Ch5.csv ou fiche.md)" value="import.csv">
+    <textarea class="input" name="content" rows="4" placeholder="Coller le contenu CSV ou Markdown ici…"></textarea>
+    <div style="display:flex;gap:6px"><button class="btn btn-sm" type="submit">Importer dans ce sujet</button>${btn("Fermer", { lh: "toggle-imp" }, "btn-ghost btn-sm")}</div>
+  </form>` : "";
+
+  const statsBar = lhStatsBar(r.stats || t.stats, t.n_due);
+  const c = r.cards && r.cards[r.i];
+  let canvas = "";
+  if (!t.cards.length) {
+    canvas = `<div class="lh-rv"><div class="empty">Aucune carte encore. Clique sur <b>+ Carte</b> ou <b>Importer CSV / MD</b> ci-dessus.</div></div>`;
+  } else if (!c) {
+    const doneBanner = r.done ? `<div class="pos" style="font-weight:600;margin-bottom:8px">Séance terminée · ${int(r.done)} carte(s) révisée(s) !</div>` : "";
+    canvas = `<div class="lh-rv">
+      <div class="lh-rv-top"><span>File terminée</span>${r.done ? btn("Recommencer", { lh: "restart-queue" }, "btn-ghost btn-xs") : ""}</div>
+      <div style="padding:28px 10px;text-align:center">
+        ${doneBanner}
+        <p class="muted" style="margin:0 0 14px">${LH.dueOnly ? `Aucune carte échue aujourd'hui pour ce filtre (${int(t.cards.length)} cartes au total dans ce sujet).` : "Aucune carte ne correspond aux filtres actifs."}</p>
+        ${LH.dueOnly && t.cards.length ? btn(`Étudier toutes les ${int(t.cards.length)} cartes quand même (hors échéance)`, { lh: "cram-all" }, "btn btn-sm") : btn("Réinitialiser les filtres", { lh: "reset-filters" }, "btn-ghost btn-sm")}
+      </div>
+    </div>`;
+  } else {
+    const prev = c.previews || {};
+    const gMeta = [
+      ["again", "1 · À revoir", "1", "g-again"],
+      ["hard", "2 · Difficile", "2", "g-hard"],
+      ["good", "3 · Bien", "3", "g-good"],
+      ["easy", "4 · Facile", "4", "g-easy"],
+    ];
+    canvas = `<div class="lh-rv" id="lh-rv-stage">
+      <div class="lh-rv-top">
+        <span><b>${int(r.i + 1)} / ${int(r.cards.length)}</b> · ${esc(c.deck || c.topic || "Général")}${c.level ? ` · <span class="badge">${esc(c.level)}</span>` : ""}${!LH.dueOnly ? ` · <span class="badge">révision libre</span>` : ""}</span>
+        <span style="display:flex;gap:8px;align-items:center">
+          <span class="badge ${c.card_state === "NEW" ? "pos" : c.card_state === "RELEARNING" ? "neg" : ""}">${esc(c.card_state || "NEW")}</span>
+          <span>Stabilité ${num(Math.max(0, c.stability || c.interval_days || 0), 1)} j · Diff. ${num(c.difficulty || 5, 1)}</span>
+        </span>
+      </div>
+      <div class="lh-rv-box">
+        <div class="lh-rv-lbl"><span>Question (Recto)</span><span>${c.last_duration_ms ? `précédent : ${num(c.last_duration_ms / 1000, 1)} s` : ""}</span></div>
+        <div class="lh-rv-front">${lhSafeHtml(c.front)}</div>
+      </div>
+      ${r.shown ? `<div class="lh-rv-box answer">
+          <div class="lh-rv-lbl"><span class="pos">Réponse (Verso)</span><span>${esc((LH.engine || "fsrs").toUpperCase())}</span></div>
+          <div class="lh-rv-back">${lhSafeHtml(c.back)}</div>
+          ${c.note ? `<div class="lh-rv-note"><b>Note :</b> ${lhSafeHtml(c.note)}</div>` : ""}
+        </div>
+        <div class="lh-rv-grades">${gMeta.map(([g, label, kbdKey, cls]) => {
+          const ivlTxt = (prev[g] && prev[g].label) || (g === "again" ? "< 1 j" : "");
+          return `<button type="button" class="lh-rv-gbtn ${cls}" data-lh="grade" data-g="${g}">
+            <b>${esc(label)}<kbd>${kbdKey}</kbd></b><span>${esc(ivlTxt)}</span></button>`;
+        }).join("")}</div>`
+        : `<div style="margin-top:14px"><button type="button" class="btn lh-rv-show" style="width:100%" data-lh="show">Afficher la réponse <kbd>Espace</kbd></button></div>`}
+    </div>`;
+  }
+
+  return `${toolbar}${addBox}${impBox}${statsBar}${canvas}`;
 }
 
 function lhTopic(t) {
@@ -7422,14 +8522,27 @@ function lhTopic(t) {
       <div class="lh-q-head"><b>${esc(q.title)}</b><button class="pt-x" data-lh="del" data-kind="item" aria-label="Retirer">×</button></div>
       <textarea class="input lh-save" data-save="answer" rows="${q.body ? 3 : 1}" placeholder="Réponse, quand elle est trouvée">${esc(q.body || "")}</textarea></li>`).join("");
   const pctPlan = t.steps.length ? t.steps.filter((s) => s.done).length / t.steps.length : null;
-  return `<div class="lh-head">
+
+  const head = `<div class="lh-head">
       <h3>${esc(t.title)}</h3>
       <div class="lh-head-meta">
         <select class="input" data-lh-field="status">${Object.keys(LH_ST1).map((s) => `<option value="${s}" ${s === t.status ? "selected" : ""}>${esc(LH_ST1[s])}</option>`).join("")}</select>
         <input class="input" data-lh-field="domain" value="${esc(t.domain || "")}" placeholder="domaine">
         ${pctPlan != null ? `<span class="muted">plan ${pct(pctPlan, 0)}</span>` : ""}
-        ${t.n_due ? `<button class="btn btn-sm" data-lh="review-topic">Réviser ${int(t.n_due)} carte${t.n_due > 1 ? "s" : ""}</button>` : ""}
       </div></div>
+    <div class="lh-mode-bar">
+      <div class="seg">
+        <button type="button" data-lh="mode" data-m="anki" class="${LH.mode === "anki" ? "on" : ""}">Lecteur Anki (${int(t.cards.length)})</button>
+        <button type="button" data-lh="mode" data-m="plan" class="${LH.mode === "plan" ? "on" : ""}">Plan, Notes &amp; Liste</button>
+      </div>
+      <span class="muted" style="font-size:12px">${int(t.n_due)} due(s) aujourd'hui · ${int(t.cards.length)} carte(s)</span>
+    </div>`;
+
+  if (LH.mode === "anki") {
+    return head + lhAnkiStage(t);
+  }
+
+  return `${head}
     <label class="lh-lab">Pourquoi l'apprendre</label>
     <textarea class="input lh-save" data-save="why" rows="2" placeholder="Ce que ça change pour toi, ce que tu veux savoir faire au bout">${esc(t.why || "")}</textarea>
     <div class="lh-cols">
@@ -7445,103 +8558,110 @@ function lhTopic(t) {
       <form class="lh-add" data-add="question"><input class="input" name="title" placeholder="Une question" required><button class="btn btn-ghost btn-sm" type="submit">Ajouter</button></form></section>
     <section class="lh-sec"><h4>Notes</h4>
       <textarea class="input lh-save lh-notes" data-save="notes" rows="8" placeholder="Ce que tu as compris, avec tes mots">${esc(t.notes || "")}</textarea></section>
-    <section class="lh-sec"><h4>Cartes<span>${int(t.cards.length)} · ${int(t.n_due)} dues</span></h4>
-      <form class="lh-add lh-card-add" data-add="card"><input class="input" name="front" placeholder="Recto : une question précise" required><input class="input" name="back" placeholder="Verso : réponse courte" required><button class="btn btn-ghost btn-sm" type="submit">Ajouter</button></form>
-      ${t.cards.length ? `<details class="lh-cards"><summary>Voir les ${int(t.cards.length)} cartes</summary>${table(["Recto", "Verso", "Prochaine"], t.cards.map((c) => `<tr data-id="${c.id}">
-        <td>${esc(c.front)}</td><td class="muted">${esc(c.back)}</td><td class="nowrap">${esc(ptDay(c.due))} <button class="pt-x" data-lh="del" data-kind="card" aria-label="Retirer">×</button></td></tr>`))}</details>` : ""}</section>`;
+    <section class="lh-sec"><h4>Toutes les cartes<span>${int(t.cards.length)} · ${int(t.n_due)} dues</span></h4>
+      ${t.cards.length ? `<details class="lh-cards" open><summary>Liste des ${int(t.cards.length)} cartes</summary>${table(["Chapitre", "Recto", "Échéance / État"], t.cards.map((c) => `<tr data-id="${c.id}">
+        <td class="muted">${esc(c.deck || "—")}</td><td>${esc(c.front.slice(0, 120))}</td><td class="nowrap">${esc(ptDay(c.due))} · ${esc(c.card_state || "NEW")} <button class="pt-x" data-lh="del" data-kind="card" aria-label="Retirer">×</button></td></tr>`))}</details>` : ""}</section>`;
 }
 
-function lhReview() {
-  const r = LH.rv, c = r.cards[r.i];
-  if (!c) {
-    return `<div class="lh-rv"><div class="lh-rv-top"><span>Révision terminée · ${int(r.done)} carte${r.done > 1 ? "s" : ""}</span>${btn("Fermer", { lh: "rv-close" }, "btn-ghost btn-sm")}</div>
-      <div class="empty">Plus rien de dû${r.topic ? " sur ce sujet" : ""}. Les cartes reviennent selon l'intervalle choisi.</div></div>`;
-  }
-  return `<div class="lh-rv"><div class="lh-rv-top"><span>${int(r.i + 1)} / ${int(r.cards.length)} · ${esc(c.topic)}</span>${btn("Fermer", { lh: "rv-close" }, "btn-ghost btn-sm")}</div>
-    <div class="lh-rv-front">${esc(c.front)}</div>
-    ${r.shown ? `<div class="lh-rv-back">${esc(c.back)}</div>
-      <div class="lh-rv-grades">${[["again", "À revoir", "1"], ["hard", "Difficile", "2"], ["good", "Bien", "3"], ["easy", "Facile", "4"]].map(([g, l, k]) =>
-        `<button class="btn ${g === "good" ? "" : "btn-ghost"}" data-lh="grade" data-g="${g}">${l}<kbd>${k}</kbd></button>`).join("")}</div>`
-      : `<button class="btn lh-rv-show" data-lh="show">Afficher la réponse<kbd>espace</kbd></button>`}</div>`;
+async function lhFetchQueue(topicId) {
+  const qs = new URLSearchParams();
+  if (topicId) qs.set("topic_id", String(topicId));
+  if (LH.deck && LH.deck !== "ALL") qs.set("deck", LH.deck);
+  qs.set("due_only", LH.dueOnly ? "true" : "false");
+  if (LH.errorsOnly) qs.set("errors_only", "true");
+  if (LH.search) qs.set("search", LH.search);
+  qs.set("engine", LH.engine || "fsrs");
+  qs.set("limit", "200");
+  const d = await apiFetch(`/api/learn/review?${qs.toString()}`);
+  LH.rv = { cards: d.cards || [], i: 0, shown: false, done: 0, topic: topicId || 0, decks: d.decks, n_due: d.n_due, n_total: d.n_total, stats: d.stats };
+  LH.cardStartMs = Date.now();
+  return LH.rv;
 }
 
-async function lhLoad(root, { list = true, topic = true } = {}) {
+async function lhLoad(root, { list = true, topic = true, resetQueue = false } = {}) {
   if (list) {
     LH.ov = await api("/api/learn");
     if (LH.sel && !LH.ov.topics.some((t) => t.id === LH.sel)) LH.sel = null;
     if (!LH.sel && LH.ov.topics.length) LH.sel = LH.ov.topics[0].id;
+    const st = LH.ov.stats || {};
     setPageStatus([
       { key: "lh-en", label: "En cours", value: int(LH.ov.counts.EN_COURS) },
-      LH.ov.counts.IDEE ? { key: "lh-idee", label: "Idées", value: int(LH.ov.counts.IDEE) } : null,
       LH.ov.due ? { key: "lh-due", label: "Cartes à réviser", value: int(LH.ov.due), tone: "warn" } : null,
       LH.ov.reviewed_today ? { key: "lh-rev", label: "Révisées aujourd'hui", value: int(LH.ov.reviewed_today) } : null,
+      st.avg_sec ? { key: "lh-spd", label: "Vitesse Anki", value: `${num(st.avg_sec, 1)} s/carte`, tone: "pos" } : null,
     ]);
     $("#lh-list", root).innerHTML = lhList(LH.ov);
   }
   const main = $("#lh-main", root);
-  if (LH.rv) { main.innerHTML = lhReview(); return; }
   if (topic) {
     if (!LH.sel) { main.innerHTML = `<div class="empty">Choisir ou créer un sujet.</div>`; return; }
     LH.t = (await api(`/api/learn/topics/${LH.sel}`)).topic;
+    if (resetQueue) {
+      LH.deck = "ALL";
+      LH.mode = LH.t.cards.length > 0 ? "anki" : "plan";
+      // Si 0 due aujourd'hui mais des cartes existent, ouvre directement la file proactive sans bloquer l'utilisateur
+      LH.dueOnly = LH.t.n_due > 0;
+    }
+    if (LH.mode === "anki") {
+      await lhFetchQueue(LH.sel);
+    }
     main.innerHTML = lhTopic(LH.t);
+    lhMath(main);
   }
 }
 
 VIEWS.apprendre = async (el) => {
   el.innerHTML = `<div class="lh" id="lh-root"><aside class="lh-side" id="lh-list"><div class="skeleton">Lecture…</div></aside><div class="lh-main" id="lh-main"></div></div>`;
   const root = $("#lh-root", el);
+  const paintMain = () => {
+    const main = $("#lh-main", root);
+    if (!main || !LH.t) return;
+    main.innerHTML = lhTopic(LH.t);
+    lhMath(main);
+  };
   const run = async (fn, msg, opts) => {
     try { await fn(); if (msg) toast(msg); } catch (e) { toast(e.message, true); }
     await lhLoad(root, opts).catch((e) => toast(e.message, true));
   };
-  const startReview = async (topicId) => {
-    const d = await api(`/api/learn/review${topicId ? `?topic_id=${topicId}` : ""}`);
-    LH.rv = { cards: d.cards, i: 0, shown: false, done: 0, topic: topicId };
-    $("#lh-main", root).innerHTML = lhReview();
-  };
   const grade = async (g) => {
-    const c = LH.rv.cards[LH.rv.i];
-    try { await post(`/api/learn/cards/${c.id}/review`, { grade: g }); } catch (e) { toast(e.message, true); return; }
-    if (g === "again") LH.rv.cards.push(c);  // revient en fin de séance
-    LH.rv.i += 1; LH.rv.done += 1; LH.rv.shown = false;
-    $("#lh-main", root).innerHTML = lhReview();
+    const r = LH.rv;
+    if (!r || !r.cards[r.i]) return;
+    const c = r.cards[r.i];
+    const durMs = Math.max(300, Date.now() - (LH.cardStartMs || Date.now()));
+    try {
+      await post(`/api/learn/cards/${c.id}/review`, { grade: g, duration_ms: durMs, engine: LH.engine });
+    } catch (e) { toast(e.message, true); return; }
+    LH.sessDone += 1;
+    LH.sessMs += durMs;
+    if (g === "good" || g === "easy") LH.sessPass += 1;
+    if (g === "again") r.cards.push(c);
+    r.i += 1; r.done += 1; r.shown = false;
+    LH.cardStartMs = Date.now();
+    paintMain();
   };
-  root.addEventListener("submit", (e) => {
-    e.preventDefault();
-    const f = e.target, b = ptForm(f);
-    if (f.id === "lh-new") {
-      run(async () => { const r = await post("/api/learn/topics", { title: b.title, status: "IDEE" }); LH.sel = r.topic.id; lsSet("horacle.learnTopic", String(LH.sel)); }, "Sujet créé");
-      return;
-    }
-    const kind = f.dataset.add, id = LH.sel;
-    if (kind === "step") run(() => post(`/api/learn/topics/${id}/steps`, b));
-    else if (kind === "resource" || kind === "question") run(() => post(`/api/learn/topics/${id}/items`, { ...b, kind }));
-    else if (kind === "card") run(() => post(`/api/learn/topics/${id}/cards`, b), "Carte ajoutée");
-  });
-  root.addEventListener("click", (e) => {
-    const t = e.target.closest("[data-lh]");
-    if (!t) return;
-    const a = t.dataset.lh, host = t.closest("[data-id]"), id = host ? +host.dataset.id : null;
-    if (a === "open") { LH.sel = id; LH.rv = null; lsSet("horacle.learnTopic", String(id)); root.querySelectorAll(".lh-it").forEach((x) => x.classList.toggle("on", +x.dataset.id === id)); lhLoad(root, { list: false }); }
-    else if (a === "step") run(() => post(`/api/learn/steps/${id}/toggle`));
-    else if (a === "res-done") run(() => post(`/api/learn/items/${id}`, { done: !host.classList.contains("done") }));
-    else if (a === "del") run(() => api(`/api/learn/${t.dataset.kind}/${id}`, { method: "DELETE" }));
-    else if (a === "review") startReview(0);
-    else if (a === "review-topic") startReview(LH.sel);
-    else if (a === "show") { LH.rv.shown = true; $("#lh-main", root).innerHTML = lhReview(); }
-    else if (a === "grade") grade(t.dataset.g);
-    else if (a === "rv-close") { LH.rv = null; run(() => Promise.resolve()); }
-    else if (a === "import") {
-      run(async () => {
-        const r = await post("/api/learn/import_hos");
-        if (!r.ok) throw new Error(r.error);
-        toast(`Horacle OS : ${r.topics} sujets, ${r.cards} cartes, ${r.steps} étapes nouvelles`);
-      });
-    }
-  });
-  // Textes longs : enregistrés à la sortie du champ, sans repeindre (le curseur reste où l'on clique ensuite)
+
   root.addEventListener("change", async (e) => {
     const f = e.target;
+    if (f.matches("[data-lh-file]") && f.files && f.files[0]) {
+      const file = f.files[0];
+      const txt = await file.text();
+      const form = f.closest("form");
+      if (form) {
+        form.filename.value = file.name;
+        form.content.value = txt;
+      }
+      return;
+    }
+    if (f.dataset.lhFilter) {
+      const k = f.dataset.lhFilter;
+      if (k === "deck") LH.deck = f.value;
+      else if (k === "dueOnly") LH.dueOnly = f.checked;
+      else if (k === "errorsOnly") LH.errorsOnly = f.checked;
+      else if (k === "engine") { LH.engine = f.value; lsSet("horacle.ankiEngine", LH.engine); }
+      await lhFetchQueue(LH.sel);
+      paintMain();
+      return;
+    }
     try {
       if (f.dataset.lhField) { await post("/api/learn/topics", { id: LH.sel, [f.dataset.lhField]: f.value }); await lhLoad(root, { topic: false }); }
       else if (f.dataset.save === "answer") await post(`/api/learn/items/${f.closest("[data-id]").dataset.id}`, { body: f.value });
@@ -7550,19 +8670,98 @@ VIEWS.apprendre = async (el) => {
       toast("Enregistré");
     } catch (err) { toast(err.message, true); }
   });
+
+  root.addEventListener("input", (e) => {
+    if (e.target.matches("[data-lh-search]")) {
+      LH.search = e.target.value;
+      clearTimeout(LH._searchTimer);
+      LH._searchTimer = setTimeout(async () => {
+        await lhFetchQueue(LH.sel);
+        paintMain();
+        const inp = root.querySelector("[data-lh-search]");
+        if (inp) { inp.focus(); inp.setSelectionRange(LH.search.length, LH.search.length); }
+      }, 180);
+    }
+  });
+
+  root.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const f = e.target, b = ptForm(f);
+    if (f.id === "lh-new") {
+      run(async () => { const r = await post("/api/learn/topics", { title: b.title, status: "IDEE" }); LH.sel = r.topic.id; lsSet("horacle.learnTopic", String(LH.sel)); }, "Sujet créé", { list: true, topic: true, resetQueue: true });
+      return;
+    }
+    if (f.id === "lh-imp-form") {
+      run(async () => {
+        const r = await post(`/api/learn/topics/${LH.sel}/import`, b);
+        LH.showImport = false;
+        toast(`${r.added} carte(s) importée(s)`);
+      }, null, { list: true, topic: true });
+      return;
+    }
+    const kind = f.dataset.add, id = LH.sel;
+    if (kind === "step") run(() => post(`/api/learn/topics/${id}/steps`, b));
+    else if (kind === "resource" || kind === "question") run(() => post(`/api/learn/topics/${id}/items`, { ...b, kind }));
+    else if (kind === "card") run(() => post(`/api/learn/topics/${id}/cards`, b).then(() => { LH.showAddCard = false; }), "Carte ajoutée");
+  });
+
+  root.addEventListener("click", async (e) => {
+    const t = e.target.closest("[data-lh]");
+    if (!t) return;
+    const a = t.dataset.lh, host = t.closest("[data-id]"), id = host ? +host.dataset.id : null;
+    if (a === "open") {
+      LH.sel = id; lsSet("horacle.learnTopic", String(id));
+      root.querySelectorAll(".lh-it").forEach((x) => x.classList.toggle("on", +x.dataset.id === id));
+      await lhLoad(root, { list: false, topic: true, resetQueue: true });
+    }
+    else if (a === "mode") {
+      LH.mode = t.dataset.m;
+      if (LH.mode === "anki") await lhFetchQueue(LH.sel);
+      paintMain();
+    }
+    else if (a === "toggle-add") { LH.showAddCard = !LH.showAddCard; LH.showImport = false; paintMain(); }
+    else if (a === "toggle-imp") { LH.showImport = !LH.showImport; LH.showAddCard = false; paintMain(); }
+    else if (a === "cram-all") { LH.dueOnly = false; await lhFetchQueue(LH.sel); paintMain(); }
+    else if (a === "reset-filters") { LH.deck = "ALL"; LH.dueOnly = false; LH.errorsOnly = false; LH.search = ""; await lhFetchQueue(LH.sel); paintMain(); }
+    else if (a === "restart-queue") { await lhFetchQueue(LH.sel); paintMain(); }
+    else if (a === "review") {
+      LH.mode = "anki"; LH.dueOnly = true; LH.deck = "ALL";
+      await lhFetchQueue(0);
+      paintMain();
+    }
+    else if (a === "show") { if (LH.rv) { LH.rv.shown = true; paintMain(); } }
+    else if (a === "grade") grade(t.dataset.g);
+    else if (a === "step") run(() => post(`/api/learn/steps/${id}/toggle`));
+    else if (a === "res-done") run(() => post(`/api/learn/items/${id}`, { done: !host.classList.contains("done") }));
+    else if (a === "del") run(() => api(`/api/learn/${t.dataset.kind}/${id}`, { method: "DELETE" }));
+    else if (a === "import") {
+      run(async () => {
+        const r = await post("/api/learn/import_hos");
+        if (!r.ok) throw new Error(r.error);
+        toast(`Horacle OS : ${r.topics} sujets, ${r.cards} cartes, ${r.steps} étapes nouvelles`);
+      });
+    }
+  });
+
   LH.root = root;
   LH.grade = grade;
-  await lhLoad(root);
+  LH.paintMain = paintMain;
+  S.timers.push(setInterval(() => {
+    const elSec = $("#lh-card-sec", root);
+    if (elSec && LH.cardStartMs && LH.rv && LH.rv.cards[LH.rv.i]) {
+      elSec.textContent = `${Math.max(0, Math.floor((Date.now() - LH.cardStartMs) / 1000))} s`;
+    }
+  }, 1000));
+  await lhLoad(root, { list: true, topic: true, resetQueue: true });
 };
 
-// Révision au clavier : espace révèle, 1 à 4 notent, Échap ferme (un seul écouteur, avant les raccourcis de section)
+// Révision au clavier : espace révèle, 1 à 4 notent (FSRS-6)
 document.addEventListener("keydown", (e) => {
   const root = LH.root;
-  if (!LH.rv || !root || !root.isConnected || e.target.matches?.("input, textarea, select")) return;
+  if (!LH.rv || LH.mode !== "anki" || !root || !root.isConnected || e.target.matches?.("input, textarea, select")) return;
   const keys = { 1: "again", 2: "hard", 3: "good", 4: "easy" };
-  if (e.key === " " && !LH.rv.shown && LH.rv.cards[LH.rv.i]) { LH.rv.shown = true; $("#lh-main", root).innerHTML = lhReview(); }
+  if (e.key === " " && !LH.rv.shown && LH.rv.cards[LH.rv.i]) { LH.rv.shown = true; LH.paintMain && LH.paintMain(); }
   else if (LH.rv.shown && keys[e.key]) LH.grade(keys[e.key]);
-  else if (e.key === "Escape") { LH.rv = null; lhLoad(root); }
   else return;
   e.preventDefault();
   e.stopPropagation();

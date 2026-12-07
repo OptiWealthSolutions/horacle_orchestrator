@@ -10,6 +10,7 @@
       if (t === "auto") t = matchMedia("(prefers-color-scheme: dark)").matches ? "noir" : "blanc";
       if (t !== "blanc") document.documentElement.dataset.hoTheme = t; } catch (e) {}</script>
   <link rel="stylesheet" href="/ui/horacle.css">
+  <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
   <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -18,6 +19,8 @@
   </div>
   <div class="toast" id="toast"></div>
   <script src="/ui/horacle.js" data-app="orchestrator"></script>
+  <script defer src="/static/vendor/katex/katex.min.js"></script>
+  <script defer src="/static/vendor/katex/auto-render.min.js"></script>
   <script src="/static/app.js"></script>
 </body>
 </html>

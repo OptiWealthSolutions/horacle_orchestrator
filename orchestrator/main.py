@@ -17,6 +17,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import (
     activity,
+    agenda,
     alerts,
     analyses,
     apply_reminder,
@@ -1208,6 +1209,85 @@ async def perso_import_hos():
     return res
 
 
+# ── Agenda & calendrier (orchestrator/agenda.py) ─────────────────────────────
+
+@app.get("/api/agenda")
+async def agenda_view(start: str = "", end: str = "", category: str = ""):
+    return await _perso(agenda.view, start or None, end or None, category or None)
+
+
+@app.post("/api/agenda/events")
+async def agenda_event_save(request: Request):
+    return await _perso(agenda.save_event, await _json(request))
+
+
+@app.post("/api/agenda/events/{event_id}/toggle")
+async def agenda_event_toggle(event_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(agenda.toggle_done, event_id, b.get("occurrence_date"))
+
+
+@app.post("/api/agenda/events/{event_id}/move")
+async def agenda_event_move(event_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(
+        agenda.move_event,
+        event_id,
+        b.get("start_date"),
+        b.get("start_time"),
+        b.get("end_time"),
+        b.get("scope") or "series",
+        b.get("occurrence_date"),
+    )
+
+
+@app.delete("/api/agenda/events/{event_id}")
+async def agenda_event_delete(event_id: int, scope: str = "series", occurrence_date: str = ""):
+    return await _perso(agenda.delete_event, event_id, scope, occurrence_date or None)
+
+
+@app.post("/api/agenda/events/{event_id}/checklist")
+async def agenda_event_checklist(event_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(
+        agenda.update_checklist,
+        event_id,
+        b.get("action") or "toggle",
+        b.get("item_id"),
+        b.get("text") or "",
+        b.get("items"),
+    )
+
+
+@app.post("/api/agenda/events/{event_id}/timer")
+async def agenda_event_timer(event_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(
+        agenda.log_session_time,
+        event_id,
+        b.get("actual_min") or 0,
+        b.get("occurrence_date"),
+        bool(b.get("mark_done")),
+    )
+
+
+@app.post("/api/agenda/import_revisions")
+async def agenda_import_revisions():
+    res = await asyncio.to_thread(agenda.import_revisions)
+    store.log_event("agenda", "import_revisions", bool(res.get("ok")), f"+{res.get('inserted', 0)} éléments")
+    return res
+
+
+@app.get("/api/agenda/ics")
+async def agenda_export_ics(start: str = "", end: str = ""):
+    ics = await _perso(agenda.export_ics, start or None, end or None)
+    return Response(
+        content=ics,
+        media_type="text/calendar; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="horacle-agenda.ics"'},
+    )
+
+
 # ── Learning › Apprendre : hub d'apprentissage (orchestrator/learn_hub.py) ─────────────────────
 
 @app.get("/api/learn")
@@ -1216,8 +1296,25 @@ async def learn_overview():
 
 
 @app.get("/api/learn/review")
-async def learn_review_due(topic_id: int = 0, limit: int = 50):
-    return await asyncio.to_thread(learn_hub.due_cards, topic_id or None, limit)
+async def learn_review_due(
+    topic_id: int = 0,
+    limit: int = 100,
+    deck: str = "",
+    due_only: bool = True,
+    errors_only: bool = False,
+    search: str = "",
+    engine: str = "fsrs",
+):
+    return await asyncio.to_thread(
+        learn_hub.due_cards,
+        topic_id or None,
+        limit,
+        deck or None,
+        due_only,
+        errors_only,
+        search,
+        engine,
+    )
 
 
 @app.get("/api/learn/topics/{topic_id}")
@@ -1259,9 +1356,22 @@ async def learn_cards_add(topic_id: int, request: Request):
     return await _perso(learn_hub.add_cards, topic_id, cards)
 
 
+@app.post("/api/learn/topics/{topic_id}/import")
+async def learn_topic_import(topic_id: int, request: Request):
+    b = await _json(request)
+    return await _perso(
+        learn_hub.import_text,
+        topic_id,
+        b.get("content") or "",
+        b.get("filename") or "import.csv",
+        b.get("due"),
+    )
+
+
 @app.post("/api/learn/cards/{card_id}/review")
 async def learn_card_review(card_id: int, request: Request):
-    return await _perso(learn_hub.review, card_id, (await _json(request)).get("grade"))
+    b = await _json(request)
+    return await _perso(learn_hub.review, card_id, b.get("grade"), b.get("duration_ms"), b.get("engine") or "sm2")
 
 
 @app.delete("/api/learn/{kind}/{entry_id}")
