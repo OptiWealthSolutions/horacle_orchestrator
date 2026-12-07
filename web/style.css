@@ -1541,3 +1541,15 @@ a.st-pill:hover, button.st-pill:hover { border-color: var(--ink); text-decoratio
 .lh-rv kbd { margin-left: 8px; font-family: var(--font); font-size: 10px; color: var(--faint); }
 .lh-rv .btn:not(.btn-ghost) kbd { color: inherit; opacity: 0.7; }
 @media (max-width: 900px) { .lh { grid-template-columns: minmax(0, 1fr); } .lh-side { position: static; max-height: none; } .lh-cols { grid-template-columns: minmax(0, 1fr); } }
+
+/* ---------- Comptes live : volets dépliables par compte ---------- */
+details.card.tr-volet { padding: 14px 22px; margin-bottom: 12px; }
+details.card.tr-volet[open] { padding: 18px 22px 20px; margin-bottom: 18px; }
+details.card.tr-volet > summary.card-head { margin: 0; padding: 0; border-bottom: 0; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 16px; }
+details.card.tr-volet[open] > summary.card-head { margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+details.card.tr-volet > summary.card-head .card-title { display: inline-flex; align-items: center; gap: 8px; }
+details.card.tr-volet > summary.card-head .card-title::before { content: "+"; font-weight: 700; width: 10px; display: inline-block; }
+details.card.tr-volet[open] > summary.card-head .card-title::before { content: "−"; }
+.tr-volet-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 12px; margin-left: auto; }
+.tr-volet-stat { font-variant-numeric: tabular-nums; white-space: nowrap; }
+details.card.tr-volet .tr-volet-body > .card:last-child { margin-bottom: 0; }

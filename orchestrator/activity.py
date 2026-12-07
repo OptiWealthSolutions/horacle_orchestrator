@@ -980,7 +980,7 @@ def dashboard(
     period_commits = [c for c in commits_all if day_from <= c["day"] <= day_to]
     git_ctx_period = context_engine.git_context(period_commits)["topics_by_project"]
     cl_topics = (ctx.get("claude") or {}).get("topics_by_project") or {}
-    zen_topics = (ctx.get("zen") or {}).get("topics_by_project") or {}
+    browser_topics = (ctx.get("browser") or ctx.get("zen") or {}).get("topics_by_project") or {}
 
     gh_by_p = gh_period.get("by_project") or {}
     for pid in set(proj_stats) | set(gh_by_p) | set(outputs):
@@ -1002,7 +1002,7 @@ def dashboard(
             work_labels_by_proj.get(pid, []),
             git_ctx_period.get(pid, []),
             cl_topics.get(pid, []) if ps["total_s"] > 0 else [],
-            zen_topics.get(pid, []) if ps["total_s"] > 0 else [],
+            browser_topics.get(pid, []) if ps["total_s"] > 0 else [],
             [d["label"] for d in dels],
         ):
             for t in src_list:

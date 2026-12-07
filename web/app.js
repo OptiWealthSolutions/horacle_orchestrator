@@ -2790,7 +2790,7 @@ VIEWS.activity = async (el, { refresh = false } = {}) => {
           <option value="bundle_title">Bundle + titre contient</option>
           <option value="app_name">Nom app contient</option>
         </select></label>
-        <label>Bundle ID (opt.)<input class="input" type="text" name="bundle_id" placeholder="app.zen-browser.zen"></label>
+        <label>Bundle ID (opt.)<input class="input" type="text" name="bundle_id" placeholder="com.brave.Browser"></label>
         <label>Mot-clé<input class="input" type="text" name="pattern" placeholder="thanos, blackboard…"></label>
         <label>Projet<select class="act-sel" name="project">${projOpts("thanos")}</select></label>
         <button class="btn btn-sm" type="submit">Enregistrer règle</button>
@@ -3400,8 +3400,21 @@ function fmtPf(m) {
   return m.profit_factor != null ? num(m.profit_factor, 2) : "—";
 }
 
-function renderLiveAccountDetail(box, acc) {
-  if (!box || !acc) return;
+const TRACK_VOLETS_KEY = "horacle.trackVolets";
+function loadTrackVolets() {
+  try { return JSON.parse(lsGet(TRACK_VOLETS_KEY, "{}")) || {}; } catch { return {}; }
+}
+function saveTrackVolet(login, isOpen) {
+  const cur = loadTrackVolets();
+  cur[String(login)] = !!isOpen;
+  lsSet(TRACK_VOLETS_KEY, JSON.stringify(cur));
+}
+
+function isFtmoAccount(acc) {
+  return String(acc.category || "").startsWith("ftmo") || /ftmo/i.test(`${acc.label || ""} ${acc.server || ""}`);
+}
+
+function liveAccountVoletHtml(acc, isOpen) {
   const m = acc.metrics || {};
   const ccy = acc.currency || "USD";
   const posRows = (acc.open_positions || []).map((p) => `<tr>
@@ -3424,32 +3437,67 @@ function renderLiveAccountDetail(box, acc) {
     <td class="muted">${esc(t.comment || "—")}</td>
   </tr>`);
 
-  box.innerHTML = card(
-    `Détail · ${acc.label} (#${acc.login})`,
-    `${kpis([
-      ["Solde / Équité", `${num(m.balance, 2)} ${ccy}`, `équité ${num(m.equity, 2)} · fl. ${num(m.floating, 2)}`, sign(m.floating)],
-      ["Net Profit", `${m.net_profit >= 0 ? "+" : ""}${num(m.net_profit, 2)} ${ccy}`, `rendement ${m.return_pct != null ? `${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%` : "—"}`, sign(m.net_profit)],
-      ["Profit Factor", fmtPf(m), `${int(m.trades_count)} trades · win ${m.win_rate_pct != null ? `${num(m.win_rate_pct, 1)}%` : "—"}`],
-      ["Sharpe / Sortino", fmtMetric(m.sharpe), `Sortino ${fmtMetric(m.sortino)} · Calmar ${fmtMetric(m.calmar)}`],
-      ["Max Drawdown", m.max_dd_pct ? `-${num(m.max_dd_pct, 2)}%` : "0.00%", `-${num(m.max_dd_usd, 2)} ${ccy} · Recov. ${fmtMetric(m.recovery_factor)}`, m.max_dd_pct > 0 ? "neg" : ""],
-      ["VaR 95% (1j) / CVaR", m.var_95_usd != null ? `-${num(m.var_95_usd, 2)} ${ccy}` : "—", `VaR95 ${fmtMetric(m.var_95_pct, "%")} · VaR99 ${fmtMetric(m.var_99_pct, "%")} · CVaR ${fmtMetric(m.cvar_95_pct, "%")}`, m.var_95_usd ? "warn" : ""],
-    ], "kpi-grid-6")}
-    <div class="muted" style="font-size:12px;margin:-4px 0 12px">
-      Capital initial : <b>${num(m.initial_balance, 2)} ${esc(ccy)}</b> ·
-      Gross Profit : <b class="pos">+${num(m.gross_profit, 2)}</b> ·
-      Gross Loss : <b class="neg">${num(m.gross_loss, 2)}</b> ·
-      Gain moy. : <b>${fmtMetric(m.avg_win)}</b> · Perte moy. : <b>${fmtMetric(m.avg_loss)}</b> ·
-      Payoff : <b>${fmtMetric(m.payoff_ratio)}</b> · Expectancy : <b>${fmtMetric(m.expectancy)}</b> ·
-      Volatilité ann. : <b>${fmtMetric(m.volatility_ann_pct, "%")}</b>
-      ${m.trading_days < 2 ? ` · <span class="warn">Sharpe/VaR disponibles dès ≥ 2 jours tradés (${int(m.trading_days)} actuellement)</span>` : ""}
+  const retStr = m.return_pct != null ? ` (${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%)` : "";
+  return `<details class="card tr-volet" id="tr-volet-${esc(acc.login)}" data-login="${esc(acc.login)}"${isOpen ? " open" : ""}>
+    <summary class="card-head tr-volet-head">
+      <div class="card-title">${esc(acc.label)} (#${esc(acc.login)})</div>
+      <div class="tr-volet-meta">
+        <span class="badge ${acc.account_type === "Réel" ? "pos" : ""}">${esc(acc.account_type || "Démo")}</span>
+        <span class="badge ${acc.online ? "pos" : "warn"}">${acc.online ? "En ligne" : "Terminal fermé"}</span>
+        <span class="muted">${esc(acc.server || "MT5")}</span>
+        <span class="tr-volet-stat">Équité <b>${num(m.equity, 2)} ${esc(ccy)}</b></span>
+        <span class="tr-volet-stat ${sign(m.net_profit)}"><b>${m.net_profit >= 0 ? "+" : ""}${num(m.net_profit, 2)} ${esc(ccy)}</b>${esc(retStr)}</span>
+        <span class="muted">${int(m.trades_count)} trade${(m.trades_count || 0) > 1 ? "s" : ""} · PF ${fmtPf(m)}</span>
+      </div>
+    </summary>
+    <div class="tr-volet-body">
+      ${kpis([
+        ["Solde / Équité", `${num(m.balance, 2)} ${ccy}`, `équité ${num(m.equity, 2)} · fl. ${num(m.floating, 2)}`, sign(m.floating)],
+        ["Net Profit", `${m.net_profit >= 0 ? "+" : ""}${num(m.net_profit, 2)} ${ccy}`, `rendement ${m.return_pct != null ? `${m.return_pct >= 0 ? "+" : ""}${num(m.return_pct, 2)}%` : "—"}`, sign(m.net_profit)],
+        ["Profit Factor", fmtPf(m), `${int(m.trades_count)} trades · win ${m.win_rate_pct != null ? `${num(m.win_rate_pct, 1)}%` : "—"}`],
+        ["Sharpe / Sortino", fmtMetric(m.sharpe), `Sortino ${fmtMetric(m.sortino)} · Calmar ${fmtMetric(m.calmar)}`],
+        ["Max Drawdown", m.max_dd_pct ? `-${num(m.max_dd_pct, 2)}%` : "0.00%", `-${num(m.max_dd_usd, 2)} ${ccy} · Recov. ${fmtMetric(m.recovery_factor)}`, m.max_dd_pct > 0 ? "neg" : ""],
+        ["VaR 95% (1j) / CVaR", m.var_95_usd != null ? `-${num(m.var_95_usd, 2)} ${ccy}` : "—", `VaR95 ${fmtMetric(m.var_95_pct, "%")} · VaR99 ${fmtMetric(m.var_99_pct, "%")} · CVaR ${fmtMetric(m.cvar_95_pct, "%")}`, m.var_95_usd ? "warn" : ""],
+      ], "kpi-grid-6")}
+      <div class="muted" style="font-size:12px;margin:-4px 0 12px">
+        Capital initial : <b>${num(m.initial_balance, 2)} ${esc(ccy)}</b> ·
+        Gross Profit : <b class="pos">+${num(m.gross_profit, 2)}</b> ·
+        Gross Loss : <b class="neg">${num(m.gross_loss, 2)}</b> ·
+        Gain moy. : <b>${fmtMetric(m.avg_win)}</b> · Perte moy. : <b>${fmtMetric(m.avg_loss)}</b> ·
+        Payoff : <b>${fmtMetric(m.payoff_ratio)}</b> · Expectancy : <b>${fmtMetric(m.expectancy)}</b> ·
+        Volatilité ann. : <b>${fmtMetric(m.volatility_ann_pct, "%")}</b>
+        ${m.trading_days < 2 ? ` · <span class="warn">Sharpe/VaR disponibles dès ≥ 2 jours tradés (${int(m.trading_days)} actuellement)</span>` : ""}
+      </div>
+      <div class="grid-2">
+        ${card("Positions ouvertes", table(["Symbole", "Sens", ">Lots", ">Entrée", ">Actuel", ">SL / TP", ">P&L", "Stratégie"], posRows, "Aucune position ouverte."))}
+        ${card("Performance par stratégie (comment / magic)", table(["Stratégie", ">Trades", ">Net", ">Win %", ">PF"], stratRows, "Aucun trade clôturé."))}
+      </div>
+      ${card("20 derniers trades clôturés", table(["Date", "Symbole", "Sens", ">Lots", ">Net", "Stratégie / Commentaire"], tradeRows, "Aucun trade clôturé enregistré."))}
     </div>
-    <div class="grid-2">
-      ${card("Positions ouvertes", table(["Symbole", "Sens", ">Lots", ">Entrée", ">Actuel", ">SL / TP", ">P&L", "Stratégie"], posRows, "Aucune position ouverte."))}
-      ${card("Performance par stratégie (comment / magic)", table(["Stratégie", ">Trades", ">Net", ">Win %", ">PF"], stratRows, "Aucun trade clôturé."))}
-    </div>
-    ${card("20 derniers trades clôturés", table(["Date", "Symbole", "Sens", ">Lots", ">Net", "Stratégie / Commentaire"], tradeRows, "Aucun trade clôturé enregistré."))}`,
-    { tag: `${acc.server || "MT5"} · ${acc.account_type || ""} · ${acc.online ? "en ligne" : "terminal fermé"}` }
-  );
+  </details>`;
+}
+
+function renderLiveAccountVolets(box, accs) {
+  if (!box) return;
+  const openMap = loadTrackVolets();
+  const ftmoReal = accs.filter((a) => isFtmoAccount(a) && a.account_type === "Réel");
+  const ftmoDemo = accs.filter((a) => isFtmoAccount(a) && a.account_type !== "Réel");
+  const extras = accs.filter((a) => !isFtmoAccount(a) && (
+    (a.metrics?.trades_count || 0) > 0 || (a.open_positions || []).length > 0 || String(a.login) === String(S.trackLogin)
+  ));
+  const list = [...ftmoReal, ...ftmoDemo, ...extras];
+  if (!list.length) {
+    box.innerHTML = "";
+    return;
+  }
+  box.innerHTML = `<div class="section" style="margin:6px 0 10px">Détail par compte</div>`
+    + list.map((a) => liveAccountVoletHtml(a, Boolean(openMap[String(a.login)]))).join("");
+  box.querySelectorAll("details.tr-volet").forEach((det) => {
+    det.ontoggle = () => {
+      saveTrackVolet(det.dataset.login, det.open);
+      if (det.open) window.dispatchEvent(new Event("resize"));
+    };
+  });
 }
 
 VIEWS.track = async (el, { refresh = false } = {}) => {
@@ -3515,20 +3563,22 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
     ${card("Importer un relevé MT5 pour un compte hors ligne (ex. Fond propre Blueberry)", importForm, { tag: "HTML / XML / CSV MT5" })}`;
 
   const detailBox = $("#track-detail", el);
-  const selected = accs.find((a) => String(a.login) === String(S.trackLogin))
-    || accs.find((a) => (a.metrics?.trades_count || 0) > 0 || (a.open_positions || []).length > 0)
-    || accs[0];
-  if (selected) {
-    S.trackLogin = selected.login;
-    renderLiveAccountDetail(detailBox, selected);
-  }
+  renderLiveAccountVolets(detailBox, accs);
 
   el.querySelectorAll(".tr-pick").forEach((a) => {
     a.onclick = (e) => {
       e.preventDefault();
-      S.trackLogin = a.dataset.login;
-      const found = accs.find((x) => String(x.login) === String(S.trackLogin));
-      if (found) renderLiveAccountDetail(detailBox, found);
+      const login = a.dataset.login;
+      S.trackLogin = login;
+      saveTrackVolet(login, true);
+      let det = detailBox.querySelector(`details.tr-volet[data-login="${CSS.escape(String(login))}"]`);
+      if (!det) {
+        renderLiveAccountVolets(detailBox, accs);
+        det = detailBox.querySelector(`details.tr-volet[data-login="${CSS.escape(String(login))}"]`);
+      } else {
+        det.open = true;
+      }
+      if (det) det.scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
   });
 
@@ -3544,6 +3594,7 @@ VIEWS.track = async (el, { refresh = false } = {}) => {
       await post("/api/track/live/import", { login: fd.get("login"), filename: file.name, content });
       toast("Relevé importé dans le Track Record");
       S.trackLogin = fd.get("login");
+      saveTrackVolet(S.trackLogin, true);
       render();
     } catch (err) { toast(err.message, true); }
   };

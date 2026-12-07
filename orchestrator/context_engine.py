@@ -3,8 +3,8 @@
 Croise en lecture seule :
 - Les sessions Claude (`~/.claude/projects/*/*.jsonl`)
 - Les fenêtres de commits Git (`orchestrator/github_tracker.py`)
-- Les domaines visités dans Zen Browser (`places.sqlite`, copie temporaire RO) — sans JAMAIS
-  stocker ni afficher d'URL brute ou de titre personnel.
+- Les domaines visités dans Zen Browser (`places.sqlite`) et Brave Browser (`History`, copie
+  temporaire RO) — sans JAMAIS stocker ni afficher d'URL brute ou de titre personnel.
 """
 
 from __future__ import annotations
@@ -25,9 +25,16 @@ from . import github_tracker
 
 CLAUDE_PROJECTS_DIR = Path("~/.claude/projects").expanduser()
 ZEN_PROFILES_DIR = Path("~/Library/Application Support/zen/Profiles").expanduser()
+BRAVE_PROFILES_DIR = Path("~/Library/Application Support/BraveSoftware/Brave-Browser").expanduser()
+_CHROME_EPOCH_OFFSET = 11644473600.0  # 1601-01-01T00:00:00Z -> 1970-01-01T00:00:00Z (en secondes)
+_IGNORED_URL_SCHEMES = frozenset({
+    "about", "brave", "chrome", "chrome-extension", "moz-extension",
+    "devtools", "edge", "data", "blob", "javascript",
+})
 
 BROWSER_BUNDLES = frozenset({
     "app.zen-browser.zen",
+    "com.brave.Browser",
     "com.apple.Safari",
     "com.google.Chrome",
     "company.thebrowser.Browser",
@@ -301,6 +308,54 @@ def classify_url_safe(url: str) -> tuple[str, str, str]:
     return "waste", "WASTE", "Navigation distraction"
 
 
+def _copy_and_query_sqlite(
+    src: Path,
+    sql: str,
+    params: tuple = (),
+    sidecars: tuple[str, ...] = ("-wal", "-shm", "-journal"),
+) -> list[tuple]:
+    """Copie une base SQLite (et ses journaux) en répertoire temporaire puis l'interroge en `mode=ro`."""
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            dst = Path(td) / src.name
+            shutil.copy2(src, dst)
+            for ext in sidecars:
+                side = Path(str(src) + ext)
+                if side.is_file():
+                    shutil.copy2(side, Path(str(dst) + ext))
+            con = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, timeout=3)
+            rows = con.execute(sql, params).fetchall()
+            con.close()
+            return rows
+    except (OSError, sqlite3.Error):
+        return []
+
+
+def _collect_browser_visits(
+    raw_rows: list[tuple[float, str]],
+    visits: list[tuple[float, str, str, str]],
+    topics_by_project: dict[str, list[str]],
+    seen_labels: dict[str, set[str]],
+) -> None:
+    for ts, url in raw_rows:
+        if not ts or ts <= 0 or not url:
+            continue
+        url_s = str(url)
+        try:
+            scheme = (urlparse(url_s).scheme or "").lower()
+        except ValueError:
+            scheme = ""
+        if scheme in _IGNORED_URL_SCHEMES:
+            continue
+        pid, kind, safe_lbl = classify_url_safe(url_s)
+        visits.append((float(ts), pid, kind, safe_lbl))
+        if pid not in ("waste", "dev_ai") and safe_lbl:
+            st = seen_labels.setdefault(pid, set())
+            if safe_lbl not in st and len(st) < 4:
+                st.add(safe_lbl)
+                topics_by_project.setdefault(pid, []).append(safe_lbl)
+
+
 def _find_zen_places(profiles_dir: Path) -> Path | None:
     if not profiles_dir.is_dir():
         return None
@@ -317,6 +372,20 @@ def _find_zen_places(profiles_dir: Path) -> Path | None:
     return max(candidates, key=lambda p: p.stat().st_mtime)
 
 
+def _find_brave_histories(profiles_dir: Path) -> list[Path]:
+    if not profiles_dir.is_dir():
+        return []
+    out: list[Path] = []
+    try:
+        for d in profiles_dir.iterdir():
+            p = d / "History"
+            if d.is_dir() and p.is_file():
+                out.append(p)
+    except OSError:
+        return []
+    return sorted(out, key=lambda p: p.stat().st_mtime, reverse=True)
+
+
 def zen_context(days: int = 30, profiles_dir: Path | None = None) -> dict:
     """Lit les horodatages + domaines classifiés de Zen Browser sans jamais exposer les URLs privées."""
     profiles_dir = profiles_dir or ZEN_PROFILES_DIR
@@ -325,41 +394,20 @@ def zen_context(days: int = 30, profiles_dir: Path | None = None) -> dict:
         return {"visits": [], "visit_ts": [], "topics_by_project": {}}
 
     cutoff = time.time() - days * 86400
+    rows = _copy_and_query_sqlite(
+        src,
+        """SELECT v.visit_date / 1000000.0 AS ts, p.url
+           FROM moz_historyvisits v
+           JOIN moz_places p ON p.id = v.place_id
+           WHERE (v.visit_date / 1000000.0) >= ?
+           ORDER BY ts ASC""",
+        (cutoff,),
+    )
     visits: list[tuple[float, str, str, str]] = []
     topics_by_project: dict[str, list[str]] = {}
     seen_labels: dict[str, set[str]] = {}
-
-    try:
-        with tempfile.TemporaryDirectory() as td:
-            dst = Path(td) / "places.sqlite"
-            shutil.copy2(src, dst)
-            for ext in ("-wal", "-shm"):
-                side = Path(str(src) + ext)
-                if side.is_file():
-                    shutil.copy2(side, Path(str(dst) + ext))
-            con = sqlite3.connect(f"file:{dst}?mode=ro", uri=True, timeout=3)
-            rows = con.execute(
-                """SELECT v.visit_date / 1000000.0 AS ts, p.url
-                   FROM moz_historyvisits v
-                   JOIN moz_places p ON p.id = v.place_id
-                   WHERE (v.visit_date / 1000000.0) >= ?
-                   ORDER BY ts ASC""",
-                (cutoff,),
-            ).fetchall()
-            con.close()
-    except (OSError, sqlite3.Error):
-        return {"visits": [], "visit_ts": [], "topics_by_project": {}}
-
-    for ts, url in rows:
-        if not ts or not url:
-            continue
-        pid, kind, safe_lbl = classify_url_safe(str(url))
-        visits.append((float(ts), pid, kind, safe_lbl))
-        if pid not in ("waste", "dev_ai") and safe_lbl:
-            st = seen_labels.setdefault(pid, set())
-            if safe_lbl not in st and len(st) < 4:
-                st.add(safe_lbl)
-                topics_by_project.setdefault(pid, []).append(safe_lbl)
+    _collect_browser_visits(rows, visits, topics_by_project, seen_labels)
+    visits.sort(key=lambda v: v[0])
 
     return {
         "visits": visits,
@@ -368,12 +416,71 @@ def zen_context(days: int = 30, profiles_dir: Path | None = None) -> dict:
     }
 
 
+def brave_context(days: int = 30, profiles_dir: Path | None = None) -> dict:
+    """Lit les horodatages + domaines classifiés de Brave Browser sans jamais exposer les URLs privées."""
+    profiles_dir = profiles_dir or BRAVE_PROFILES_DIR
+    histories = _find_brave_histories(profiles_dir)
+    if not histories:
+        return {"visits": [], "visit_ts": [], "topics_by_project": {}}
+
+    cutoff = time.time() - days * 86400
+    cutoff_chrome = int((cutoff + _CHROME_EPOCH_OFFSET) * 1_000_000)
+    visits: list[tuple[float, str, str, str]] = []
+    topics_by_project: dict[str, list[str]] = {}
+    seen_labels: dict[str, set[str]] = {}
+
+    for src in histories:
+        rows = _copy_and_query_sqlite(
+            src,
+            """SELECT (v.visit_time / 1000000.0) - ? AS ts, u.url
+               FROM visits v
+               JOIN urls u ON u.id = v.url
+               WHERE v.visit_time >= ?
+               ORDER BY v.visit_time ASC""",
+            (_CHROME_EPOCH_OFFSET, cutoff_chrome),
+        )
+        _collect_browser_visits(rows, visits, topics_by_project, seen_labels)
+
+    visits.sort(key=lambda v: v[0])
+    return {
+        "visits": visits,
+        "visit_ts": [v[0] for v in visits],
+        "topics_by_project": topics_by_project,
+    }
+
+
+def _merge_browser_contexts(*contexts: dict) -> dict:
+    visits: list[tuple[float, str, str, str]] = []
+    topics_by_project: dict[str, list[str]] = {}
+    seen_labels: dict[str, set[str]] = {}
+    for c in contexts:
+        if not c:
+            continue
+        visits.extend(c.get("visits") or [])
+        for pid, lbls in (c.get("topics_by_project") or {}).items():
+            st = seen_labels.setdefault(pid, set())
+            for lbl in lbls:
+                if lbl not in st and len(st) < 4:
+                    st.add(lbl)
+                    topics_by_project.setdefault(pid, []).append(lbl)
+    visits.sort(key=lambda v: v[0])
+    return {
+        "visits": visits,
+        "visit_ts": [v[0] for v in visits],
+        "topics_by_project": topics_by_project,
+    }
+
+
 def build_context(commits: list[dict], days: int = 30) -> dict:
-    """Assemble le contexte multi-sources (Git + Claude + Zen Browser) pour l'attribution."""
+    """Assemble le contexte multi-sources (Git + Claude + Navigateurs Zen/Brave) pour l'attribution."""
+    zen = zen_context(days=days)
+    brave = brave_context(days=days)
     return {
         "git": git_context(commits),
         "claude": claude_sessions(days=days),
-        "zen": zen_context(days=days),
+        "zen": zen,
+        "brave": brave,
+        "browser": _merge_browser_contexts(zen, brave),
     }
 
 
@@ -425,9 +532,14 @@ def attribute_segment(
     cl_ints = (ctx.get("claude") or {}).get("intervals") or []
 
     if bid in BROWSER_BUNDLES:
-        zen = ctx.get("zen") or {}
-        visits = zen.get("visits") or []
-        vts = zen.get("visit_ts") or []
+        if bid == "com.brave.Browser" and "brave" in ctx:
+            bctx = ctx.get("brave") or {}
+        elif bid == "app.zen-browser.zen" and "zen" in ctx:
+            bctx = ctx.get("zen") or {}
+        else:
+            bctx = ctx.get("browser") or ctx.get("zen") or ctx.get("brave") or {}
+        visits = bctx.get("visits") or []
+        vts = bctx.get("visit_ts") or []
         lo = bisect.bisect_left(vts, start_ts - 300)
         hi = bisect.bisect_right(vts, end_ts + 120)
         if lo < hi:

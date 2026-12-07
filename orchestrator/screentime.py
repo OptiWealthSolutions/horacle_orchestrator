@@ -76,6 +76,7 @@ IOS_AND_MAC_BUNDLE_LABELS: dict[str, tuple[str, str, str]] = {
     "com.github.stormbreaker.prod": ("GitHub (iOS)", "orchestrator", "VALUE"),
     "com.google.antigravity": ("Antigravity", "orchestrator", "VALUE"),
     "app.zen-browser.zen": ("Zen Browser", "unclassified", "VALUE"),
+    "com.brave.Browser": ("Brave", "unclassified", "VALUE"),
     "com.apple.Safari": ("Safari", "unclassified", "VALUE"),
     "com.apple.mobilesafari": ("Safari (iOS)", "unclassified", "VALUE"),
     "com.google.Chrome": ("Chrome", "unclassified", "VALUE"),

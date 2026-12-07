@@ -240,6 +240,7 @@ def test_dashboard_dedup_deep_work_and_outputs(env, monkeypatch):
     )
     monkeypatch.setattr(activity, "THANOS_ROOT", thanos_dir)
     monkeypatch.setattr(context_engine, "ZEN_PROFILES_DIR", env / "no_zen")
+    monkeypatch.setattr(context_engine, "BRAVE_PROFILES_DIR", env / "no_brave")
     monkeypatch.setattr(context_engine, "CLAUDE_PROJECTS_DIR", env / "no_claude")
     fake_commits = [
         {"project": "thanos", "hash": "111", "at": time.time(), "day": today, "author": "L", "agent": "humain",
@@ -400,6 +401,7 @@ def test_context_engine_attribution_and_privacy(env, tmp_path, monkeypatch):
     )
 
     monkeypatch.setattr(context_engine, "ZEN_PROFILES_DIR", tmp_path / "zen_prof")
+    monkeypatch.setattr(context_engine, "BRAVE_PROFILES_DIR", tmp_path / "no_brave")
     monkeypatch.setattr(context_engine, "CLAUDE_PROJECTS_DIR", tmp_path / "claude_proj")
 
     commits = [
@@ -435,3 +437,61 @@ def test_context_engine_attribution_and_privacy(env, tmp_path, monkeypatch):
     d = activity.dashboard(reg, period="today", day=today, os_db_path=tmp_path / "no_os.db", sync_screentime=False)
     assert any(p["id"] == "thanos" and p["total_s"] == 1800 for p in d["work_summary"])
     assert "secret-personal-site" not in json.dumps(d)
+
+
+def test_brave_context_attribution_and_screentime_label(env, tmp_path, monkeypatch):
+    reg = registry.load()
+    now = time.time()
+    today = datetime.fromtimestamp(now).strftime("%Y-%m-%d")
+
+    assert screentime._readable_bundle("com.brave.Browser") == "Brave"
+    assert "com.brave.Browser" in context_engine.BROWSER_BUNDLES
+
+    def _chrome_us(ts_unix: float) -> int:
+        return int((ts_unix + context_engine._CHROME_EPOCH_OFFSET) * 1_000_000)
+
+    brave_def = tmp_path / "brave_prof" / "Default"
+    brave_def.mkdir(parents=True)
+    bdb = brave_def / "History"
+    con = sqlite3.connect(bdb)
+    con.executescript("""
+        CREATE TABLE urls (id INTEGER PRIMARY KEY, url TEXT, title TEXT);
+        CREATE TABLE visits (id INTEGER PRIMARY KEY, url INTEGER, visit_time INTEGER);
+    """)
+    con.execute("INSERT INTO urls VALUES (1, 'https://learning.edhec.edu/ultra/course', 'EDHEC Course')")
+    con.execute("INSERT INTO urls VALUES (2, 'brave://newtab/', 'New Tab')")
+    con.execute("INSERT INTO urls VALUES (3, 'https://private-distraction.example/feed', 'Secret Feed')")
+    con.execute("INSERT INTO visits VALUES (1, 1, ?)", (_chrome_us(now - 1800),))
+    con.execute("INSERT INTO visits VALUES (2, 2, ?)", (_chrome_us(now - 1790),))
+    con.execute("INSERT INTO visits VALUES (3, 2, ?)", (_chrome_us(now - 1780),))
+    con.execute("INSERT INTO visits VALUES (4, 3, ?)", (_chrome_us(now - 600),))
+    con.commit()
+    con.close()
+
+    monkeypatch.setattr(context_engine, "ZEN_PROFILES_DIR", tmp_path / "no_zen")
+    monkeypatch.setattr(context_engine, "BRAVE_PROFILES_DIR", tmp_path / "brave_prof")
+    monkeypatch.setattr(context_engine, "CLAUDE_PROJECTS_DIR", tmp_path / "no_claude")
+    monkeypatch.setattr(github_tracker, "local_git_activity", lambda _r, days=30: [])
+    monkeypatch.setattr(github_tracker, "summary", lambda _r, days=30, refresh=False: {
+        "ok": True, "owner": "OptiWealthSolutions", "remote_ok": False, "remote_error": "", "fetched_at": "",
+        "total_commits": 0, "total_insertions": 0, "total_deletions": 0, "total_prs_merged": 0, "total_prs_open": 0,
+        "streak_days": 0, "by_project": {}, "daily": [], "repos": [], "recent_commits": [], "recent_prs": [],
+    })
+
+    ctx = context_engine.build_context([], days=7)
+    # brave://newtab/ ignoré => la visite EDHEC gagne 1-0 au lieu d'être noyée par 2 onglets vides
+    r_edhec = context_engine.attribute_segment("com.brave.Browser", "", now - 1850, now - 1750, ctx)
+    assert r_edhec is not None and r_edhec[0] == "edhec" and r_edhec[1] == "VALUE"
+
+    # URL perso non pro classée waste sans fuite de domaine/titre
+    r_priv = context_engine.attribute_segment("com.brave.Browser", "", now - 650, now - 550, ctx)
+    assert r_priv is not None and r_priv[0] == "waste" and r_priv[1] == "WASTE"
+    assert "private-distraction" not in r_priv[2] and "Secret Feed" not in r_priv[2]
+
+    # Échantillon live + ligne Temps d'écran Brave reclassés dans le dashboard
+    store.add_activity_sample(now - 1800, today, 1800, "mac_live", "Mac", "com.brave.Browser", "Brave Browser", "", "unclassified", "VALUE")
+    d = activity.dashboard(reg, period="today", day=today, os_db_path=tmp_path / "no_os.db", sync_screentime=False)
+    edhec_row = next((p for p in d["work_summary"] if p["id"] == "edhec"), None)
+    assert edhec_row is not None and edhec_row["total_s"] == 1800
+    assert "EDHEC / Études" in edhec_row["topics"]
+    assert "private-distraction" not in json.dumps(d)

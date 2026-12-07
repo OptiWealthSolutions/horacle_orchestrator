@@ -4,6 +4,20 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-07
+
+- **G** — **Volets dépliables multi-comptes dans Trading › Comptes live** : `liveAccountVoletHtml` et
+  `renderLiveAccountVolets` (`web/app.js`, styles `.tr-volet*` dans `web/style.css`) affichent désormais le détail de
+  tous les comptes FTMO (`FTMO 100k #1`, `FTMO 100k #2` en réel, `FTMO Free Trial (200k)` en démo, plus
+  `Fond propre (Blueberry)` si actif/sélectionné) sous forme de volets `<details>` repliés par défaut pour gagner de
+  la place, avec nom du compte en titre, résumé chiffré dans l'en-tête, persistance `localStorage` et ouverture au
+  clic depuis le tableau récapitulatif. Orchestrator · `main` · Gemini.
+- **G** — **Support de Brave Browser dans le suivi d'activité & productivité** : ajout de `com.brave.Browser` dans
+  `IOS_AND_MAC_BUNDLE_LABELS` (`orchestrator/screentime.py`) et `BROWSER_BUNDLES` (`orchestrator/context_engine.py`),
+  lecture lecture seule des historiques Chromium `History` de Brave (`brave_context`, fusion avec Zen, filtrage des
+  schémas internes), consommation dans `orchestrator/activity.py`, placeholder UI (`web/app.js`) et test
+  (`tests/test_activity.py`). Orchestrator · `main` · Gemini.
+
 ## 2026-12-06
 
 - **G** — **Pannes passagères** : une erreur d'un pont ne reste en cache que 10 s (au lieu du TTL, jusqu'à 30 min) et
