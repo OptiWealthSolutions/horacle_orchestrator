@@ -139,26 +139,15 @@ CONTRE si le régime bascule en risk-off ou si le positionnement est saturé.
 
 Le lecteur dispose de cinq minutes ; il cherche ce qui change, pourquoi, et ce que nous en faisons.
 
-- **T-15. Interpréter chaque chiffre.** Trois questions dans l'ordre : qu'est-ce qui était attendu ? que dit l'écart
-  sur le mécanisme ? qu'en a fait le marché, et a-t-il raison ? Un chiffre qui ne répond à aucune des trois sort du
-  corps du texte.
+- **T-15. Interpréter et scénariser chaque chiffre.** Trois questions d'analyse puis deux scénarios : qu'est-ce qui était attendu ? que révèle l'écart ou la sous-composante au-delà de la ligne principale ? qu'en a fait le marché, et a-t-il raison ? Chaque thème majeur formule ensuite un **scénario central (baseline)** et un **scénario alternatif (« si… alors… »)** avec son déclencheur et l'actif qui réagirait en premier. Prohiber le style télégraphique et les parenthèses statistiques empilées : limiter chaque phrase à un ou deux chiffres clés fondus dans la syntaxe ; les séries secondaires, consensus et contrôles techniques vont dans les tableaux et annexes. Un chiffre qui ne nourrit ni le mécanisme ni un scénario sort du corps du texte.
 - **T-16. Un pricing se lit comme une asymétrie** : le chemin de taux qu'il dessine, ce qui le ferait bouger, le sens
   du risque. **Un discours** se lit comme un changement de fonction de réaction (seuil, horizon, mot nouveau ou
   abandonné), avec le poids de l'orateur et ce que le marché en a retenu. **Une donnée** se rapporte au bruit habituel
   de sa série et à la banque centrale.
-- **T-17. Construction.** Un titre de section est une affirmation ; seule exception, le titre fixe « Idées clés et
-  thèses émergentes » (§12.1), dont la première phrase est alors affirmative. Un paragraphe porte une idée : la
-  première phrase la dit, la dernière en tire la conséquence pour un actif. Des connecteurs causaux, jamais des faits juxtaposés. Les
-  liens entre zones et classes d'actifs sont écrits et le circuit est nommé. Pas de puces dans l'analyse ; elles sont
-  réservées à l'agenda, aux points de suivi et aux annexes. Un tableau du corps répond à une question, au plus 8
-  lignes et 5 colonnes, et le paragraphe suivant dit ce qu'il faut y lire ; les tableaux des annexes n'ont pas de
-  limite. Quand une section traite plusieurs zones, chaque zone a sa sous-partie, et la règle d'une idée par
-  paragraphe s'applique dans chacune.
+- **T-17. Construction et patte institutionnelle (référence ING Think *FX Daily* / *Rates Spark*).** Un titre de section est une affirmation ; seule exception, le titre fixe « Idées clés et thèses émergentes » (§12.1), dont la première phrase est alors affirmative. La section 1 s'ouvre par un **chapeau exécutif de trois phrases** posant le fil conducteur, le scénario central et l'asymétrie maîtresse. Chaque grand thème suit une progression intellectuelle en quatre temps : moteur du prix → lecture critique au-delà du titre → déjà pricé et scénario central du desk → scénario alternatif (« si… alors… ») et véhicule ou niveau d'expression le plus propre. Un paragraphe porte une idée : la première phrase la dit, la dernière en tire la conséquence pour un actif. Des connecteurs causaux, jamais des faits juxtaposés. Les liens entre zones et classes d'actifs sont écrits et le circuit est nommé. Pas de puces dans l'analyse ; elles sont réservées à l'agenda, aux points de suivi et aux annexes. Un tableau du corps répond à une question, au plus 8 lignes et 5 colonnes, et le paragraphe suivant dit ce qu'il faut y lire ; les tableaux des annexes n'ont pas de limite. Quand une section traite plusieurs zones, chaque zone a sa sous-partie, et la règle d'une idée par paragraphe s'applique dans chacune.
 - **T-18. Prudence.** Une causalité non démontrée s'écrit « coïncide avec ». Aucune intention prêtée à une banque
   centrale sans citation. Les opinions sont attribuées dans la phrase et séparées des faits.
-- **T-19. Ton.** Français clair, première personne du pluriel, le mécanisme avant l'adjectif. Pas de tiret long, pas
-  de formule creuse, pas de triplet d'adjectifs, pas de conclusion qui répète l'introduction. Termes de marché anglais
-  admis quand ils sont l'usage.
+- **T-19. Ton.** Français clair, première personne du pluriel, le mécanisme avant l'adjectif. Prose fluide de salle de marché assumant une lecture tranchée et hiérarchisant explicitement ce qui compte de ce qui reste secondaire. Pas de tiret long, pas d'empilement de données entre parenthèses (`(consensus X, préc. Y, révisé Z)`), pas de formule creuse, pas de triplet d'adjectifs, pas de conclusion qui répète l'introduction. Termes de marché anglais admis quand ils sont l'usage.
 - **T-20. Sources.** Daily et weekly : pas de renvoi dans le texte, attribution dans la phrase quand elle compte,
   liste datée à la fin. Thèses : renvois numérotés, car ce sont des documents de décision audités ligne à ligne. Les
   réserves sur les données vont en annexe, une ligne chacune. Un chiffre servi sans date par une source (le Hub par
@@ -267,15 +256,15 @@ la séance ou la semaine couverte. Le corps commence par la section 0 (T-38) ; l
   thèses émergentes** (§12.1).
 - **T-31. Annexes** du daily et du weekly : suivi (chaque point ouvert revu avec une valeur datée, points échus
   tranchés, nouveaux points), réserves sur les données, sources datées.
-- **T-31 bis. Relecture éditoriale.** Avant l'envoi, le contradicteur relit le daily ou le weekly contre dix points ;
+- **T-31 bis. Relecture éditoriale.** Avant l'envoi, le contradicteur relit le daily ou le weekly contre **douze points** ;
   un manquement fait réécrire le passage, une seule fois ; la note est alors publiée et les manquements restants sont
-  listés en annexe. Verdicts : acceptée, à reprendre, rejetée. Les dix points : un chiffre sans interprétation (T-15) ; une probabilité sans ce
-  qu'elle implique ni son asymétrie (T-16) ; un discours résumé au lieu d'être lu comme un changement de fonction de
-  réaction (T-16) ; deux faits juxtaposés sans lien causal (T-17) ; une liste à puces ou à tête en gras dans l'analyse
-  (T-17) ; un renvoi numéroté dans le texte ou un chiffre introuvable dans les sources (T-20) ; une réserve sur les
-  données dans le corps du texte (T-20) ; un titre de section qui n'est pas une affirmation (T-17) ; un tic de
-  rédaction automatique ou un tiret long (T-19) ; la section « Idées clés et thèses émergentes » manque ou se réduit
-  à une liste (§12.1).
+  listés en annexe. Verdicts : acceptée, à reprendre, rejetée. Les douze points : (1) un chiffre sans interprétation (T-15) ; (2) une probabilité sans ce
+  qu'elle implique ni son asymétrie (T-16) ; (3) un discours résumé au lieu d'être lu comme un changement de fonction de
+  réaction (T-16) ; (4) deux faits juxtaposés sans lien causal (T-17) ; (5) une liste à puces ou à tête en gras dans l'analyse
+  (T-17) ; (6) un renvoi numéroté dans le texte ou un chiffre introuvable dans les sources (T-20) ; (7) une réserve sur les
+  données dans le corps du texte (T-20) ; (8) un titre de section qui n'est pas une affirmation (T-17) ; (9) un tic de
+  rédaction automatique ou un tiret long (T-19) ; (10) la section « Idées clés et thèses émergentes » manque ou se réduit
+  à une liste (§12.1) ; (11) style télégraphique ou parenthèses statistiques empilées dépassant deux chiffres non fondus dans la phrase (T-15, T-19) ; (12) constat descriptif sans scénario central (baseline), scénario alternatif (« si… alors… ») ni véhicule ou niveau privilégié (T-15, T-17).
 
 ### 12.1 Idées clés et thèses émergentes
 
@@ -425,6 +414,20 @@ Thanos est le seul moteur de recherche et de validation ; le testeur MT5 en tick
   obtenu et au R des trades liés. Si la note ne prédit rien, la grille change.
 - **T-62.** Chaque trimestre, les probabilités écrites dans les thèses sont notées par le score de Brier (G-15).
 
+## 21. Équipe d'agents spécialisés et routage
+
+- **T-63.** Pour passer de la collecte macro à des positions exécutées sur les comptes de trading et prop firms, le rôle d'Analyste (doctrine générale `§6.1`) se répartit entre les spécialistes définis dans `agents/` (index `agents/README.md`, symlinks `.claude/agents/`), selon le besoin :
+
+| Besoin | Chaîne d'agents à appeler | Règles appliquées |
+|---|---|---|
+| Collecte fraîcheur, textes intégraux Research, Live | `researcher` | T-11, T-14, Étape A (`§6`) |
+| Daily ou Weekly Macro | `researcher` + `central-banks-specialist` + (`commodities-specialist` / `equities-indices-specialist`) → `macro-researcher` → `contradicteur` | T-26, T-29, T-30, T-31 bis |
+| Nouvelle thèse macro (`these_macro`) | `central-banks-specialist` ou `commodities-specialist` → `macro-researcher` → `contradicteur` | T-27, T-28 (`>= 70`), T-32 à T-36 |
+| Transformer une expression `A_ANALYSER` en trade | Spécialiste d'actif (`fx-rates-specialist` / `commodities-specialist` / `equities-indices-specialist`) → `technical-execution-strategist` → `risk-portfolio-analyst` → `contradicteur` | T-21, T-27, T-28 (`>= 75`), T-37, `§15`–`§16` |
+| Revue Edge, alpha decay, OOS vierge, Thanos, Prop Lab | `quant-systematic-analyst` + `risk-portfolio-analyst` | T-52 à T-57 |
+| Contrôle FTMO réels (`#510350436`, `#540346868`), FX `8 200 €`, exposition nette | `risk-portfolio-analyst` | G-6 à G-11, T-58 à T-60 |
+| Relecture éditoriale et notariale indépendante | `contradicteur` (modèle distinct obligatoire) | T-26, T-27, T-28, T-31 bis |
+
 ## Points ouverts
 
 1. Amplitude du score de l'Edge Finder (T-24) : blocage à 5 ou preuve pondérée, l'étude ne tranchant pas.
@@ -438,5 +441,7 @@ Thanos est le seul moteur de recherche et de validation ; le testeur MT5 en tick
 
 | Version | Date | Changement |
 |---|---|---|
+| 0.4 | 2026-12-07 | Réforme rédactionnelle institutionnelle (T-15, T-17, T-19, T-31 bis à 12 points) inspirée d'ING Think (*FX Daily* / *Rates Spark*) : prose fluide à 1–2 chiffres max par phrase, zéro empilement entre parenthèses, progression en 4 temps et scénarios baseline/alternatif obligatoires |
+| 0.3 | 2026-12-07 | Ajout de `§21` (T-63) : intégration de l'équipe des 10 agents spécialisés (`agents/`) et routage complet du Daily/Weekly jusqu'à l'exécution et au contrôle de risque prop firm |
 | 0.2 | 2026-12-05 | Test sur le daily du 4 décembre et le weekly S49 : hiérarchie T-28 et T-31 bis, dix points de relecture, titre fixe de §12.1, limites de mots et tableaux d'annexe, taux de base absent, minimum d'une candidate, mesure disparue, changement de règle, chiffres non datés, sous-partie par zone, fenêtre et unicité du weekly, deux prochaines séances, au plus deux thèses par jour ; Desk aligné (filtres sans veto, seuil 70) |
 | 0.1 | 2026-12-05 | Fusion de la doctrine d'analyse macro (v0.8), du plan de trading (v0.3), du guide de lecture et des consignes du Hub ; décisions du questionnaire (contradicteur à 70, filtres sans veto, entrée au cas par cas, section « Idées clés et thèses émergentes », systématique et prop firm intégrés) |

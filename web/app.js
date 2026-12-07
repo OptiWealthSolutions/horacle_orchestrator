@@ -436,7 +436,7 @@ VIEWS.overview = async (el, opts = {}) => {
       <div class="os-stats" id="os-stats"></div></div>
     ${stSlot()}
     <section id="ov-today" class="ov-today"><div class="skeleton">Lecture de la journée…</div></section>
-    <section id="ov-digest" class="ov-digest" data-fold="digest" data-fold-default="closed"><div class="skeleton">Lecture du digest…</div></section>
+    <section id="ov-digest" class="ov-digest" data-fold="digest" data-fold-default="closed"><div class="skeleton">Lecture du Macro Digest…</div></section>
     <section id="ov-servers" data-fold="servers" data-fold-default="closed">
       <div class="block-head"><h3>Serveurs</h3><span class="muted" id="ov-servers-sum">projets de l'écosystème et tâches de fond</span><span class="refresh-state" id="ov-refresh"></span></div>
       <div data-tiles></div></section>`;
@@ -507,17 +507,25 @@ function arxivList(papers) {
     <div class="meta">${esc(p.authors)} · ${esc(p.published)} · <span class="mono">${esc(p.category || "")}</span> ${(p.tags || []).slice(0, 4).map((t) => `<span class="badge">${esc(t)}</span>`).join(" ")}</div></li>`).join("")}</ul>`;
 }
 
-// ── Digest du Dashboard : quatre blocs, deux colonnes empilées (pas de trou entre les cartes) ──────────────
+// ── Macro Digest du Dashboard : quatre blocs homogènes (même largeur, même hauteur), 100 % macro & analyse ──
+const dgCard = (title, body, { meta = "", footLeft = "", footHref = "", footLabel = "" } = {}) => `
+  <section class="dg-card">
+    <div class="dg-card-head"><h4>${esc(title)}</h4><div class="dg-card-meta">${meta}</div></div>
+    <div class="dg-card-body">${body}</div>
+    ${footLeft || footHref ? `<div class="dg-card-foot"><span>${footLeft}</span>${footHref ? `<a href="${esc(footHref)}">${esc(footLabel || "Détails →")}</a>` : ""}</div>` : ""}
+  </section>`;
+
 const dgBias = (b) => {
-  if (!b || !b.ok) return card("Biais les plus forts", failed(b || {}, "Horacle Hub"));
-  const maxZ = Math.max(1, ...b.zones.map((z) => Math.abs(z.expected_return_21j || 0)));
-  const maxP = Math.max(1, ...b.pairs.map((p) => Math.abs(p.spread_21j_pb || 0)));
+  if (!b || !b.ok) return dgCard("Zones & biais macro", failed(b || {}, "Horacle Hub"), { footHref: "#macro/desk", footLabel: "Desk →" });
+  const zones = (b.zones || []).slice(0, 3), pairs = (b.pairs || []).slice(0, 3);
+  const maxZ = Math.max(1, ...zones.map((z) => Math.abs(z.expected_return_21j || 0)));
+  const maxP = Math.max(1, ...pairs.map((p) => Math.abs(p.spread_21j_pb || 0)));
   const zone = (z) => {
     const v = z.expected_return_21j || 0, cls = v > 0 ? "bull" : v < 0 ? "bear" : "";
-    return `<a class="bz ${cls}" data-act="goto" data-tab="macro/scoreboard" title="voir le scoreboard">
-      <div class="bz-top"><b>${esc(z.zone)}</b><span>${esc(z.name || "")}</span><em>rang ${int(z.rang)}</em></div>
+    return `<a class="bz ${cls}" data-act="goto" data-tab="macro/desk" title="voir le desk macro">
+      <div class="bz-top"><b>${esc(z.zone)}</b><span>${esc(z.name || "")}</span><em>#${int(z.rang)}</em></div>
       <div class="bz-bias">${esc(z.bias || "")}</div>
-      <div class="bz-val"><b>${signed(v, 1)}</b><span>pb · 21 j</span><em>${signed(z.expected_return_5j, 1)} pb · 5 j</em></div>
+      <div class="bz-val"><b>${signed(v, 1)}</b><span>pb · 21 j</span></div>
       <div class="bz-bar"><i style="width:${(Math.abs(v) / maxZ) * 100}%"></i></div>
       <div class="bz-pct"><span>infl. <b>${num(z.inflation_pct, 0)}</b></span><span>croiss. <b>${num(z.growth_pct, 0)}</b></span><span>emploi <b>${num(z.employment_pct, 0)}</b></span></div>
     </a>`;
@@ -529,77 +537,142 @@ const dgBias = (b) => {
       <div class="bp-name"><b>${esc(p.base)}/${esc(p.quote)}</b><span class="bp-dir ${long ? "pos" : "neg"}">${long ? "ACHAT" : "VENTE"}</span>${p.accord ? '<span class="badge ink" title="stratégique et tactique dans le même sens">accord</span>' : ""}</div>
       <div class="bp-val ${long ? "pos" : "neg"}">${signed(v, 1)} <span>pb · 21 j</span></div>
       <div class="bp-bar" title="stratégique ${num(p.strategic_pb, 1)} pb · tactique ${num(p.tactical_pb, 1)} pb"><i class="st" style="width:${(st / tot) * (Math.abs(v) / maxP) * 100}%"></i><i class="ta" style="width:${(ta / tot) * (Math.abs(v) / maxP) * 100}%"></i></div>
-      <div class="bp-meta"><span>strat. <b>${signed(p.strategic_pb, 1)}</b></span><span>tact. <b>${signed(p.tactical_pb, 1)}</b></span><span>conviction <b>${num(p.conviction, 2)}</b></span><span>score <b>${num(p.score_10, 1)}/10</b></span></div>
+      <div class="bp-meta"><span>strat. <b>${signed(p.strategic_pb, 1)}</b></span><span>tact. <b>${signed(p.tactical_pb, 1)}</b></span><span>conv. <b>${num(p.conviction, 2)}</b></span><span>score <b>${num(p.score_10, 1)}/10</b></span></div>
     </div>`;
   };
-  return card("Biais les plus forts", `<div class="bz-grid">${b.zones.map(zone).join("")}</div>
-    <div class="dg-sub">Paires · écart de rendement attendu</div><div class="bp-list">${b.pairs.map(pair).join("")}</div>`,
-  { tag: `zones monétaires · au ${esc(b.as_of || "—")}` });
+  return dgCard("Zones & biais macro",
+    `<div class="bz-grid">${zones.map(zone).join("")}</div>
+     <div class="dg-sub">Paires · écart de rendement attendu</div>
+     <div class="bp-list">${pairs.map(pair).join("")}</div>`,
+    {
+      meta: `<span>au ${esc(b.as_of || "—")}</span>`,
+      footLeft: "Modèle Zones monétaires (Hub)",
+      footHref: "#macro/desk",
+      footLabel: "Desk macro →",
+    });
+};
+
+const dgAnalysis = (a) => {
+  if (!a || !a.ok) return dgCard("Analyses & thèses macro", failed(a || {}, "Doctrine macro"), { footHref: "#macro/daily", footLabel: "Daily macro →" });
+  const n = a.note;
+  const noteHtml = n
+    ? `<div class="dg-daily">
+        <div class="dg-daily-head"><span>Daily · ${esc(n.day || "—")}</span>${anDec(n.decision)}${n.grade != null ? `<span class="muted">${int(n.grade)}/100</span>` : ""}</div>
+        ${n.regime ? `<div class="dg-regime" title="${esc(n.regime)}">${esc(n.regime)}</div>` : ""}
+        ${n.verdict ? `<div class="dg-verdict" title="${esc(n.verdict)}">${esc(n.verdict)}</div>` : ""}
+      </div>`
+    : `<div class="empty">Aucun daily macro enregistré.</div>`;
+
+  const act = (a.active || []).slice(0, 3);
+  const mts = (a.macro_theses || []).slice(0, 2);
+  const thesesRows = [
+    ...act.map((x) => `<li class="dg-an-it">
+      <a href="#macro/analyses/${int(x.id)}"><b>${esc(pairTxt(x.instrument))}</b> ${anDec(x.decision)} ${anDir(x.direction)}</a>
+      <span class="nowrap ${sign(x.move_pct)}">${x.move_pct == null ? esc(x.day || "") : `${signed(x.move_pct, 2)} %`}</span>
+    </li>`),
+    ...mts.map((t) => {
+      const meas = t.measure_now != null ? `${num(t.measure_now, 1)}${t.measure_unit || ""}${t.measure_target != null ? ` → ${num(t.measure_target, 1)}${t.measure_unit || ""}` : ""}` : "";
+      return `<li class="dg-an-it">
+        <a href="#macro/theses/${encodeURIComponent(t.subject)}" title="${esc(t.question || t.subject)}"><b>${esc(t.subject)}</b>${meas ? ` <span class="muted">${esc(meas)}</span>` : ""}</a>
+        <span class="nowrap ${t.horizon_passed ? "warn" : "muted"}">${esc(t.horizon_date || "—")}</span>
+      </li>`;
+    }),
+  ];
+  const thesesHtml = `<div class="dg-sub">Thèses actives &amp; macro ouvertes</div>
+    ${thesesRows.length ? `<ul class="dg-an-list">${thesesRows.join("")}</ul>` : `<div class="muted" style="font-size:12px">Aucune thèse instrument active.</div>`}`;
+
+  const watch = (a.watch || []).slice(0, 3);
+  const watchHtml = watch.length
+    ? `<div class="dg-sub">Points de suivi prioritaires (${int(a.n_watch || watch.length)})</div>
+       <ul class="dg-an-list">${watch.map((w) => `<li class="dg-an-it">
+         <span class="dg-watch-txt" title="${esc(w.text)}"><b>${esc(w.instrument ? pairTxt(w.instrument) : w.subject || "Macro")}</b> · ${esc(w.text)}</span>
+         <span class="nowrap ${w.due && a.today && w.due <= a.today ? "warn" : "muted"}">${esc(w.due || "—")}</span>
+       </li>`).join("")}</ul>`
+    : "";
+
+  const metaTxt = n ? (a.late_days > 0 ? `<span class="warn">retard ${int(a.late_days)} j</span>` : `<span>${esc(n.day)}</span>`) : "";
+  return dgCard("Analyses & thèses macro", `${noteHtml}${thesesHtml}${watchHtml}`, {
+    meta: metaTxt,
+    footLeft: `${int(act.length)} active(s) · ${int(mts.length)} thèse(s) macro${a.n_due ? ` · ${int(a.n_due)} suivi(s) échu(s)` : ""}`,
+    footHref: "#macro/daily",
+    footLabel: "Daily & thèses →",
+  });
 };
 
 const dgNews = (n) => {
-  if (!n || !n.ok) return card("Research Platform · dernières news", failed(n || {}, "Research Platform"));
-  return card("Research Platform · dernières news", `<ol class="news">${n.papers.map((p) => `<li>
-      <span class="news-t">${esc(ago(p.published))}</span>
-      <div class="news-b">${link(p.url, esc(p.title))}
-        <div class="meta">${esc(p.source || "")}${p.zone ? ` · <b>${esc(p.zone)}</b>` : ""}${p.impact != null ? ` · impact ${num(p.impact, 0)}` : ""} ${sentBadge(p.sentiment)}</div></div></li>`).join("")}</ol>`,
-  { actions: btn("Recherche ↗", { act: "nav", url: appUrl("research") || "#recherche" }) });
+  if (!n || !n.ok) return dgCard("Publications clés · macro", failed(n || {}, "Research Platform"), { footHref: "#recherche", footLabel: "Recherche →" });
+  const papers = (n.papers || []).slice(0, 5);
+  const body = papers.length
+    ? `<ol class="news dg-news">${papers.map((p) => `<li>
+        <span class="news-t">${esc(ago(p.published))}${p.impact != null ? `<div class="faint">imp. ${num(p.impact, 0)}</div>` : ""}</span>
+        <div class="news-b">${link(p.url, esc(p.title))}
+          <div class="meta">${esc(p.source || "")}${p.zone ? ` · <b>${esc(p.zone)}</b>` : ""} ${sentBadge(p.sentiment)}</div>
+        </div>
+      </li>`).join("")}</ol>`
+    : `<div class="empty">Aucune publication sur la fenêtre.</div>`;
+  return dgCard("Publications clés · macro", body, {
+    meta: `<span>${n.mode === "impact" ? "top impact · 24 h" : "dernières 48 h"}</span>`,
+    footLeft: `${int(papers.length)} publication(s) sélectionnée(s)`,
+    footHref: "#recherche",
+    footLabel: "Recherche →",
+  });
 };
 
-const dgThanos = (t) => {
-  if (!t || !t.ok) return card("Thanos · derniers backtests", failed(t || {}, "Thanos"));
-  const mx = Math.max(1, ...t.runs.map((r) => Math.abs((r.metrics || {}).Sharpe || 0)));
-  return card("Thanos · derniers backtests", `<div class="runs">${t.runs.map((r) => {
-    const m = r.metrics || {}, sh = m.Sharpe;
-    return `<div class="run">
-      <div class="run-head"><b>${esc(r.strategy)}</b><span class="faint">@${esc(r.version)}</span><span class="run-ago">${esc(ago(r.at))}</span></div>
-      <div class="run-sub">${esc(r.symbol)} · ${esc(r.kind)} · ${esc((r.window || [])[0] || "")} → ${esc((r.window || [])[1] || "")}</div>
-      <div class="run-kpis"><span>Sharpe <b class="${sign(sh)}">${num(sh)}</b></span><span>CAGR <b class="${sign(m.CAGR)}">${pct(m.CAGR)}</b></span>
-        <span>Max DD <b>${pct(m["Max drawdown"])}</b></span>${m.DSR != null ? `<span>DSR <b class="${m.DSR >= 0.95 ? "pos" : ""}">${num(m.DSR)}</b></span>` : ""}</div>
-      <div class="run-bar"><i class="${sign(sh)}" style="width:${(Math.abs(sh || 0) / mx) * 100}%"></i></div>
-    </div>`;
-  }).join("")}</div>`, { tag: `${int(t.n_runs)} runs au ledger`, actions: btn("Thanos ↗", { act: "nav", url: appUrl("thanos") || "#strategies" }) });
+const dgCalendar = (c) => {
+  if (!c || !c.ok) return dgCard("Agenda macro · fort impact", failed(c || {}, "Calendrier économique"), { footHref: "#recherche/veille", footLabel: "Veille →" });
+  const now = Date.now() / 1000;
+  const evs = (c.events || []).slice(0, 6);
+  const when = (e) => {
+    const h = e.ts ? (e.ts - now) / 3600 : e.in_hours;
+    const dt = e.ts ? `${new Date(e.ts * 1000).toLocaleDateString("fr-FR", { weekday: "short" })} ${lvTime(e.ts)}` : "";
+    return `<b>${esc(lvIn(h))}</b>${dt ? `<div class="meta">${esc(dt)}</div>` : ""}`;
+  };
+  const valCell = (e) => {
+    const u = `${e.scale || ""}${e.unit || ""}`;
+    if (e.released) return `<b>${lvVal(e.actual, u)}</b> ${lvSurp(e.surprise, u)}`;
+    const parts = [];
+    if (e.forecast != null) parts.push(`cons. <b>${lvVal(e.forecast, u)}</b>`);
+    if (e.previous != null) parts.push(`préc. ${lvVal(e.previous, u)}`);
+    return parts.join(" · ") || `<span class="faint">—</span>`;
+  };
+  const body = evs.length
+    ? `<table class="td-tbl dg-cal-tbl"><thead><tr><th>Quand</th><th>Zone</th><th>Événement</th><th class="r">Attendu / Publié</th></tr></thead>
+        <tbody>${evs.map((e) => `<tr>
+          <td class="nowrap">${when(e)}</td>
+          <td><span class="badge">${esc(e.ccy || "—")}</span></td>
+          <td class="dg-cal-title" title="${esc(e.title || "")}"><b>${esc(e.title || "—")}</b></td>
+          <td class="r nowrap muted">${valCell(e)}</td>
+        </tr>`).join("")}</tbody></table>`
+    : `<div class="empty">Aucun événement à fort impact à venir.</div>`;
+  return dgCard("Agenda macro · fort impact", body, {
+    meta: `<span>${int(c.n_upcoming ?? evs.length)} à venir</span>`,
+    footLeft: "Catalyseurs TradingView (impact fort)",
+    footHref: "#recherche/veille",
+    footLabel: "Calendrier →",
+  });
 };
 
-const dgPropfirm = (p) => {
-  if (!p || !p.ok) return card("PropFirm · paniers et stratégies", failed(p || {}, "PropFirm Research Lab"));
-  const basket = (b) => `<div class="bk">
-    <div class="bk-head"><b>${esc(b.name)}</b></div>
-    <div class="bk-legs">${(b.legs || []).map((l) => `<span class="badge">${esc(l)}</span>`).join(" ")}</div>
-    ${sparkSvg(b.spark, 300, 40)}
-    <div class="bk-kpis"><span>Sharpe IS <b class="${sign(b.sharpe_is)}">${num(b.sharpe_is)}</b></span><span>Sharpe OOS <b class="${sign(b.sharpe_oos)}">${num(b.sharpe_oos)}</b></span>
-      <span>R IS <b>${num(b.r_is, 0)}</b></span><span>R OOS <b class="${sign(b.r_oos)}">${num(b.r_oos, 1)}</b></span><span>creux <b>${num(b.dd_r, 1)} R</b></span><span>trades/mois <b>${num(b.trades_month, 0)}</b></span></div>
-  </div>`;
-  const rec = p.recommendation;
-  return card("PropFirm · paniers et stratégies", `
-    ${rec && rec.verdict ? `<div class="note">${esc(rec.verdict)}</div>` : ""}
-    ${p.baskets.length ? `<div class="bk-list">${p.baskets.map(basket).join("")}</div>` : '<div class="empty">Aucun panier mesuré.</div>'}
-    <div class="dg-sub">Stratégies recommandables · ${int(p.n_passing)} sur ${int(p.n_strategies)}</div>
-    ${table(["Stratégie", ">Sharpe IS", ">Sharpe OOS", ">R/an", ">Trades/mois", ""], p.strategies.map((s) => `<tr>
-      <td><b>${esc(s.nom)}</b><div class="meta">${esc(s.actif || "")} · ${esc(s.UT || "")}</div></td>
-      <td class="r">${num(s["Sharpe IS"])}</td><td class="r ${sign(s["Sharpe OOS"])}"><b>${num(s["Sharpe OOS"])}</b></td>
-      <td class="r">${num(s["R/an"], 1)}</td><td class="r">${num(s["trades/mois"], 1)}</td><td style="width:110px">${sparkSvg(s.spark, 110, 24)}</td></tr>`), "Aucune stratégie recommandable.")}`,
-  { tag: esc(p.plan || p.source || ""), actions: btn("PropFirm ↗", { act: "nav", url: appUrl("proplab") || "#strategies" }) });
-};
-
-// Une ligne lisible repliée : la paire au plus fort biais, le nombre de news et de runs
+// Une ligne lisible repliée : biais principal, décision daily, publications et catalyseurs (sans backtests/stratégies)
 function digestSummary(d) {
-  const p = d.bias?.pairs?.[0], parts = [];
+  const p = d.bias?.pairs?.[0], dec = d.analysis?.note?.decision, parts = [];
   if (p) parts.push(`<b>${esc(p.base)}/${esc(p.quote)} ${(p.spread_21j_pb || 0) >= 0 ? "achat" : "vente"} ${signed(p.spread_21j_pb, 1)} pb</b>`);
-  if (d.news?.papers?.length) parts.push(`${int(d.news.papers.length)} news`);
-  if (d.thanos?.runs?.length) parts.push(`${int(d.thanos.runs.length)} backtests`);
+  if (dec) parts.push(`daily ${esc(dec.replace(/_/g, " ").toLowerCase())}`);
+  if (d.news?.papers?.length) parts.push(`${int(d.news.papers.length)} publications`);
+  if (d.calendar?.events?.length) parts.push(`${int(d.calendar.n_upcoming ?? d.calendar.events.length)} catalyseurs`);
   return parts.length ? `${parts.join(" · ")} · ` : "";
 }
 
 function digestHtml(d, days) {
   const opts = days.map((x) => `<option value="${esc(x)}" ${x === d.day ? "selected" : ""}>${esc(new Date(x).toLocaleDateString("fr-FR", { weekday: "short", day: "numeric", month: "short" }))}</option>`).join("");
-  const head = `<div class="block-head"><h3>Digest du ${esc(new Date(d.day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</h3>
+  const head = `<div class="block-head"><h3>Macro Digest du ${esc(new Date(d.day).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</h3>
       <span class="muted">${digestSummary(d)}généré ${ago(d.generated_at)}</span>
       <div class="card-actions" style="margin-left:auto"><select class="input" id="digest-day">${opts}</select>${btn("Régénérer", { act: "digest-refresh" }, "btn btn-sm")}</div></div>`;
-  if (d.version !== 2) return `${head}<div class="note">Ce digest date d'avant la nouvelle mise en forme : « Régénérer » reconstruit celui du jour.</div>`;
-  return `${head}<div class="dg-cols">
-    <div class="dg-col">${dgBias(d.bias)}${dgThanos(d.thanos)}</div>
-    <div class="dg-col">${dgNews(d.news)}${dgPropfirm(d.proplab)}</div>
+  if (d.version !== 3) return `${head}<div class="note">Ce digest date d'avant la nouvelle mise en forme Macro Digest : « Régénérer » reconstruit celui du jour.</div>`;
+  return `${head}<div class="dg-grid">
+    ${dgBias(d.bias)}
+    ${dgAnalysis(d.analysis)}
+    ${dgNews(d.news)}
+    ${dgCalendar(d.calendar)}
   </div>`;
 }
 
@@ -2162,18 +2235,23 @@ const longDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("fr-FR"
 
 function macroPosition(p) {
   const today = p.today, th = p.theses || [], mt = p.macro_theses || [];
+  const active = p.active || th.filter((a) => ["PRENDRE", "ATTENDRE"].includes(a.decision));
+  const dropped = th.filter((a) => !["PRENDRE", "ATTENDRE"].includes(a.decision));
+  const rowHtml = (a) => `
+      <tr class="an-row" data-href="#macro/analyses/${int(a.id)}"><td class="nowrap"><b>${esc(pairTxt(a.instrument))}</b></td>
+      <td>${anDec(a.decision)}</td><td>${anDir(a.direction)}</td><td class="r">${a.grade == null ? "—" : int(a.grade)}</td>
+      <td class="r ${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</td><td class="nowrap muted">${esc(a.day)}</td></tr>`;
   return `${card("Thèses macro", mt.length ? table(["Thèse", "Statut", ">Mesure", "Échéance"], mt.map((t) => {
       const m = t.macro || {}, me = m.measure || {};
       return `<tr class="an-row" data-href="#macro/theses/${encodeURIComponent(t.subject)}"><td>${esc(m.question || t.subject)}<div class="meta">${esc([m.domain, m.form, (m.zones || []).join(" ")].filter(Boolean).join(" · "))}</div></td>
         <td>${mtStatus(m)}</td><td class="r nowrap">${me.now != null ? `${num(me.now, 1)}${esc(me.unit || "")}` : "—"}${me.target != null ? `<div class="meta">cible ${num(me.target, 1)}${esc(me.unit || "")}</div>` : ""}</td>
         <td class="nowrap ${t.horizon_passed ? "warn" : "muted"}">${esc(t.horizon_date || "—")}</td></tr>`; })) : `<div class="empty">Aucune thèse macro ouverte. Les idées du daily deviennent des thèses macro (doctrine §15).</div>`,
     { tag: `la macro avant le ticker · ${int(mt.filter((t) => (t.macro || {}).status === "ouverte").length)} ouvertes` })}
-    ${card(`Position du jour`, th.length ? table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], th.map((a) => `
-      <tr class="an-row" data-href="#macro/analyses/${int(a.id)}"><td class="nowrap"><b>${esc(pairTxt(a.instrument))}</b></td>
-      <td>${anDec(a.decision)}</td><td>${anDir(a.direction)}</td><td class="r">${a.grade == null ? "—" : int(a.grade)}</td>
-      <td class="r ${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</td><td class="nowrap muted">${esc(a.day)}</td></tr>`))
-      : `<div class="empty">Aucune thèse analysée sur ${int(p.days)} jours.</div>`,
-    { tag: `dernière analyse de chaque instrument · ${int(p.days)} j · ${int((p.active || []).length)} à prendre ou en attente` })}
+    ${card(`Position du jour`, active.length ? table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], active.map(rowHtml))
+      : `<div class="empty">Aucune position active (à prendre ou en attente) sur ${int(p.days)} jours.</div>`,
+    { tag: `${int(p.days)} j · ${int(active.length)} active${active.length > 1 ? "s" : ""}` })}
+    ${dropped.length ? `<details class="tp-fold"><summary><b>Analyses écartées</b><span class="muted">${int(dropped.length)} · hors suivi actif (${int(p.days)} j)</span></summary>
+      <div class="tp-fold-body"><div class="card">${table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], dropped.map(rowHtml))}</div></div></details>` : ""}
     ${card("Points de suivi ouverts", table(["Point de suivi", "Échéance"], (p.watch || []).map((w) => `<tr>
       <td>${esc(w.text)}<div class="meta">${esc([w.instrument ? pairTxt(w.instrument) : w.subject || "daily", w.kind].filter(Boolean).join(" · "))}</div></td>
       <td class="nowrap ${w.due && w.due <= today ? "warn" : "muted"}">${esc(w.due || "—")}</td></tr>`), "Aucun point de suivi ouvert."),
@@ -2424,6 +2502,8 @@ async function thesesBoard(body, nav, right, macroRows, bind) {
   const open = macroRows.filter((t) => (t.macro || {}).status === "ouverte"), done = macroRows.filter((t) => !open.includes(t));
   const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
   const orphans = rows.filter((r) => !r.macro.length);
+  const activeOrphans = orphans.filter((r) => r.stage !== "ECARTEE");
+  const rejectedOrphans = orphans.filter((r) => r.stage === "ECARTEE");
   const H = b.hub || {}, T = H.theses || [];
   const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
   const due = b.watch_due || [];
@@ -2438,10 +2518,11 @@ async function thesesBoard(body, nav, right, macroRows, bind) {
     <div class="block-head"><h3>Nos thèses et comment en tirer profit</h3><span class="muted">une thèse macro, les tickers qui l'expriment, ce qu'on fait de chacun</span></div>
     ${open.length ? open.map((t) => tbMacroBlock(t, rows, sig)).join("") : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée du daily (« la BCE de mars est surpricée ») devient une thèse macro :
       <span class="mono">analysis_save</span> avec kind <span class="mono">these_macro</span>, un sujet, une question, une mesure et une invalidation.</div></div>`}
-    ${orphans.length ? `<div class="block-head"><h3>Tickers sans thèse macro</h3><span class="muted">analyses ou thèses du Hub qui ne se rattachent à aucune question macro</span></div>
-      <div class="card tp-orph">${orphans.map((r) => tbTicker(r, sig)).join("")}</div>` : ""}
+    ${activeOrphans.length ? `<div class="block-head"><h3>Tickers sans thèse macro</h3><span class="muted">analyses ou thèses du Hub actives qui ne se rattachent à aucune question macro</span></div>
+      <div class="card tp-orph">${activeOrphans.map((r) => tbTicker(r, sig)).join("")}</div>` : ""}
     <div class="tp-folds">
       ${due.length ? fold("Points échus, à trancher", `${int(due.length)} · confirmé, infirmé ou caduc`, `<div class="card">${anWatchTable(due)}</div>`) : ""}
+      ${rejectedOrphans.length ? fold("Tickers écartés sans thèse macro", `${int(rejectedOrphans.length)} · hors suivi actif (${int(b.days || 30)} j)`, `<div class="card tp-orph">${rejectedOrphans.map((r) => tbTicker(r, sig)).join("")}</div>`) : ""}
       ${fold("Classement complet", `${int(rows.length)} tickers · étape, puis accords entre thèse, Edge Finder et foule (doctrine §16)`, card("Opportunités classées", tbTable(rows, sig), { tag: `lectures du Hub du ${esc((sig.edge_finder_asof || "").slice(0, 16).replace("T", " ") || "—")}` }))}
       ${fold("Thèses du Hub", `${int(live.length)} active${live.length > 1 ? "s" : ""} · ${int(past.length)} close${past.length > 1 ? "s" : ""}`, H.ok === false ? '<div class="note note-bad">Thèses du Hub indisponibles.</div>'
         : `${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="card"><div class="empty">Aucune thèse active dans le Hub.</div></div>'}

@@ -265,6 +265,18 @@ simple hors échantillon est abandonnée.
   sources et passe la liste de contrôle des biais (ancrage au cours, histoire séduisante, confirmation, oubli du
   taux de base).
 
+## 19. Équipe d'agents spécialisés et routage
+
+- **I-22.** Chaque étape d'une étude ou d'un arbitrage sur les comptes IBKR M et C (`Capitalis`) mobilise les agents définis dans `agents/` :
+
+| Besoin | Chaîne d'agents à appeler | Règles appliquées |
+|---|---|---|
+| Collecte états financiers, 10-K/10-Q, transcripts et veille | `researcher` | P6 (48 h), `docs/VEILLE_ENTREPRISES.md` |
+| Régime macro et quadrant de Gave (`§4`) | `macro-researcher` | §4, §5 |
+| Porte d'admission Socle (`§8`) & Note action 5–7 pages (`§9`) | `equities-indices-specialist` (volet Actions IBKR) | §8, §9, §11, R13, R18, I-15 |
+| Taille, plafond secteur `10 %`, cohérence M/C, garde-fous (`§15`) | `risk-portfolio-analyst` | I-10, I-20, I-21, §15 |
+| Contradiction indépendante et audit des biais (`§18`) | `contradicteur` (modèle distinct obligatoire) | G `§6.1`, §18 |
+
 ## Points ouverts
 
 1. Seuil et délai de l'achat en une fois après une baisse du Nasdaq (I-12) : étude engagée.
@@ -279,4 +291,5 @@ simple hors échantillon est abandonnée.
 
 | Version | Date | Changement |
 |---|---|---|
+| 0.2 | 2026-12-07 | Ajout de `§19` (I-22) : routage vers l'équipe d'agents spécialisés (`agents/`) pour le cycle Socle & Notes actions IBKR M/C |
 | 0.1 | 2026-12-05 | Fusion du Socle & Régimes (R1 à R24), de la doctrine des notes actions (v1.0), de la veille, du guide qualitatif et de la politique de change ; décisions du questionnaire (Gave seul, le Socle admet et la note décide, taille la plus petite, achat en une fois après forte baisse, trois sorties cumulatives, revue à 90 jours, cinq domaines ajoutés) |

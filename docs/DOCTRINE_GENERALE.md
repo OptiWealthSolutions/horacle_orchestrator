@@ -123,6 +123,8 @@ l'ambition ce qu'elle vise si tout fonctionne.
 | Contradicteur | Un agent distinct de l'analyste | Note l'analyse, vérifie chaque chiffre et peut la bloquer ; seuil dans la doctrine spécialisée |
 | Contrôles automatiques | Garde de fraîcheur, moteur Edge | Bloquent ou signalent, sans décider |
 
+Le rôle d'Analyste se répartit entre les spécialistes documentés dans `agents/` (index `agents/README.md`), selon la matrice de routage d'`instructions.md` (`§2 ter`) et les doctrines spécialisées (`DOCTRINE_TRADING.md` `§21`, `DOCTRINE_INVESTISSEMENT.md` `§19`), sans jamais déroger aux règles `G-3` et `G-4`.
+
 ### 6.2 Changer une règle
 
 - **G-12.** Seul Léo change une règle. Chaque changement est une nouvelle version du document concerné, avec la
@@ -180,4 +182,5 @@ paramètres chiffrés et doit concorder avec la doctrine d'investissement.
 
 | Version | Date | Changement |
 |---|---|---|
+| 0.2 | 2026-12-07 | Précision en `§6.1` sur la répartition du rôle d'Analyste entre les agents spécialisés de `agents/` (routage `instructions.md`, `DOCTRINE_TRADING.md §21`, `DOCTRINE_INVESTISSEMENT.md §19`) |
 | 0.1 | 2026-12-05 | Projet tiré des deux tours du questionnaire et des documents existants |

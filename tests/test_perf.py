@@ -101,13 +101,52 @@ def test_digest_retente_un_bloc_en_erreur(monkeypatch):
 
     monkeypatch.setattr(digest, "RETRY_AFTER_S", 0)
     monkeypatch.setattr(digest.hub, "bias_top", bias)
-    monkeypatch.setattr(digest.research, "latest", lambda *a, **k: {"ok": True, "items": []})
-    monkeypatch.setattr(digest.thanos, "overview", lambda **k: {"ok": True, "runs": []})
-    monkeypatch.setattr(digest.proplab, "overview", lambda **k: {"ok": True})
-    monkeypatch.setattr(digest.proplab, "baskets", lambda **k: {"ok": True, "baskets": []})
+    monkeypatch.setattr(digest, "_analysis", lambda: {"ok": True, "note": None, "active": [], "macro_theses": [], "watch": []})
+    monkeypatch.setattr(digest.research, "top_papers", lambda *a, **k: {"ok": True, "papers": []})
+    monkeypatch.setattr(digest.research, "latest", lambda *a, **k: {"ok": True, "papers": []})
+    monkeypatch.setattr(digest.live, "calendar", lambda *a, **k: {"ok": True, "events": []})
     monkeypatch.setattr(digest.store, "save_digest", lambda *a: None)
     monkeypatch.setattr(digest, "_write_markdown", lambda d: None)
-    monkeypatch.setattr(digest, "_thanos", lambda t: t)
-    monkeypatch.setattr(digest, "_proplab", lambda o, b: o)
     out = digest.build()
     assert state["bias"] == 2 and out["bias"]["ok"] is True
+    assert out["version"] == digest.VERSION
+    assert set(out) == {"version", "day", "generated_at", "bias", "analysis", "news", "calendar"}
+    assert "thanos" not in out and "proplab" not in out
+
+
+def test_macro_digest_blocs_et_repli_news(monkeypatch):
+    from orchestrator import digest
+
+    monkeypatch.setattr(digest, "RETRY_AFTER_S", 0)
+    monkeypatch.setattr(digest.hub, "bias_top", lambda *a, **k: {"ok": True, "as_of": "2026-12-07", "zones": [], "pairs": []})
+    monkeypatch.setattr(digest.analyses, "macro", lambda kind: {
+        "ok": True, "today": "2026-12-07", "late_days": 0,
+        "note": {"id": 1, "day": "2026-12-07", "decision": "ATTENDRE", "regime": "Neutre", "verdict": "Attente FOMC"},
+        "position": {
+            "active": [{"id": 2, "instrument": "EURUSD", "decision": "PRENDRE", "direction": "long", "day": "2026-12-07"}],
+            "macro_theses": [{"subject": "FED-TEST", "horizon_date": "2026-12-18", "macro": {"status": "ouverte", "question": "Q?", "measure": {"now": 40, "target": 45, "unit": "%"}}}],
+            "watch": [{"id": 3, "instrument": None, "subject": "FED-TEST", "text": "FOMC", "due": "2026-12-09", "kind": "catalyseur"}],
+            "due": [],
+        },
+    })
+    monkeypatch.setattr(digest.research, "top_papers", lambda *a, **k: {"ok": False, "error": "indisponible"})
+    monkeypatch.setattr(digest.research, "latest", lambda *a, **k: {
+        "ok": True, "total": 2,
+        "papers": [{"ref": "R1", "title": "Low", "impact": 20}, {"ref": "R2", "title": "High", "impact": 90}],
+    })
+    monkeypatch.setattr(digest.live, "calendar", lambda *a, **k: {
+        "ok": True, "source": "TV",
+        "events": [
+            {"id": 1, "ccy": "USD", "title": "Low impact", "importance": 0, "released": False, "in_hours": 1.0},
+            {"id": 2, "ccy": "USD", "title": "FOMC", "importance": 1, "released": False, "in_hours": 5.0},
+        ],
+    })
+    monkeypatch.setattr(digest.store, "save_digest", lambda *a: None)
+    monkeypatch.setattr(digest, "_write_markdown", lambda d: None)
+
+    out = digest.build()
+    assert out["analysis"]["note"]["decision"] == "ATTENDRE"
+    assert len(out["analysis"]["active"]) == 1
+    assert len(out["analysis"]["macro_theses"]) == 1
+    assert out["news"]["mode"] == "latest" and out["news"]["papers"][0]["ref"] == "R2"
+    assert [e["title"] for e in out["calendar"]["events"]] == ["FOMC"]

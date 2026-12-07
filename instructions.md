@@ -55,6 +55,35 @@ Toute règle de décision d'investissement ou de trading vit dans trois document
 (ni dans un autre dépôt, ni dans un prompt, ni dans un runbook) ; si la doctrine ne tranche pas, il demande à Léo.
 Les runbooks (`docs/RUNBOOK_MACRO.md`, `docs/VEILLE_ENTREPRISES.md`) sont des procédures sans règle de décision.
 
+## 2 ter. Équipe d'agents spécialisés du desk (`agents/`)
+
+Les agents spécialisés du Desk Horacle Capital vivent dans `agents/<slug>.md` (index dans `agents/README.md`,
+symlinks `.claude/agents/*.md` pour Claude Code). Ils appliquent les trois doctrines et ne créent jamais de règle
+de décision (**G-3**, **G-4**).
+
+| Pôle | Agent (`slug`) | Mission & outils |
+|---|---|---|
+| A. Renseignement & Macro | `researcher` | Collecte fraîcheur, Research Platform fulltext, Live squawk/agenda (fiches Étape A, sans verdict) |
+| A. Renseignement & Macro | `macro-researcher` | Régimes croisés, canaux de transmission, Daily/Weekly (`T-29`/`T-30`), cycle `these_macro`, quadrant Gave |
+| A. Renseignement & Macro | `central-banks-specialist` | Fonctions de réaction des 8 BC G10 (`T-16`), Speechtracker, écarts courbe 2 ans / OIS / Polymarket |
+| B. Classes d'actifs | `fx-rates-specialist` | Traduction macro → meilleur cross FX G10, taux réels, carry (`§7`), COT & foule FXSSI (`T-21`) |
+| B. Classes d'actifs | `commodities-specialist` | Physique EIA/Cushing, structure `F1-F12`, logistique Ormuz/Fujairah, arbitrage vs Edge Finder |
+| B. Classes d'actifs | `equities-indices-specialist` | Indices trading (`FinCond`, VIX, HY OAS, crédit IA) et Actions IBKR M/C (`DOCTRINE_INVESTISSEMENT.md` §8–§9) |
+| C. Structuration & Quant | `technical-execution-strategist` | Fiche ticker `PRENDRE`/`ATTENDRE`, niveaux (`entry`, `stop`, `tp1`, `tp2`, ratio `>= 2R`), timing D1/H4 |
+| C. Structuration & Quant | `quant-systematic-analyst` | Edge Engine (`T-55`), OOS vierge 7/12 (`T-56`), audit Thanos & Prop Lab (`DSR >= 0,95`, `PBO < 0,2`) |
+| D. Contradiction & Risque | `contradicteur` | **Modèle distinct obligatoire (`T-26`)**, lecture seule isolée : `T-31 bis`, notation `T-27` (70/75), pré-mortem |
+| D. Contradiction & Risque | `risk-portfolio-analyst` | Contrôle FTMO réels (`#510350436`, `#540346868`), Compte FX `8 200 €`, IBKR M/C, exposition nette |
+
+**Qui appeler selon le besoin :**
+
+- **Daily / Weekly Macro** : `researcher` + `central-banks-specialist` + (`commodities-specialist` / `equities-indices-specialist` selon actualité) → `macro-researcher` → `contradicteur` (`T-31 bis`).
+- **Nouvelle thèse macro (`these_macro`)** : `central-banks-specialist` ou `commodities-specialist` → `macro-researcher` → `contradicteur` (`>= 70/100`, `T-28`).
+- **Thèse macro → Trade exécutable (`A_ANALYSER` → `PRENDRE` / `ATTENDRE`)** : spécialiste classe (`fx-rates-specialist` / `commodities-specialist` / `equities-indices-specialist`) → `technical-execution-strategist` → `risk-portfolio-analyst` → `contradicteur` (`>= 75/100`, `T-28`).
+- **Note Action ou arbitrage IBKR M/C (`Capitalis`)** : `researcher` + `equities-indices-specialist` → `macro-researcher` (Gave §4) → `risk-portfolio-analyst` → `contradicteur` (§18).
+- **Revue PropFirm FTMO / Stratégies MT5 / Alpha Decay** : `quant-systematic-analyst` + `risk-portfolio-analyst`.
+- **Audit Risque / Exposition nette / Taille avant ordre** : `risk-portfolio-analyst`.
+- **Canon rédactionnel institutionnel (`T-15`, `T-17`, `T-19`, référence *ING Think FX Daily*)** : toute note Daily/Weekly ou analyse de thèse bannit le style télégraphique et les parenthèses statistiques empilées (1 à 2 chiffres fondus par phrase, le reste en tableaux/annexes), adopte une progression en 4 temps (*moteur → lecture critique → déjà pricé & baseline → scénario alternatif « si… alors… » & véhicule*) et hiérarchise ce qui compte face au bruit.
+
 ## 3. Architecture
 
 ```

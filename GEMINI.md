@@ -11,5 +11,6 @@
   jamais `launchctl` à la main).
 - **Ne jamais toucher** aux bases des autres projets (`research.db`, `horacle.db`, caches du Hub). Une
   réinitialisation de base dans un autre dépôt n'est **pas** du ressort de cette session.
+- **Agents du desk** (`agents/`) : avant toute analyse macro, marché, systématique, note actions ou contrôle de risque, lire `agents/<role>.md` et déléguer selon la matrice d'`instructions.md` (`§2 ter`), `docs/DOCTRINE_TRADING.md` (`§21`) et `docs/DOCTRINE_INVESTISSEMENT.md` (`§19`) via `invoke_subagent`. Utiliser un modèle distinct pour `agents/contradicteur.md` (`T-26`, ex. `Model: "flash"` lorsque le coordinateur est Pro).
 - **Audit** : Claude relit les modifications faites par Gemini. Écrire dans `docs/PLAN.md` (section Journal) ce qui
   a été changé et pourquoi.

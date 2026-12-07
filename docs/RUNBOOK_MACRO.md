@@ -7,7 +7,7 @@ une procédure : il ne contient aucune règle de décision ; en cas d'écart, la
 (`freshness_status`, `macro_note`, `analysis_memory`, `macro_theses`, `theses_board`, `articles_catalog`, `analysis_save`), `research-platform`
 (`paper_fulltext`). Aucune écriture hors de `POST /api/analyses` et des fichiers de travail du scratchpad.
 
-## 1. État avant d'écrire
+## 1. État avant d'écrire *(piloté par `researcher`)*
 
 1. `GET :8700/api/ecosystem` : Hub et Research en ligne. Si l'un est arrêté :
    `POST :8700/api/services/{hub-api|research-api}/start`, attendre 30 s, revérifier. Sinon s'arrêter et le dire.
@@ -23,7 +23,7 @@ une procédure : il ne contient aucune règle de décision ; en cas d'écart, la
    si une nouvelle version est demandée, elle remplace l'ancienne, dont l'id est signalé dans le compte rendu pour
    suppression (l'API n'a pas de route de suppression).
 
-## 2. Collecte
+## 2. Collecte *(déléguée à `researcher`, puis fiches spécialistes Pôle A/B)*
 
 - **Articles** : `GET :8700/api/research/articles?hours=24` (weekly : `hours=168`, `min_score=40`). Retenir les
   articles de type `cb`, `data`, `policy`, `flows`, `supply`, `geo`, `market` et les `opinion` de desks, par score
@@ -37,19 +37,26 @@ une procédure : il ne contient aucune règle de décision ; en cas d'écart, la
   converties en UTC dans la note. Un chiffre du Hub servi sans date est daté du jour du relevé (T-20).
 - Aucun chiffre de mémoire. Une source absente est dite « indisponible ».
 
-## 3. Rédaction
+## 3. Rédaction *(portée par `macro-researcher` avec appui `central-banks-specialist`, `commodities-specialist`, `equities-indices-specialist`)*
 
 Doctrine de trading §8 (rédaction, T-15 à T-20), puis les gabarits T-29 (daily, sections 1 à 7) et T-30 (weekly,
 sections 1 à 9), annexes T-31. La première ligne dit la séance (ou la semaine) couverte ; le corps commence par la
 section 0 (T-38). La dernière section du corps est toujours « Idées clés et thèses émergentes » (§12.1) : section 7
 du daily, section 9 du weekly. Les limites de mots comptent la section 0 et le corps, pas les annexes ni les tableaux.
 
-1. **Trouver la thèse du jour avant d'écrire** : en une phrase, ce que le marché se demande aujourd'hui et ce qui a
-   changé dans sa réponse. Elle ouvre « L'essentiel » et commande l'ordre des sections.
-2. **Pour chaque fait retenu**, appliquer T-15 (attendu, mécanisme, pricing et asymétrie). Un fait qui ne passe
-   pas ce filtre va en tableau ou en annexe, ou n'est pas repris.
-3. **Écrire en prose**, titres affirmatifs, sans puces dans l'analyse, sans renvoi `[Sn]` (T-17, T-20). Les sources
-   vont dans le champ `sources` (titre, origine, date, url) et dans l'annexe C.
+1. **Trouver la thèse du jour avant d'écrire** : ouvrir la section 1 par un chapeau exécutif de trois phrases qui
+   donne en quinze secondes le fil conducteur, notre scénario central (baseline) et le risque asymétrique principal.
+2. **Enchaînement en quatre temps par thème (référence ING Think *FX Daily* / *Rates Spark*)** :
+   - *Moteur du prix* : quelle force explique ce qui bouge vraiment aujourd'hui ;
+   - *Lecture critique de la donnée* : ce que révèle la sous-composante ou la révision au-delà du chiffre brut (`T-15`) ;
+   - *Déjà pricé & scénario central* : ce que la courbe intègre déjà, si le desk suit le marché ou s'en écarte ;
+   - *Scénario alternatif (« si… alors… ») & véhicule le plus propre* : quel catalyseur inverserait la lecture et quel actif/niveau exprime le mieux l'asymétrie.
+3. **Discipline de prose (zéro relevé télégraphique)** : écrire des phrases fluides ne contenant qu'un ou deux chiffres
+   clés fondus dans la syntaxe ; ne jamais empiler consensus, précédent, révision et scores entre parenthèses (`T-15`,
+   `T-19`). Hiérarchiser explicitement ce qui pilote le marché de ce qui passe au second plan, sans puces dans l'analyse
+   et sans renvoi `[Sn]` (`T-17`, `T-20`).
+   - *À éviter* : `Les commandes all. (-3,1 %, cons. +1,0 %, sept. +4,9 %), le Sentix (0,7 %, cons. 1,9 %, préc. 2,4 %) et le PIB (+0,4 %) freinent l'EUR/USD (EF -1, retail 66,9 %).`
+   - *Attendu* : `Le recul inattendu de 3,1 % des commandes industrielles allemandes confirme que l'activité du cœur européen peine à absorber la hausse de l'énergie. Ce trou d'air pèse davantage sur la probabilité d'une hausse de la BCE en mars que sur l'EUR/USD immédiat, qui reste avant tout piloté par les rendements américains : tant que les données américaines ne déçoivent pas mercredi, les rebonds vers 1,0900 risquent de tourner court, alors que d'autres devises comme la couronne ou la livre offrent des véhicules plus propres si le dollar corrige.`
 4. **Réserves sur les données** (divergences, dates à vérifier, marchés trop minces, sources périmées) : annexe B,
    une ligne chacune ; le corps ne garde que leur conséquence.
 5. **Annexe A** : chaque point de suivi ouvert revu avec une valeur datée ; chaque point échu tranché et fermé dans
@@ -66,7 +73,7 @@ du daily, section 9 du weekly. Les limites de mots comptent la section 0 et le c
    manquements restants listés en annexe. La note sur 100 de la grille T-27 est indicative pour le daily et le
    weekly (T-28).
 
-## 3 bis. Thèses macro (doctrine de trading §12.2)
+## 3 bis. Thèses macro (doctrine de trading §12.2) *(`macro-researcher` → spécialistes d'actifs + `technical-execution-strategist` + `risk-portfolio-analyst`)*
 
 1. **Revoir** chaque thèse macro ouverte : relever sa mesure (valeur, source, date), ajouter les preuves nouvelles
    des deux côtés, trancher ses points échus. Si le jour lui a fait quelque chose, une entrée de journal :
@@ -102,12 +109,16 @@ du daily, section 9 du weekly. Les limites de mots comptent la section 0 et le c
    `theses_board`). Prendre au plus la ligne « à analyser » la mieux classée pour le daily, au plus les deux premières pour le weekly et en écrire la
    thèse par ticker complète : kind `these`, `subject` de la thèse macro, gabarit §10.1, tableau POUR / CONTRE, niveaux
    si PRENDRE ou ATTENDRE, contradicteur. Une lecture en désaccord (Edge Finder, foule) devient une preuve CONTRE.
-4. Les valeurs de l'exemple sont des gabarits : chaque chiffre enregistré vient d'une source datée.
+4. **Rotation hebdomadaire de la liste de suivis (Weekly)** : à chaque weekly, balayer les thèses macro ouvertes et les
+   extrêmes de l'Edge Finder / des Zones monétaires du Hub pour (a) acter la sortie de suivi actif des tickers écartés
+   sans catalyseur ni thèse macro rattachée, et (b) désigner 3 à 5 expressions fraîches prioritaires à instruire dans
+   la semaine pour produire des thèses exécutables (`PRENDRE` ou `ATTENDRE` avec niveaux).
+5. Les valeurs de l'exemple sont des gabarits : chaque chiffre enregistré vient d'une source datée.
 
-## 4. Contradicteur
+## 4. Contradicteur *(exécuté par `contradicteur` sur modèle distinct)*
 
-Un second passage (sous-agent, modèle distinct si possible) relit la version finale : relecture éditoriale T-31 bis
-pour le daily et le weekly, grille T-27 et seuil T-28 pour les thèses. Faits sourcés et datés, rien d'inventé,
+Un second passage (sous-agent, modèle distinct si possible) relit la version finale : relecture éditoriale à 12 points (`T-31 bis`)
+pour le daily et le weekly (en bloquant tout style télégraphique à parenthèses empilées et tout thème descriptif sans scénario), grille `T-27` et seuil `T-28` pour les thèses. Faits sourcés et datés, rien d'inventé,
 pricing cité, position du jour couverte, points de suivi vérifiables. Une seule reprise (T-26). La note va dans
 `grade`, le verdict dans `review` : `acceptee`, `a_reprendre` ou `rejetee`.
 

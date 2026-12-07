@@ -2075,7 +2075,7 @@ def get_digest(day: str | None = None, refresh: bool = False):
         return d
     if not refresh:
         d = store.load_digest(today)
-        if d:
+        if d and d.get("version") == digest.VERSION:
             return d
     d = digest.build(refresh=refresh)
     store.log_event("digest", "build", True, "manuel" if refresh else "à la demande")
