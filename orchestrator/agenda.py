@@ -86,7 +86,202 @@ def _con() -> sqlite3.Connection:
     for name, ddl in _EVENT_MIGRATIONS:
         if name not in cols:
             con.execute(f"ALTER TABLE agenda_events ADD COLUMN {name} {ddl}")
+    _ensure_perso_schema(con)
     return con
+
+
+def _ensure_perso_schema(con: sqlite3.Connection) -> None:
+    from . import perso
+    con.executescript(perso.SCHEMA)
+    tcols = {r[1] for r in con.execute("PRAGMA table_info(perso_tasks)").fetchall()}
+    if "agenda_event_id" not in tcols:
+        con.execute("ALTER TABLE perso_tasks ADD COLUMN agenda_event_id INTEGER")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_perso_tasks_agenda ON perso_tasks(agenda_event_id)")
+
+
+_SUBJECT_SPECS = (
+    {"key": "ECO", "label": "Econometrics", "short": "ECO", "tone": "eco", "exam_date": "2026-12-17", "goal_title": "Partiel Econometrics (L1–L4, Preuves & Exos)"},
+    {"key": "FAV", "label": "FAV · Valuation", "short": "FAV", "tone": "fav", "exam_date": "2026-12-14", "goal_title": "Partiel FAV (Conso, DCF, Multiples, Mocks & A4)"},
+    {"key": "CLIM", "label": "Climate Finance", "short": "CLIM", "tone": "clim", "exam_date": "2026-12-15", "goal_title": "Partiel Climate Finance (Slides, Dissert & Plans)"},
+    {"key": "ANKI", "label": "Anki & Mémoire active", "short": "ANKI", "tone": "anki", "exam_date": "2026-12-17", "goal_title": "Anki & Révisions actives (Clôtures & Brain dumps)"},
+)
+
+
+def _classify_subject(ev: dict) -> str | None:
+    """Identifie la piste de partiel/révision d'un événement (hors épreuves finales)."""
+    src = str(ev.get("source_ref") or "").upper()
+    title = str(ev.get("title") or "").upper()
+    subj = str(ev.get("subject") or "").upper()
+    if "EXAM-" in src or title.startswith("[EXAM-"):
+        return None
+    if src.startswith("EDHEC:PLAN:ANKI") or title.startswith("[ANKI") or src.startswith("LEARN:TOPIC:"):
+        return "ANKI"
+    if src.startswith("EDHEC:PLAN:CLIM") or title.startswith("[CLIM") or "CLIMATE" in subj:
+        return "CLIM"
+    if src.startswith("EDHEC:PLAN:FAV") or title.startswith("[FAV") or "FAV" in subj or "VALUATION" in subj or src.startswith("EDHEC:PLAN:PREP-01"):
+        return "FAV"
+    if src.startswith("EDHEC:PLAN:ECO") or title.startswith("[ECO") or "ECONOMETRICS" in subj or src.startswith("EDHEC:PLAN:PREP-02"):
+        return "ECO"
+    return None
+
+
+def _compute_subject_progress(con: sqlite3.Connection, events: list[dict] | None = None) -> list[dict]:
+    """Calcule les curseurs d'avancement par matière à partir des checklists et séances."""
+    if events is None:
+        events = [_serialize_row(r) for r in _rows(con, "SELECT * FROM agenda_events ORDER BY start_date, id")]
+    today = date.today()
+    stats = {
+        s["key"]: {
+            **s,
+            "days_left": (date.fromisoformat(s["exam_date"]) - today).days,
+            "done_items": 0,
+            "total_items": 0,
+            "sessions_done": 0,
+            "sessions_total": 0,
+            "actual_min": 0,
+            "estimated_min": 0,
+        }
+        for s in _SUBJECT_SPECS
+    }
+    for ev in events:
+        if ev.get("status") == "CANCELLED":
+            continue
+        key = _classify_subject(ev)
+        if not key:
+            continue
+        b = stats[key]
+        b["sessions_total"] += 1
+        b["estimated_min"] += int(ev.get("duration_min") or 0)
+        b["actual_min"] += int(ev.get("actual_min") or 0)
+        cl = ev.get("checklist") or []
+        is_done = ev.get("status") == "DONE"
+        if is_done:
+            b["sessions_done"] += 1
+        if cl:
+            b["total_items"] += len(cl)
+            b["done_items"] += len(cl) if is_done else sum(1 for x in cl if x.get("done"))
+        else:
+            b["total_items"] += 1
+            b["done_items"] += 1 if is_done else 0
+
+    anki_meta = {"cards_total": 0, "cards_due": 0, "reviews_done": 0}
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='learn_cards'").fetchone():
+        today_iso = today.isoformat()
+        anki_meta["cards_total"] = con.execute("SELECT COUNT(*) FROM learn_cards").fetchone()[0]
+        anki_meta["cards_due"] = con.execute("SELECT COUNT(*) FROM learn_cards WHERE due <= ?", (today_iso,)).fetchone()[0]
+        anki_meta["reviews_done"] = con.execute("SELECT COUNT(*) FROM learn_cards WHERE reps > 0").fetchone()[0]
+
+    out = []
+    for s in _SUBJECT_SPECS:
+        b = stats[s["key"]]
+        tot = b["total_items"]
+        done = b["done_items"]
+        b["pct"] = round(100 * done / tot) if tot else 0
+        if s["key"] == "ANKI":
+            b.update(anki_meta)
+        out.append(b)
+    return out
+
+
+def _refresh_subject_goals(con: sqlite3.Connection, now: str, events: list[dict] | None = None) -> list[dict]:
+    """Met à jour les curseurs d'objectifs EDHEC dans `perso_goals` selon l'avancement réel."""
+    _ensure_perso_schema(con)
+    progress = _compute_subject_progress(con, events=events)
+    start_day = date.today().isoformat()
+    for p in progress:
+        sref = f"edhec:goal:{p['key']}"
+        status = "DONE" if p["total_items"] > 0 and p["done_items"] >= p["total_items"] else "ACTIVE"
+        existing = con.execute("SELECT id, start_day FROM perso_goals WHERE source_ref = ?", (sref,)).fetchone()
+        if existing:
+            con.execute(
+                """UPDATE perso_goals
+                   SET title = ?, domain = 'EDHEC', horizon = '1W', metric = 'NUMERIC',
+                       start_value = 0, target_value = ?, current_value = ?, unit = 'étapes',
+                       due_day = ?, status = ?, updated_at = ?
+                   WHERE id = ?""",
+                (p["goal_title"], float(p["total_items"] or 1), float(p["done_items"]), p["exam_date"], status, now, existing["id"]),
+            )
+        else:
+            con.execute(
+                """INSERT INTO perso_goals
+                   (title, domain, horizon, metric, start_value, target_value, current_value, unit,
+                    start_day, due_day, status, source_ref, created_at, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (p["goal_title"], "EDHEC", "1W", "NUMERIC", 0.0, float(p["total_items"] or 1), float(p["done_items"]),
+                 "étapes", start_day, p["exam_date"], status, sref, now, now),
+            )
+    return progress
+
+
+def _event_task_notes(ev: dict) -> str:
+    cl = ev.get("checklist") or []
+    parts = []
+    if cl:
+        done_n = sum(1 for x in cl if x.get("done"))
+        parts.append(f"Étapes {done_n}/{len(cl)} · " + " | ".join(f"[{'x' if x.get('done') else ' '}] {x.get('text','')}" for x in cl[:6]))
+    if ev.get("subject"):
+        parts.append(ev["subject"])
+    if ev.get("notes"):
+        parts.append(ev["notes"])
+    return " — ".join(parts)[:4000]
+
+
+def _task_status_for_event(ev_status: str) -> str:
+    return {"DONE": "DONE", "IN_PROGRESS": "IN_PROGRESS", "CANCELLED": "ARCHIVED"}.get(ev_status, "TODO")
+
+
+def _sync_task_for_event(con: sqlite3.Connection, ev: dict, now: str) -> None:
+    """Crée ou met à jour la tâche `perso_tasks` associée à un événement de l'agenda."""
+    _ensure_perso_schema(con)
+    ev_id = int(ev["id"])
+    t_status = _task_status_for_event(ev["status"])
+    quad = "Q1" if ev["priority"] == "HIGH" else "Q2"
+    title = ev["title"] if ev.get("all_day") else f"{ev['title']} ({ev['start_time']}–{ev['end_time']})"
+    title = title[:500]
+    notes = _event_task_notes(ev)
+    ctx = ev["category"]
+    due = ev["start_date"]
+    est = int(ev.get("duration_min") or 30)
+    comp = now if t_status == "DONE" else None
+
+    row = con.execute("SELECT id, completed_at FROM perso_tasks WHERE agenda_event_id = ?", (ev_id,)).fetchone()
+    if not row:
+        src = str(ev.get("source_ref") or "")
+        if src.startswith("edhec:plan:"):
+            code = src.split("edhec:plan:", 1)[1]
+            row = con.execute("SELECT id, completed_at FROM perso_tasks WHERE source_ref = ?", (f"edhec:sprint2026:{code}",)).fetchone()
+    if row:
+        comp_val = (row["completed_at"] or now) if t_status == "DONE" else None
+        con.execute(
+            """UPDATE perso_tasks
+               SET title = ?, notes = ?, quadrant = ?, context = ?, due_date = ?, estimated_min = ?,
+                   status = ?, completed_at = ?, agenda_event_id = ?, updated_at = ?
+               WHERE id = ?""",
+            (title, notes, quad, ctx, due, est, t_status, comp_val, ev_id, now, row["id"]),
+        )
+        return
+    if ev["status"] == "CANCELLED":
+        return
+    con.execute(
+        """INSERT OR IGNORE INTO perso_tasks
+           (title, notes, quadrant, context, status, estimated_min, due_date, agenda_event_id,
+            source_ref, created_at, updated_at, completed_at)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?)""",
+        (title, notes, quad, ctx, t_status, est, due, ev_id, f"agenda:event:{ev_id}", now, now, comp),
+    )
+
+
+def _sync_missing_tasks(con: sqlite3.Connection, now: str) -> None:
+    """Rattrape tous les événements d'agenda pas encore liés dans `perso_tasks`."""
+    _ensure_perso_schema(con)
+    missing = _rows(
+        con,
+        """SELECT e.* FROM agenda_events e
+           WHERE NOT EXISTS (SELECT 1 FROM perso_tasks t WHERE t.agenda_event_id = e.id)
+           ORDER BY e.start_date, e.id""",
+    )
+    for r in missing:
+        _sync_task_for_event(con, _serialize_row(r), now)
 
 
 def _rows(con: sqlite3.Connection, sql: str, *args) -> list[dict]:
@@ -580,6 +775,8 @@ def view(start: str | None = None, end: str | None = None, category: str | None 
     cat = _pick(category, CATEGORIES, "category", "REVISION") if category else None
 
     with store._LOCK, _con() as con:
+        _sync_missing_tasks(con, store.now_utc())
+        all_raw = _rows(con, "SELECT * FROM agenda_events ORDER BY start_date, all_day DESC, start_time, id")
         sql = "SELECT * FROM agenda_events"
         args: list = []
         if cat:
@@ -587,6 +784,9 @@ def view(start: str | None = None, end: str | None = None, category: str | None 
             args.append(cat)
         sql += " ORDER BY start_date, all_day DESC, start_time, id"
         raw_rows = _rows(con, sql, *args)
+        all_events = [_serialize_row(r) for r in all_raw]
+        subject_progress = _refresh_subject_goals(con, store.now_utc(), events=all_events)
+        logs = _rows(con, "SELECT * FROM agenda_time_logs ORDER BY id DESC LIMIT 100")
 
     events = [_serialize_row(r) for r in raw_rows]
     week_start_d = today - timedelta(days=today.weekday())
@@ -617,8 +817,6 @@ def view(start: str | None = None, end: str | None = None, category: str | None 
         "overdue": sum(1 for o in metric_occs if o["start_date"] < today_iso and o["status"] in ("PLANNED", "IN_PROGRESS")),
     }
     subjects = sorted({ev["subject"] for ev in events if ev["subject"]})
-    with store._LOCK, _con() as con:
-        logs = _rows(con, "SELECT * FROM agenda_time_logs ORDER BY id DESC LIMIT 100")
     tot_act = sum(int(x["actual_min"]) for x in logs)
     tot_est = sum(int(x["estimated_min"]) for x in logs)
     tot_items = sum(int(x["tasks_done"]) for x in logs)
@@ -655,6 +853,7 @@ def view(start: str | None = None, end: str | None = None, category: str | None 
         "counts": counts,
         "subjects": subjects,
         "efficiency": efficiency,
+        "subject_progress": subject_progress,
     }
 
 
@@ -767,12 +966,16 @@ def save_event(b: dict) -> dict:
                     (*vals.values(), now, now),
                 ).lastrowid
                 saved = _serialize_row(dict(con.execute("SELECT * FROM agenda_events WHERE id = ?", (new_id,)).fetchone()))
+                _sync_task_for_event(con, saved, now)
+                _refresh_subject_goals(con, now)
                 return {"ok": True, "event": saved, "detached_from": int(eid)}
 
             vals = _normalized_payload(b, base=cur)
             sets = ", ".join(f"{k} = ?" for k in vals)
             con.execute(f"UPDATE agenda_events SET {sets}, updated_at = ? WHERE id = ?", (*vals.values(), now, int(eid)))
             saved = _serialize_row(dict(con.execute("SELECT * FROM agenda_events WHERE id = ?", (int(eid),)).fetchone()))
+            _sync_task_for_event(con, saved, now)
+            _refresh_subject_goals(con, now)
             return {"ok": True, "event": saved}
 
         vals = _normalized_payload(b, base=None)
@@ -782,6 +985,8 @@ def save_event(b: dict) -> dict:
             (*vals.values(), now, now),
         ).lastrowid
         saved = _serialize_row(dict(con.execute("SELECT * FROM agenda_events WHERE id = ?", (new_id,)).fetchone()))
+        _sync_task_for_event(con, saved, now)
+        _refresh_subject_goals(con, now)
         return {"ok": True, "event": saved}
 
 
@@ -802,10 +1007,18 @@ def toggle_done(event_id: int, occurrence_date: str | None = None) -> dict:
                 new_status = "DONE"
             con.execute("UPDATE agenda_events SET done_dates = ?, updated_at = ? WHERE id = ?",
                         (json.dumps(done_dates), now, event_id))
+            _refresh_subject_goals(con, now)
             return {"ok": True, "id": event_id, "occurrence_date": occ, "status": new_status}
 
         new_status = "PLANNED" if row["status"] == "DONE" else "DONE"
-        con.execute("UPDATE agenda_events SET status = ?, updated_at = ? WHERE id = ?", (new_status, now, event_id))
+        cl = _parse_checklist(row["checklist"])
+        if new_status == "DONE" and cl:
+            cl = [{**x, "done": True} for x in cl]
+        con.execute("UPDATE agenda_events SET status = ?, checklist = ?, updated_at = ? WHERE id = ?",
+                    (new_status, json.dumps(cl), now, event_id))
+        saved = _serialize_row(dict(con.execute("SELECT * FROM agenda_events WHERE id = ?", (event_id,)).fetchone()))
+        _sync_task_for_event(con, saved, now)
+        _refresh_subject_goals(con, now)
         return {"ok": True, "id": event_id, "status": new_status}
 
 
@@ -856,7 +1069,9 @@ def delete_event(event_id: int, scope: str = "series", occurrence_date: str | No
             con.execute("UPDATE agenda_events SET excluded_dates = ?, updated_at = ? WHERE id = ?",
                         (json.dumps(excluded), now, event_id))
             return {"ok": True, "id": event_id, "excluded_date": occ}
+        con.execute("DELETE FROM perso_tasks WHERE agenda_event_id = ?", (event_id,))
         con.execute("DELETE FROM agenda_events WHERE id = ?", (event_id,))
+        _refresh_subject_goals(con, now)
         return {"ok": True, "id": event_id, "deleted": True}
 
 
@@ -864,7 +1079,7 @@ def update_checklist(event_id: int, action: str, item_id: str | None = None, tex
     """Met à jour la todo list d'une séance (toggle, add, edit, delete, replace)."""
     now = store.now_utc()
     with store._LOCK, _con() as con:
-        row = con.execute("SELECT checklist FROM agenda_events WHERE id = ?", (event_id,)).fetchone()
+        row = con.execute("SELECT * FROM agenda_events WHERE id = ?", (event_id,)).fetchone()
         if not row:
             raise KeyError(event_id)
         cl = _parse_checklist(row["checklist"])
@@ -892,8 +1107,18 @@ def update_checklist(event_id: int, action: str, item_id: str | None = None, tex
             cl = [x for x in cl if x["id"] != item_id]
         else:
             raise ValueError("action : toggle | add | edit | delete | replace")
-        con.execute("UPDATE agenda_events SET checklist = ?, updated_at = ? WHERE id = ?", (json.dumps(cl), now, event_id))
-    return {"ok": True, "id": event_id, "checklist": cl}
+        new_status = row["status"]
+        if cl and row["recurrence_type"] == "NONE":
+            if all(x.get("done") for x in cl):
+                new_status = "DONE"
+            elif new_status == "DONE" and any(not x.get("done") for x in cl):
+                new_status = "IN_PROGRESS"
+        con.execute("UPDATE agenda_events SET checklist = ?, status = ?, updated_at = ? WHERE id = ?",
+                    (json.dumps(cl), new_status, now, event_id))
+        saved = _serialize_row(dict(con.execute("SELECT * FROM agenda_events WHERE id = ?", (event_id,)).fetchone()))
+        _sync_task_for_event(con, saved, now)
+        _refresh_subject_goals(con, now)
+    return {"ok": True, "id": event_id, "checklist": cl, "status": new_status}
 
 
 def log_session_time(event_id: int, actual_min: int, occurrence_date: str | None = None, mark_done: bool = False) -> dict:

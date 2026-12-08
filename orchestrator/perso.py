@@ -100,11 +100,38 @@ CREATE TABLE IF NOT EXISTS perso_captures (
 );
 """
 
+_TASK_MIGRATIONS = (
+    ("agenda_event_id", "INTEGER"),
+)
+
 
 def _con() -> sqlite3.Connection:
     con = store._connect()
     con.executescript(SCHEMA)
+    cols = {r[1] for r in con.execute("PRAGMA table_info(perso_tasks)").fetchall()}
+    for name, ddl in _TASK_MIGRATIONS:
+        if name not in cols:
+            con.execute(f"ALTER TABLE perso_tasks ADD COLUMN {name} {ddl}")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_perso_tasks_agenda ON perso_tasks(agenda_event_id)")
     return con
+
+
+def _sync_linked_agenda(con: sqlite3.Connection, task_id: int, status: str, now: str) -> None:
+    """Répercute le statut DONE/TODO d'une tâche vers son événement d'agenda lié."""
+    row = con.execute("SELECT agenda_event_id FROM perso_tasks WHERE id = ?", (task_id,)).fetchone()
+    if not row or not row["agenda_event_id"]:
+        return
+    if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='agenda_events'").fetchone():
+        return
+    ev_id = int(row["agenda_event_id"])
+    ev = con.execute("SELECT status, recurrence_type FROM agenda_events WHERE id = ?", (ev_id,)).fetchone()
+    if not ev:
+        return
+    new_ev_status = "DONE" if status == "DONE" else "PLANNED"
+    if ev["recurrence_type"] == "NONE" and ev["status"] != new_ev_status:
+        con.execute("UPDATE agenda_events SET status = ?, updated_at = ? WHERE id = ?", (new_ev_status, now, ev_id))
+    from . import agenda
+    agenda._refresh_subject_goals(con, now)
 
 
 def _rows(con, sql, *args) -> list[dict]:
@@ -335,7 +362,7 @@ def tasks_view(done_days: int = 7) -> dict:
         open_ = _rows(con, """SELECT t.*, g.title AS goal_title FROM perso_tasks t LEFT JOIN perso_goals g ON g.id = t.goal_id
                               WHERE t.status IN ('TODO', 'IN_PROGRESS')
                               ORDER BY t.status = 'IN_PROGRESS' DESC, t.due_date IS NULL, t.due_date, t.created_at""")
-        done = _rows(con, """SELECT id, title, quadrant, context, completed_at FROM perso_tasks
+        done = _rows(con, """SELECT id, title, quadrant, context, status, agenda_event_id, completed_at FROM perso_tasks
                              WHERE status = 'DONE' AND completed_at >= ? ORDER BY completed_at DESC""", since)
         inbox = _rows(con, "SELECT * FROM perso_captures WHERE status = 'INBOX' ORDER BY created_at DESC")
         goals = _rows(con, "SELECT id, title FROM perso_goals WHERE status = 'ACTIVE' ORDER BY title")
@@ -372,6 +399,8 @@ def save_task(b: dict) -> dict:
             vals["estimated_min"] = max(0, int(b.get("estimated_min") or 30))
         except (TypeError, ValueError) as exc:
             raise ValueError("estimated_min : entier attendu") from exc
+    if "agenda_event_id" in b:
+        vals["agenda_event_id"] = int(b["agenda_event_id"]) if b.get("agenda_event_id") else None
     now = store.now_utc()
     if upd and "status" in b:
         vals["status"] = _pick(b["status"], TASK_STATUS, "status")
@@ -384,6 +413,8 @@ def save_task(b: dict) -> dict:
             if vals:
                 sets = ", ".join(f"{k} = ?" for k in vals)
                 con.execute(f"UPDATE perso_tasks SET {sets}, updated_at = ?, local_edit = 1 WHERE id = ?", (*vals.values(), now, tid))
+            if "status" in vals:
+                _sync_linked_agenda(con, tid, vals["status"], now)
         else:
             cols = ", ".join(vals)
             tid = con.execute(f"INSERT INTO perso_tasks ({cols}, status, created_at, updated_at) "
@@ -398,6 +429,7 @@ def set_task_status(task_id: int, status: str) -> dict:
         if not con.execute("UPDATE perso_tasks SET status = ?, updated_at = ?, completed_at = ?, local_edit = 1 WHERE id = ?",
                            (status, now, now if status == "DONE" else None, task_id)).rowcount:
             raise KeyError(task_id)
+        _sync_linked_agenda(con, task_id, status, now)
     return {"ok": True, "id": task_id, "status": status}
 
 

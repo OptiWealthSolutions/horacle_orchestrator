@@ -6861,6 +6861,7 @@ async function onAction(t) {
   if (a === "td-task-done") {
     try { await post(`/api/perso/tasks/${t.dataset.id}/status`, { status: "DONE" }); toast("Tâche faite"); } catch (e) { toast(e.message, true); }
     loadToday();
+    if ($("#ov-agenda")) loadAgendaDash();
     return;
   }
   if (a === "td-more") {
@@ -7647,6 +7648,31 @@ function agChecklistHtml(ev, st) {
   </div>`;
 }
 
+function agProgressHtml(progress, { compact = false, activeQ = "" } = {}) {
+  const list = progress || [];
+  if (!list.length) return "";
+  return `<div class="ag-prog-strip${compact ? " compact" : ""}">${list.map((p) => {
+    const qKey = p.key === "ANKI" ? "Anki" : p.key;
+    const isOn = (activeQ || "").toLowerCase() === qKey.toLowerCase();
+    const dLeft = int(p.days_left);
+    const jBadge = dLeft > 0 ? `J-${dLeft}` : (dLeft === 0 ? "Aujourd'hui" : "Passé");
+    const extra = p.key === "ANKI" && p.cards_total
+      ? ` · ${int(p.cards_due)}/${int(p.cards_total)} cartes dues`
+      : ` · ${int(p.sessions_done)}/${int(p.sessions_total)} blocs`;
+    return `<button type="button" class="ag-prog-card tone-${esc(p.tone || "eco")}${isOn ? " on" : ""}" data-ag="subj-filter" data-q="${esc(qKey)}" title="Filtrer ${esc(p.label)} · Partiel ${esc(p.exam_date)}">
+      <div class="ag-prog-top">
+        <span class="ag-prog-name">${esc(compact ? p.short : p.label)}</span>
+        <span class="ag-prog-j">${esc(jBadge)}</span>
+      </div>
+      <div class="ag-prog-mid">
+        <span class="ag-prog-bar"><i style="width:${int(p.pct)}%"></i></span>
+        <span class="ag-prog-pct">${int(p.pct)} %</span>
+      </div>
+      <div class="ag-prog-sub">${int(p.done_items)}/${int(p.total_items)} étapes${esc(extra)}</div>
+    </button>`;
+  }).join("")}</div>`;
+}
+
 function agEfficiencyHtml(eff, occs) {
   if (!eff) return "";
   const plannedWeekMin = (occs || []).reduce((s, o) => s + (o.duration_min || 0), 0);
@@ -7819,11 +7845,12 @@ function agHtml(mode, st) {
     const sum = `${int(c.today_open)} à faire aujourd'hui · ${int(c.week)} cette semaine · ${int(c.revisions_upcoming)} révision(s) à venir`;
     return `<div class="block-head"><h3>Agenda</h3><span class="muted">${esc(sum)}</span>
         <span class="refresh-state"><a href="#perso/agenda" style="font-size:12px;margin-right:8px">Agenda complet →</a>${btn("Relire", { ag: "reload" }, "btn-ghost btn-sm")}</span></div>
+      ${agProgressHtml(d.subject_progress, { compact: true, activeQ: st.q || "" })}
       <div class="ag-main">${bar}${filters}${bodyView}</div>
       ${agEditorHtml(st.editing, d.subjects, { inline: true, today, st })}`;
   }
   return `<div class="ag-layout">
-    <div class="ag-main">${agEfficiencyHtml(d.efficiency, items)}${bar}${filters}${bodyView}</div>
+    <div class="ag-main">${agProgressHtml(d.subject_progress, { compact: false, activeQ: st.q || "" })}${agEfficiencyHtml(d.efficiency, items)}${bar}${filters}${bodyView}</div>
     ${agEditorHtml(st.editing, d.subjects, { inline: false, today, st })}
   </div>`;
 }
@@ -7898,6 +7925,7 @@ function agBind(host, mode) {
     await agLoad(host, mode);
     const otherHost = mode === "page" ? $("#ov-agenda") : $("#ag-page-root");
     if (otherHost && otherHost.isConnected) await agLoad(otherHost, mode === "page" ? "dash" : "page");
+    if ($("#ov-today")) loadToday();
   };
 
   host.addEventListener("change", (e) => {
@@ -8001,6 +8029,12 @@ function agBind(host, mode) {
         return;
       }
       if (a === "cat") { st.cat = actBtn.dataset.cat; paint(); return; }
+      if (a === "subj-filter") {
+        const q = actBtn.dataset.q || "";
+        st.q = (st.q || "").toLowerCase() === q.toLowerCase() ? "" : q;
+        paint();
+        return;
+      }
       if (a === "new") { st.editing = agBlankDraft(st.anchor || today); paint(); host.querySelector("#ag-form input[name='title']")?.focus(); return; }
       if (a === "new-on") { st.editing = agBlankDraft(actBtn.dataset.date || today); paint(); host.querySelector("#ag-form input[name='title']")?.focus(); return; }
       if (a === "preset-edhec") {

@@ -216,3 +216,68 @@ def test_agenda_checklists_and_timer_efficiency(env):
     assert eff["avg_session_min"] == 105.0
     assert eff["pace_ratio"] == 0.75
     assert eff["by_category"]["EDHEC"]["avg_min"] == 105.0
+
+
+def test_agenda_todo_sync_and_subject_progress(env):
+    client = TestClient(main.app)
+    v0 = client.get("/api/agenda?start=2026-12-07&end=2026-12-14").json()
+    base_eco = next(p for p in v0["subject_progress"] if p["key"] == "ECO")
+    base_fav = next(p for p in v0["subject_progress"] if p["key"] == "FAV")
+
+    r_eco = client.post("/api/agenda/events", json={
+        "title": "[ECO-T1] Econometrics Preuves",
+        "category": "EDHEC",
+        "subject": "Econometrics · L2",
+        "start_date": "2026-12-08",
+        "start_time": "14:00",
+        "end_time": "16:00",
+        "checklist": [{"text": "Preuve BLUE"}, {"text": "Gauss-Markov"}],
+    }).json()["event"]
+    client.post("/api/agenda/events", json={
+        "title": "[FAV-T1] FAV DCF",
+        "category": "EDHEC",
+        "subject": "FAV · DCF",
+        "start_date": "2026-12-09",
+        "start_time": "10:00",
+        "end_time": "12:00",
+        "checklist": [{"text": "Bridge EV"}],
+    })
+
+    # Tâche créée automatiquement dans perso_tasks et liée via agenda_event_id
+    tasks = client.get("/api/perso/tasks").json()
+    linked = [t for t in tasks["inbox"] + [x for q in tasks["quadrants"].values() for x in q] if t.get("agenda_event_id") == r_eco["id"]]
+    assert len(linked) == 1
+    task_id = linked[0]["id"]
+    assert linked[0]["status"] == "TODO"
+
+    # Cocher 1 étape -> +1 done sur ECO (+2 total), puis tout cocher -> +2 done & tâche DONE
+    client.post(f"/api/agenda/events/{r_eco['id']}/checklist", json={"action": "toggle", "item_id": "c1"})
+    v1 = client.get("/api/agenda?start=2026-12-07&end=2026-12-14").json()
+    eco_prog1 = next(p for p in v1["subject_progress"] if p["key"] == "ECO")
+    assert eco_prog1["done_items"] == base_eco["done_items"] + 1
+    assert eco_prog1["total_items"] == base_eco["total_items"] + 2
+
+    client.post(f"/api/agenda/events/{r_eco['id']}/checklist", json={"action": "toggle", "item_id": "c2"})
+    v2 = client.get("/api/agenda?start=2026-12-07&end=2026-12-14").json()
+    eco_prog2 = next(p for p in v2["subject_progress"] if p["key"] == "ECO")
+    assert eco_prog2["done_items"] == base_eco["done_items"] + 2
+    assert eco_prog2["sessions_done"] == base_eco["sessions_done"] + 1
+
+    tasks2 = client.get("/api/perso/tasks").json()
+    assert any(t.get("agenda_event_id") == r_eco["id"] and t["status"] == "DONE" for t in tasks2["done"])
+
+    # Cocher / rouvrir côté To-do répercute côté Agenda
+    client.post(f"/api/perso/tasks/{task_id}/status", json={"status": "TODO"})
+    v3 = client.get("/api/agenda?start=2026-12-07&end=2026-12-14").json()
+    ev_after = next(e for e in v3["events"] if e["id"] == r_eco["id"])
+    assert ev_after["status"] == "PLANNED"
+
+    # Synchronisation automatique dans perso_goals
+    goals = client.get("/api/perso/goals").json()["goals"]
+    assert any(g.get("source_ref") == "edhec:goal:FAV" and g["target_value"] == float(base_fav["total_items"] + 1) for g in goals)
+
+    # Suppression de l'événement supprime aussi la tâche liée
+    client.delete(f"/api/agenda/events/{r_eco['id']}")
+    tasks3 = client.get("/api/perso/tasks").json()
+    all_t3 = tasks3["inbox"] + tasks3["done"] + [x for q in tasks3["quadrants"].values() for x in q]
+    assert not any(t.get("agenda_event_id") == r_eco["id"] for t in all_t3)
