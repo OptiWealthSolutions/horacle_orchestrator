@@ -186,3 +186,26 @@ def articles_csv(hours: int = CATALOG_HOURS, min_score: float | None = None, typ
                   params={**_catalog_params(hours, min_score, types, zone, collapse), "format": "csv"})
     r.raise_for_status()
     return {"ok": True, "csv": r.text, "rows": max(0, r.text.count("\n") - 1)}
+
+
+@safe
+def search(q: str = "", days: int = 30, limit: int = 25) -> dict:
+    """Recherche d'articles (`/mcp/papers_search`) pour la palette des cartes causales : réf, titre, source, date, lien."""
+    params = {"horizon_days": max(1, min(int(days), 365)), "sort": "date" if not q else "impact",
+              "limit": max(1, min(int(limit), 60))}
+    if q.strip():
+        params["q"] = q.strip()[:200]
+    d = _get("/mcp/papers_search", **params)
+    papers = d.get("papers", []) if isinstance(d, dict) else d
+    return {"ok": True, "papers": [{"ref": p.get("ref"), "title": p.get("title"), "source": p.get("source"),
+                                    "url": p.get("source_url"), "published": p.get("published_date"),
+                                    "zones": p.get("area") or [], "impact": p.get("impact_score"),
+                                    "depth": p.get("content_depth")} for p in papers or []]}
+
+
+@safe
+def cite(ref: str) -> dict:
+    """Fiche d'un article (`/mcp/cite`) : titre, source, date, lien d'origine. Sert à résoudre une source RP-xxxxxxxx."""
+    d = _get("/mcp/cite", paper_id=ref)
+    return {"ok": True, "ref": d.get("ref") or ref, "title": d.get("title"), "url": d.get("url"),
+            "source": d.get("source"), "published": d.get("published_date")}

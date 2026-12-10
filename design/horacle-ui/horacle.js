@@ -57,19 +57,17 @@
   };
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
-    { id: "macro", label: "Macro", ports: ["8000"], children: [
-      { id: "desk", label: "Desk", sub: "plan du jour, zones", hash: "macro/desk" },
-      { id: "theses", label: "Thèses", sub: "macro et tickers", hash: "macro/theses" },
-      { id: "daily", label: "Daily", sub: "note du jour", hash: "macro/daily" },
-      { id: "weekly", label: "Weekly", sub: "note de la semaine", hash: "macro/weekly" },
-      { id: "bilan", label: "Bilan", sub: "analyses jugées à terme", hash: "macro/bilan" },
-    ], apps: [{ id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] }] },
-    { id: "recherche", label: "Recherche", ports: ["3001", "8001"], children: [
-      { id: "veille", label: "Temps réel", sub: "squawk, calendrier", hash: "recherche/veille" },
-      { id: "alertes", label: "Alertes", sub: "boîte d'alertes", hash: "recherche/alertes" },
-      { id: "research", label: "Research Platform", sub: "articles, banques centrales", hash: "recherche/research" },
-    ], apps: [{ id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] }] },
+    { id: "macro", label: "Macro Research", ports: ["8000", "3001", "8001"], children: [
+      { id: "theses", label: "Thèses", sub: "chaînes causales, tickers", hash: "macro/theses" },
+      { id: "analyses", label: "Analyses", sub: "routine du matin, daily, weekly", hash: "macro/analyses" },
+      { id: "recherche", label: "Recherche macro", sub: "cartes causales", hash: "macro/recherche" },
+      { id: "news", label: "News & Calendrier", sub: "squawk, alertes, calendrier", hash: "macro/news" },
+    ], apps: [
+      { id: "hub", label: "Horacle Hub", sub: ":8000 ↗", url: "http://127.0.0.1:8000/", ports: ["8000"] },
+      { id: "research_app", label: "Research Platform", sub: ":3001 ↗", url: "http://127.0.0.1:3001/", ports: ["3001"] },
+    ] },
     { id: "trading", label: "Trading", children: [
+      { id: "desk", label: "Desk", sub: "positions, ticket, journal", hash: "trading/desk" },
       { id: "track", label: "Comptes live", sub: "MT5 du VPS", hash: "trading/track" },
       { id: "trade_record", label: "Trade Record", sub: "FTMO réels", hash: "trading/trade_record" },
       { id: "fonds_propres", label: "Fonds propres", sub: "paniers", hash: "trading/fonds_propres" },
@@ -101,7 +99,8 @@
   ];
   var GEAR = { id: "reglages", label: "Réglages", hash: "reglages" };
   // Ancres de l'orchestrateur → id d'item ou de sous-item ; les enfants s'ajoutent d'eux-mêmes plus bas.
-  var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "daily", analyses: "theses", guide: "theses", scoreboard: "desk", modeles: "desk",
+  var ALIAS = { "": "overview", overview: "overview", digest: "overview", hub: "macro", hubdaily: "analyses", daily: "analyses", weekly: "analyses",
+    fil: "analyses", bilan: "analyses", guide: "theses", scoreboard: "theses", modeles: "theses", veille: "news", alertes: "news", research: "recherche",
     live: "track", strategies: "edge",
     vps_bridge: "vps", vps_files: "vps", vps_backtest: "vps", vps_offload: "vps", vps_results: "vps",
     reglages: "reglages", systeme: "reglages", general: "reglages", variables: "reglages", surveillance: "reglages",

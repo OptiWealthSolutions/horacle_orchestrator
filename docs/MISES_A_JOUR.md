@@ -6,6 +6,38 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-10
 
+- **B** — **Macro Research : une seule section, quatre onglets, et des cartes causales lisibles par les agents**
+  (`orchestrator/causal_maps.py`, `morning.py`, `store.py`, `bridges/research.py`, `main.py`, `mcp_server.py`,
+  `web/canvas.js`, `web/app.js`, `web/style.css`, `web/index.html`, `design/horacle-ui/horacle.js`,
+  `tests/test_causal_maps.py`). Macro et Recherche fusionnent en **Macro Research** :
+  - Les quatre onglets : Thèses, Analyses, Recherche macro, News & Calendrier.
+  - Le Desk passe dans **Trading › Desk**.
+  - Les anciennes adresses `#recherche/*` et `#macro/desk` redirigent vers les nouvelles.
+
+  **Recherche macro** est un éditeur de cartes causales au format JSON Canvas (variables, instruments, notes,
+  sources Research Platform, images, cadres) :
+  - Chaque flèche porte un signe (+ ou −), un mécanisme, un niveau de preuve (validé, documenté ou hypothèse), des
+    références et un horizon.
+  - Un mode scénario propage un choc le long des chaînes : signes multipliés ; si deux chemins se contredisent,
+    l'instrument est marqué « ambigu » au lieu d'être bloqué par un veto.
+  - API `/api/maps*`, et outils MCP `causal_map_list`, `causal_map_get`, `causal_map_create`, `causal_map_edit` et
+    `causal_map_propagate` : les agents ajoutent des nœuds et des flèches par opérations, sans coordonnées.
+  - Une source `RP-xxxxxxxx` devient un lien d'origine cliquable.
+
+  **Analyses › Ce matin** est la routine du matin :
+  - Lectures obligatoires : l'ING Think FX Daily, puis les 3 meilleurs articles des dernières 24 h.
+  - Mon avis (accord, nuance ou désaccord) sur chaque lecture et sur les idées clés.
+  - Publications fortes, alertes nouvelles, dernier daily, bilan.
+  - API `/api/morning*`, MCP `morning_brief` et `morning_idea_add`.
+
+  **Thèses** :
+  - Les points échus à trancher apparaissent en tête.
+  - Chaque thèse macro montre l'aperçu de sa carte causale, ou un lien pour la tracer.
+  - L'Edge Finder n'apparaît plus qu'en valeur testée, sans veto ni seuil.
+  - Les KPI et les panneaux « Points de suivi ouverts » sont retirés.
+
+  Orchestrator · `feature/macro-research` · Claude.
+
 - **G** — **Serveurs MCP `horacle-hub`, `research-platform` et `capitalis` de nouveau connectés sous Claude Code**
   (`.mcp.json`) : le champ `cwd` n'y est pas appliqué, les modules étaient introuvables ; `PYTHONPATH` ajouté
   au bloc `env` de chacun. Orchestrator · `fix/mcp-pythonpath` · Claude.

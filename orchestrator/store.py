@@ -136,6 +136,58 @@ CREATE TABLE IF NOT EXISTS alerts (
     updated_at REAL
 );
 CREATE INDEX IF NOT EXISTS alerts_status ON alerts(status, created_at);
+-- cartes causales de Macro Research › Recherche macro (orchestrator/causal_maps.py) : JSON Canvas + clé horacle
+CREATE TABLE IF NOT EXISTS causal_maps (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    summary TEXT,
+    thesis TEXT,
+    tags TEXT,
+    doc TEXT NOT NULL,
+    version INTEGER NOT NULL DEFAULT 1,
+    author TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    archived INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS causal_map_versions (
+    map_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    doc TEXT NOT NULL,
+    author TEXT,
+    note TEXT,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (map_id, version)
+);
+-- routine matinale (orchestrator/morning.py) : lectures obligatoires du jour et avis de Léo ; idées clés à trancher
+CREATE TABLE IF NOT EXISTS morning_reads (
+    day TEXT NOT NULL,
+    ref TEXT NOT NULL,
+    slot TEXT NOT NULL,
+    rank INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    source TEXT,
+    url TEXT,
+    published TEXT,
+    zones TEXT,
+    opinion TEXT,
+    stance TEXT,
+    read_at TEXT,
+    updated_at TEXT,
+    PRIMARY KEY (day, ref)
+);
+CREATE TABLE IF NOT EXISTS morning_ideas (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    day TEXT NOT NULL,
+    text TEXT NOT NULL,
+    source TEXT,
+    refs TEXT,
+    stance TEXT,
+    opinion TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT
+);
+CREATE INDEX IF NOT EXISTS morning_ideas_day ON morning_ideas(day);
 -- cours relevés au Hub (barre 1d) pour juger les analyses à leur terme (orchestrator/scorecard.py)
 CREATE TABLE IF NOT EXISTS price_marks (
     instrument TEXT NOT NULL,

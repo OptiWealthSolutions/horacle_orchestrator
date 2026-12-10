@@ -83,7 +83,7 @@ def calendar_items(events: list[dict], expo: dict[str, list[str]], now: float) -
                         f"consensus {e['forecast']:g}{e.get('scale') or ''}{e.get('unit') or ''}" if e.get("forecast") is not None else "",
                         f"précédent {e['previous']:g}{e.get('scale') or ''}{e.get('unit') or ''}" if e.get("previous") is not None else "",
                         f"touche : {', '.join(hit)}" if hit else "aucune position : publication forte") if x),
-                    "href": "#recherche/veille"})
+                    "href": "#macro/news"})
     return out
 
 
@@ -388,7 +388,7 @@ def build(reg: registry.Registry | None = None) -> dict:
     counts = store.alert_counts()
     parts["alertes"] = {"ok": True, "items": [
         {"kind": "alerte", "level": "info", "ts": a.get("ts"), "title": a["title"],
-         "detail": " · ".join(x for x in (a.get("source") or "", ", ".join(a.get("tags") or [])) if x), "href": "#recherche/alertes",
+         "detail": " · ".join(x for x in (a.get("source") or "", ", ".join(a.get("tags") or [])) if x), "href": "#macro/news",
          "id": a["id"], "url": a.get("url")} for a in store.alerts("new", limit=6, days=2)],
         "counts": counts}
     n = sum(len(p["items"]) for k, p in parts.items() if k != "alertes") + counts.get("new", 0)

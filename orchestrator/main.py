@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import json
 import logging
 import os
 import re
@@ -22,6 +23,7 @@ from . import (
     analyses,
     apply_reminder,
     backups,
+    causal_maps,
     changes,
     control,
     digest,
@@ -32,6 +34,7 @@ from . import (
     health,
     learn_hub,
     learning,
+    morning,
     perso,
     refresh,
     registry,
@@ -67,6 +70,7 @@ from .fastjson import FastJSONRoute
 log = logging.getLogger("orchestrator")
 WEB = Path(__file__).resolve().parents[1] / "web"
 REG = registry.load()
+causal_maps.RESOLVER = research.cite  # une source RP-xxxxxxxx d'agent devient un lien cliquable
 SETTINGS_ERRORS = settings.init(REG)  # Réglages › Variables : data/settings.json par-dessus services.toml
 PREVIEW = bool(os.environ.get("HORACLE_PREVIEW"))  # copie de prévisualisation : pas d'actualisation planifiée
 DIGEST_HOUR = 7  # le digest du jour se construit seul à partir de 07:00 (heure locale)
@@ -768,6 +772,168 @@ async def analyses_watch(wid: int, request: Request):
     if status not in store.WATCH_STATUS:
         raise HTTPException(400, f"statut : {', '.join(store.WATCH_STATUS)}")
     return {"ok": True, "watch": store.resolve_watch(wid, status, str(b.get("resolution") or "")[:600] or None)}
+
+
+# ---------------------------------------------------------------- Macro Research › Recherche macro (cartes causales)
+
+
+@app.get("/api/maps/assets/{name}")
+def maps_asset(name: str):
+    p = causal_maps.asset_path(name)
+    if not p:
+        raise HTTPException(404, "image introuvable")
+    return FileResponse(p, headers={"Cache-Control": "max-age=86400"})
+
+
+@app.post("/api/maps/assets")
+async def maps_asset_upload(request: Request, name: str = "image.png"):
+    try:
+        return {"ok": True, "file": causal_maps.save_asset(name, await request.body())}
+    except causal_maps.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/maps")
+def maps_list(q: str = "", thesis: str = "", docs: bool = False):
+    return causal_maps.list_maps(q, thesis, docs)
+
+
+@app.post("/api/maps")
+async def maps_create(request: Request):
+    try:
+        return {"ok": True, "map": causal_maps.save_map(await _json(request))}
+    except causal_maps.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+def _map_or_404(mid: str) -> dict:
+    m = causal_maps.get_map(mid)
+    if not m:
+        raise HTTPException(404, "carte introuvable")
+    return m
+
+
+@app.get("/api/maps/{mid}")
+def maps_get(mid: str, format: str = "json"):
+    m = _map_or_404(mid)
+    if format == "canvas":  # JSON Canvas pur, lisible par Obsidian
+        return Response(json.dumps(m["doc"], ensure_ascii=False, indent=1), media_type="application/json",
+                        headers={"Content-Disposition": f'attachment; filename="{m["id"]}.canvas"'})
+    text = causal_maps.to_text(m["doc"], m["title"], m)
+    if format == "text":
+        return PlainTextResponse(text)
+    return {"ok": True, "map": m, "text": text, "loops": causal_maps.feedback_loops(m["doc"])}
+
+
+@app.put("/api/maps/{mid}")
+async def maps_save(mid: str, request: Request):
+    try:
+        return {"ok": True, "map": causal_maps.save_map(await _json(request), mid)}
+    except KeyError:
+        raise HTTPException(404, "carte introuvable")
+    except causal_maps.ConflictError as e:
+        raise HTTPException(409, str(e))
+    except causal_maps.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/maps/{mid}/edit")
+async def maps_edit(mid: str, request: Request):
+    b = await _json(request)
+    try:
+        return causal_maps.edit(mid, b.get("ops") or [], str(b.get("author") or "agent"), str(b.get("note") or ""),
+                                b.get("version"))
+    except KeyError:
+        raise HTTPException(404, "carte introuvable")
+    except causal_maps.ConflictError as e:
+        raise HTTPException(409, str(e))
+    except causal_maps.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/maps/{mid}/propagate")
+async def maps_propagate(mid: str, request: Request):
+    m = _map_or_404(mid)
+    b = await _json(request)
+    shocks = {}
+    for k, v in (b.get("shocks") or {}).items():
+        n = causal_maps._find(m["doc"], k)
+        if not n:
+            raise HTTPException(400, f"nœud introuvable : {k}")
+        shocks[n["id"]] = 1 if str(v).lower() in ("1", "+1", "+", "up", "hausse") else -1
+    if not shocks:
+        raise HTTPException(400, "shocks : {nœud: up|down}")
+    return {"ok": True, **causal_maps.propagate(m["doc"], shocks)}
+
+
+@app.delete("/api/maps/{mid}")
+def maps_delete(mid: str):
+    if not causal_maps.archive_map(mid):
+        raise HTTPException(404, "carte introuvable")
+    return {"ok": True}
+
+
+@app.get("/api/maps/{mid}/versions")
+def maps_versions(mid: str, version: int | None = None):
+    _map_or_404(mid)
+    if version is not None:
+        d = causal_maps.version_doc(mid, version)
+        if d is None:
+            raise HTTPException(404, "version introuvable")
+        return {"ok": True, "version": version, "doc": d}
+    return {"ok": True, "versions": causal_maps.versions(mid)}
+
+
+@app.get("/api/research/search")
+def research_search(q: str = "", days: int = 30, limit: int = 25):
+    """Articles de la Research Platform pour la palette de la carte (titre, source, date, lien)."""
+    return research.search(q, days, limit)
+
+
+# ---------------------------------------------------------------- routine matinale (Macro Research › Analyses)
+
+
+@app.get("/api/morning")
+def morning_brief(day: str = "", refresh: bool = False):
+    return morning.brief(day or None, refresh)
+
+
+@app.get("/api/morning/days")
+def morning_days():
+    return {"ok": True, "days": morning.days()}
+
+
+@app.post("/api/morning/read")
+async def morning_read(request: Request):
+    b = await _json(request)
+    try:
+        return morning.save_read(str(b.get("day") or morning.today()), str(b.get("ref") or ""),
+                                 str(b.get("opinion") or ""), b.get("stance") or None)
+    except KeyError:
+        raise HTTPException(404, "lecture introuvable")
+    except morning.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/morning/ideas")
+async def morning_idea_add(request: Request):
+    b = await _json(request)
+    try:
+        return morning.add_idea(str(b.get("text") or ""), str(b.get("source") or "agent"), b.get("refs") or [],
+                                b.get("day") or None)
+    except morning.Invalid as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/morning/ideas/{iid}")
+async def morning_idea_judge(iid: int, request: Request):
+    b = await _json(request)
+    try:
+        return morning.judge_idea(iid, str(b.get("stance") or ""), str(b.get("opinion") or ""))
+    except KeyError:
+        raise HTTPException(404, "idée introuvable")
+    except morning.Invalid as e:
+        raise HTTPException(400, str(e))
 
 
 @app.get("/api/research")

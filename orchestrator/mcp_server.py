@@ -502,12 +502,6 @@ def activity_add_rule(
     return r.json()
 
 
-def main() -> None:
-    mcp.run()
-
-
-if __name__ == "__main__":
-    main()
 
 
 @mcp.tool()
@@ -641,3 +635,86 @@ def analysis_scorecard(days: int = 365) -> dict:
 def vps_sentinel() -> dict:
     """Veille Telegram sur les VPS (Honor, OVH) : qui répond au bot quand le Mac est fermé, battements reçus."""
     return _get("/api/vps/sentinel")
+
+# ---------------------------------------------------------------- Macro Research : cartes causales, routine matinale
+
+_OPS_DOC = """
+    Opérations (aucune coordonnée à fournir, la carte se place seule) :
+    {"op": "add_node", "label": "Taux 2 ans US", "kind": "variable"|"instrument"|"note", "state": "up"|"down"|"flat",
+     "near": "<nœud voisin>", "id": "<optionnel>"} ; une source : {"op": "add_node", "url": "RP-xxxxxxxx" | "https://…" |
+     "#macro/theses/EURUSD", "title": "…"} ;
+    {"op": "add_edge", "from": "<id ou libellé exact>", "to": "…", "sign": "+"|"-", "mechanism": "le canal en mots",
+     "proof": "valide"|"documente"|"hypothese", "refs": ["RP-…", "model:EF", "model:M3v4"], "horizon": "1-3 mois"}
+     (sans "sign" : simple renvoi, par ex. d'une source vers la variable qu'elle documente) ;
+    {"op": "update_node", "id": "…", "label"|"state"|"kind"|"text"|"title": …} ;
+    {"op": "update_edge", "id": "…" ou "from"+"to", "sign"|"mechanism"|"proof"|"refs"|"horizon": …} ;
+    {"op": "remove", "id": "<nœud ou flèche>"}.
+    Preuve : "valide" seulement pour EF v2.1/DV3 (biais FX 21 j) et M3 v4 (repricing des 2 ans) ; "documente" = un
+    mécanisme écrit par une source T1 ou une recherche signée lue en texte intégral ; sinon "hypothese"."""
+
+
+@mcp.tool()
+def causal_map_list(q: str = "", thesis: str = "") -> dict:
+    """Cartes causales de Macro Research › Recherche macro (les schémas « si X monte, alors… » de Léo) : titre,
+    thèse liée, nombre de nœuds et de flèches causales. `q` filtre le texte, `thesis` l'instrument ou le sujet."""
+    return _get("/api/maps", q=q, thesis=thesis)
+
+
+@mcp.tool()
+def causal_map_get(map_id: str) -> dict:
+    """Une carte causale : `text` est sa lecture pour un LLM (variables et leur état, liens signés avec mécanisme,
+    preuve et références, sources, notes, boucles de rétroaction) ; `map.doc` est le JSON Canvas complet (ids des
+    nœuds et flèches, à réutiliser dans causal_map_edit). À lire avant de rédiger une thèse ou un daily."""
+    return _get(f"/api/maps/{map_id}")
+
+
+@mcp.tool(description=(
+    "Crée une carte causale puis lui applique `ops`. `thesis` : instrument (EURUSD) ou sujet de thèse macro auquel "
+    "la carte se rattache." + _OPS_DOC))
+def causal_map_create(title: str, summary: str = "", thesis: str = "", ops: list[dict] | None = None,
+                      author: str = "agent") -> dict:
+    r = _send("/api/maps", {"title": title, "summary": summary, "thesis": thesis, "author": author,
+                            "doc": {"nodes": [], "edges": []}})
+    if not r.get("ok") or not ops:
+        return r
+    return _send(f"/api/maps/{r['map']['id']}/edit", {"ops": ops, "author": author, "note": "création"})
+
+
+@mcp.tool(description=(
+    "Modifie une carte causale par opérations, en une nouvelle version (Léo voit l'historique et peut revenir en "
+    "arrière)." + _OPS_DOC))
+def causal_map_edit(map_id: str, ops: list[dict], note: str = "", author: str = "agent") -> dict:
+    return _send(f"/api/maps/{map_id}/edit", {"ops": ops, "note": note, "author": author})
+
+
+@mcp.tool()
+def causal_map_propagate(map_id: str, shocks: dict[str, str]) -> dict:
+    """Scénario « si… alors… » : `shocks` = {nœud (id ou libellé): "up"|"down"}. Renvoie pour chaque nœud atteint sa
+    direction (up, down, ou ambigu si des chemins de signes opposés s'affrontent), le nombre de chemins de chaque
+    côté, la preuve la plus forte de chaque camp et les chemins eux-mêmes (maillon le plus faible = force du chemin).
+    `instruments` isole les nœuds instruments. Un « ambigu » se lit et s'explique, il ne se tranche pas par un veto."""
+    return _send(f"/api/maps/{map_id}/propagate", {"shocks": shocks})
+
+
+@mcp.tool()
+def morning_brief(day: str = "") -> dict:
+    """Routine matinale de Léo (Macro Research › Analyses) : ING Think FX Daily et trois meilleurs articles du jour,
+    avec son avis (accord / nuance / désaccord + pourquoi), et les idées clés qu'il a tranchées. À lire AVANT tout
+    daily ou weekly : l'analyse part de ses avis et dit explicitement où elle s'en écarte. `complete` faux = Léo n'a
+    pas fini : le dire, ne pas écrire le daily à sa place."""
+    return _get("/api/morning", day=day)
+
+
+@mcp.tool()
+def morning_idea_add(text: str, refs: list[str] | None = None, source: str = "agent") -> dict:
+    """Propose à Léo une idée clé du jour à trancher (une phrase affirmative et falsifiable, références RP-… à
+    l'appui). Il y répond accord / nuance / désaccord dans Macro Research › Analyses."""
+    return _send("/api/morning/ideas", {"text": text, "refs": refs or [], "source": source})
+
+
+def main() -> None:
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

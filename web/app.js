@@ -6,22 +6,21 @@
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
   { id: "overview", label: "Dashboard", scene: "overview" },
-  { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk du jour avec les zones, thèses, daily et weekly macro" },
-  { id: "recherche", label: "Recherche", tabs: ["veille", "alertes", "research"], scene: "research", sub: "annonces et calendrier en temps réel, boîte d'alertes, Research Platform : articles, banques centrales, arXiv" },
-  { id: "trading", label: "Trading", tabs: ["track", "trade_record", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, trade record FTMO réels, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
+  { id: "macro", label: "Macro Research", parts: ["hub"], scene: "macro", sub: "thèses, analyses et routine du matin, cartes causales de recherche, news et calendrier" },
+  { id: "trading", label: "Trading", tabs: ["desk", "track", "trade_record", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "desk d'exécution, comptes live, trade record FTMO réels, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["agenda", "taches", "objectifs", "activity", "apply"], scene: "apply", sub: "agenda et révisions, tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
   { id: "learning", label: "Learning", tabs: ["apprendre", "polyglot"], scene: "learning", sub: "hub d'apprentissage d'une idée (plan, ressources, questions, cartes), PolyGlot FR→EN/ES" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
-const PART_TITLE = { veille: "Temps réel", alertes: "Alertes", alert_rules: "Alertes", research: "Research Platform", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", trade_record: "Trade Record", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
+const PART_TITLE = { desk: "Desk", alert_rules: "Alertes", portefeuille: "Portefeuille", edge: "Alpha & OOS", capitalis: "Capitalis", equity: "Analyses", doctrine_invest: "Doctrine", track: "Comptes live", trade_record: "Trade Record", fonds_propres: "Fonds propres", thanos: "Thanos", proplab: "PropFirm Lab",
   vps: "VPS & backtests", vps_bridge: "Connexion", vps_files: "Fichiers", vps_backtest: "Backtest MT5", vps_offload: "Tâches déléguées", vps_results: "Résultats",
   agenda: "Agenda", taches: "Tâches", objectifs: "Objectifs", activity: "Productivité", os: "Horacle OS", apply: "Apply Tracker", apprendre: "Apprendre", polyglot: "PolyGlot",
   general: "Général", variables: "Variables", surveillance: "Surveillance", code: "Code et branches", journal: "Actions, logs et sauvegardes" };
 const VPS_TABS = ["vps_bridge", "vps_files", "vps_backtest", "vps_offload", "vps_results"];
 // Anciennes adresses (#live, #strategies, #systeme, #vps/vps_results, #journal…) → nouvelle section/onglet
-const SEC_LEGACY = { live: "trading", strategies: "trading", systeme: "reglages", vps: "trading" };
+const SEC_LEGACY = { live: "trading", strategies: "trading", systeme: "reglages", vps: "trading", recherche: "macro" };
 const PART_LEGACY = { journal: "surveillance" };
 for (const v of VPS_TABS) PART_LEGACY[v] = "vps";
 const ALIAS = {};
@@ -29,6 +28,8 @@ for (const sec of SECTIONS) for (const part of (sec.tabs || sec.parts || [])) AL
 const sectionOf = (pid) => {
   const sec = SECTIONS.find((x) => (x.tabs || x.parts || []).includes(pid));
   const list = sec ? (sec.tabs || sec.parts || []) : [];
+  if (!sec && pid === "research") return "macro/research";  // fiche Research Platform, rangée sous Macro Research
+  if (!sec && pid === "hub") return "macro/theses";
   return sec ? (list.length > 1 ? `${sec.id}/${pid}` : sec.id) : "overview";
 };
 // Destination d'une tuile = celle de la barre : l'application elle-même (Stratégies, PropFirm, Recherche)
@@ -78,7 +79,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
 const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
-const API_NOCACHE = /^\/api\/(agenda|perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
+const API_NOCACHE = /^\/api\/(maps|morning|agenda|perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
 async function apiFetch(path, opts) {
@@ -770,7 +771,7 @@ const dgAnalysis = (a) => {
 };
 
 const dgNews = (n) => {
-  if (!n || !n.ok) return dgCard("Publications clés · macro", failed(n || {}, "Research Platform"), { footHref: "#recherche", footLabel: "Recherche →" });
+  if (!n || !n.ok) return dgCard("Publications clés · macro", failed(n || {}, "Research Platform"), { footHref: "#macro/analyses", footLabel: "Ce matin →" });
   const papers = (n.papers || []).slice(0, 5);
   const body = papers.length
     ? `<ol class="news dg-news">${papers.map((p) => `<li>
@@ -783,13 +784,13 @@ const dgNews = (n) => {
   return dgCard("Publications clés · macro", body, {
     meta: `<span>${n.mode === "impact" ? "top impact · 24 h" : "dernières 48 h"}</span>`,
     footLeft: `${int(papers.length)} publication(s) sélectionnée(s)`,
-    footHref: "#recherche",
-    footLabel: "Recherche →",
+    footHref: "#macro/analyses",
+    footLabel: "Ce matin →",
   });
 };
 
 const dgCalendar = (c) => {
-  if (!c || !c.ok) return dgCard("Agenda macro · fort impact", failed(c || {}, "Calendrier économique"), { footHref: "#recherche/veille", footLabel: "Veille →" });
+  if (!c || !c.ok) return dgCard("Agenda macro · fort impact", failed(c || {}, "Calendrier économique"), { footHref: "#macro/news", footLabel: "News →" });
   const now = Date.now() / 1000;
   const evs = (c.events || []).slice(0, 6);
   const when = (e) => {
@@ -817,7 +818,7 @@ const dgCalendar = (c) => {
   return dgCard("Agenda macro · fort impact", body, {
     meta: `<span>${int(c.n_upcoming ?? evs.length)} à venir</span>`,
     footLeft: "Catalyseurs TradingView (impact fort)",
-    footHref: "#recherche/veille",
+    footHref: "#macro/news",
     footLabel: "Calendrier →",
   });
 };
@@ -1590,10 +1591,15 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["desk", "Desk"], ["theses", "Thèses"], ["daily", "Daily macro"], ["weekly", "Weekly macro"], ["bilan", "Bilan"]];
+const MACRO_TABS = [["theses", "Thèses"], ["analyses", "Analyses"], ["recherche", "Recherche macro"], ["news", "News & Calendrier"]];
+// sous-pages de l'onglet Analyses (barre secondaire) : routine du matin, daily, weekly, fil des analyses, bilan
+const MR_SEG = [["analyses", "Ce matin"], ["daily", "Daily"], ["weekly", "Weekly"], ["fil", "Fil des analyses"], ["bilan", "Bilan"]];
 // rapport du Hub rangé sous Daily macro ; fil des analyses et guide de lecture rangés sous Thèses (vue unique)
 // le scoreboard vit dans le desk (rail « Zones monétaires ») ; le détail des modèles reste sous #macro/modeles
-const MACRO_HIDDEN = { hubdaily: "daily", analyses: "theses", guide: "theses", modeles: "desk", scoreboard: "desk" };
+const MACRO_HIDDEN = { hubdaily: "analyses", daily: "analyses", weekly: "analyses", fil: "analyses", bilan: "analyses",
+  guide: "theses", modeles: "theses", research: "recherche" };
+// anciennes adresses de l'onglet Recherche (#recherche/veille…) et du Desk, passé dans Trading
+const MACRO_LEGACY = { veille: "news", alertes: "news", scoreboard: "theses" };
 
 function efTable(ef) {
   const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
@@ -2379,12 +2385,8 @@ async function analysesView(el, nav, selId) {
   const instruments = [...new Set(all.map((a) => a.instrument).filter(Boolean))].sort();
   const body = $("#v-body", el);
   if (!body) return;
-  body.innerHTML = `${nav(`<a class="muted" href="#macro/theses">← vue des thèses</a> <a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine d'analyse</a>`)}<div class="subtab-body thx">
+  body.innerHTML = `${nav(`<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine d'analyse</a>`)}<div class="subtab-body thx">
     ${list.ok === false ? failed(list, "Analyses") : ""}
-    ${kpis([["Analyses (12 mois)", int(rows.length), instr ? esc(pairTxt(instr)) : "tous instruments"],
-      ["Décisions prendre", int(rows.filter((a) => a.decision === "PRENDRE").length), "", "pos"],
-      ["Points de suivi ouverts", int(watch.length), "à revoir à la prochaine analyse"],
-      ["Arrivés à échéance", int(due.length), due.length ? "à trancher maintenant" : "rien d'échu", due.length ? "warn" : ""]], "kpi-grid-4")}
     <div class="an-filter"><a class="${instr ? "" : "on"}" data-act="an-instr" data-instr="">tous</a>${instruments.map((i) => `<a class="${i === instr ? "on" : ""}" data-act="an-instr" data-instr="${esc(i)}">${esc(pairTxt(i))}</a>`).join("")}</div>
     ${rows.length || sel ? `<div class="an-grid">
       <div>${card("Fil des analyses", anList(rows, sel ? sel.analysis.id : null), { tag: "plus récentes d'abord · « depuis » = mouvement signé par le sens" })}
@@ -2422,10 +2424,7 @@ function macroPosition(p) {
     { tag: `${int(p.days)} j · ${int(active.length)} active${active.length > 1 ? "s" : ""}` })}
     ${dropped.length ? `<details class="tp-fold"><summary><b>Analyses écartées</b><span class="muted">${int(dropped.length)} · hors suivi actif (${int(p.days)} j)</span></summary>
       <div class="tp-fold-body"><div class="card">${table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], dropped.map(rowHtml))}</div></div></details>` : ""}
-    ${card("Points de suivi ouverts", table(["Point de suivi", "Échéance"], (p.watch || []).map((w) => `<tr>
-      <td>${esc(w.text)}<div class="meta">${esc([w.instrument ? pairTxt(w.instrument) : w.subject || "daily", w.kind].filter(Boolean).join(" · "))}</div></td>
-      <td class="nowrap ${w.due && w.due <= today ? "warn" : "muted"}">${esc(w.due || "—")}</td></tr>`), "Aucun point de suivi ouvert."),
-      { tag: `${int((p.watch || []).length)} ouverts · ${int((p.due || []).length)} échus · à trancher dans Analyses` })}`;
+    ${(p.due || []).length ? card("À trancher", anWatchTable(p.due), { tag: `${int(p.due.length)} échu${p.due.length > 1 ? "s" : ""} · confirmé, infirmé ou caduc` }) : ""}`;
 }
 
 function macroDoc(n, kind) {
@@ -2453,7 +2452,7 @@ async function macroNoteView(el, nav, kind, selId) {
   const csv = `/api/research/articles?hours=${M.hours}&format=csv`;
   const right = `${hist.length > 1 ? `<select class="dm-date" aria-label="Note affichée">${opts}</select>` : ""}
     <a class="muted" href="${csv}" title="catalogue Research Platform : rang, score, type, zones, accès, titre, url">articles ${int(M.hours)} h (CSV)</a>
-    ${kind === "daily" ? '<a class="muted" href="#macro/hubdaily">rapport du Hub</a>' : ""}`;
+`;
   const late = kind === "daily" && d.late_days > 0 && !selId
     ? `<div class="note note-warn">Dernier daily rédigé ${esc(longDay(hist[0].day))} : ${int(d.late_days)} jour${d.late_days > 1 ? "s" : ""} de retard. La tâche planifiée le rédige les jours ouvrés, Mac allumé ; sinon le demander à un agent (doctrine §14).</div>` : "";
   body.innerHTML = `${nav(right)}<div class="subtab-body">
@@ -2575,9 +2574,7 @@ const tbRead = (ok, label, title) => `<span class="rd ${ok === true ? "yes" : ok
 function tbReads(r, sig) {
   const macro = r.macro.length ? [...new Set(r.macro.map((m) => m.via))].join(", ") : "";
   return `<div class="rds">${tbRead(r.reads.macro, "macro", macro ? `thèse macro via ${macro}` : "aucune thèse macro ne l'exprime")}
-    ${tbRead(r.reads.edge_finder, `EF ${r.ef_score == null ? "—" : signed(r.ef_score, 0)}`, `score Edge Finder du Hub (${sig.edge_finder_asof || "date inconnue"}) : d'accord si son signe va dans le sens`)}
-    ${tbRead(r.reads.retail, `foule ${r.crowd_in_dir == null ? "—" : `${num(r.crowd_in_dir, 0)} %`}`, `part de la foule retail dans notre sens (${sig.retail_source || "Hub"}, ${sig.retail_asof || "date inconnue"}) : d'accord sous 50 %, CONTRE à partir de ${num(sig.retail_max_pct, 0)} %`)}
-    ${r.crowd_block ? '<b class="neg">contre</b>' : ""}</div>`;
+    ${tbRead(null, `EF ${r.ef_score == null ? "—" : signed(r.ef_score, 0)}`, `Edge Finder v2.1 (${sig.edge_finder_asof || "date inconnue"}) : biais relatif à 21 jours, seul modèle à l'edge mesuré (Sharpe 0,82, t ≈ 3 avec coûts). Information, ni veto ni seuil.`)}</div>`;
 }
 const tbHref = (r) => (r.analysis ? `#macro/analyses/${int(r.analysis.id)}` : r.macro.length ? `#macro/theses/${encodeURIComponent(r.macro[0].subject)}` : "");
 function tbTable(rows, sig) {
@@ -2599,9 +2596,9 @@ function tbTable(rows, sig) {
 function tbExpressions(t, rows) {
   const mine = rows.filter((r) => r.macro.some((m) => m.subject === t.subject));
   if (!mine.length) return '<div class="empty">Aucune expression : la thèse ne dit pas encore par quel ticker elle passerait.</div>';
-  return `<div class="tb-ex">${mine.map((r) => `<a href="${tbHref(r) || "#"}" class="tb-ex-i ${r.reads.edge_finder === false || r.reads.retail === false ? "mixed" : ""}">
+  return `<div class="tb-ex">${mine.map((r) => `<a href="${tbHref(r) || "#"}" class="tb-ex-i">
     <span class="tb-ex-r">${int(r.rank)}</span><b>${esc(pairTxt(r.instrument))}</b>${r.direction ? dirBadge(r.direction) : ""}<span class="badge ${TB_STAGE[r.stage] || ""}">${esc(r.stage_label)}</span>
-    <i>${int(r.agree)}/${int(r.against)}</i></a>`).join("")}</div>`;
+    </a>`).join("")}</div>`;
 }
 const TB_HOWTO = [
   ["1", "La question", "Une thèse macro pose une question fermée et datée sur l'économie ou une banque centrale, avec une mesure suivie et ce qui l'invaliderait."],
@@ -2644,7 +2641,16 @@ function tbToday(mine) {
   if (mine.length) return `<b>Rien à jouer.</b> Aucun ticker ne passe le filtre ; la thèse se suit par sa mesure.`;
   return `<b>Aucun ticker désigné.</b> La thèse doit dire par quel instrument elle passerait.`;
 }
-function tbMacroBlock(t, rows, sig) {
+function tbMap(t, mine, maps) {
+  const keys = new Set([t.subject, ...mine.map((r) => r.instrument)].filter(Boolean).map((x) => String(x).toUpperCase()));
+  const m = (maps || []).find((x) => x.thesis && keys.has(String(x.thesis).toUpperCase()));
+  if (!m) return `<div class="tp-map"><a class="btn btn-ghost btn-sm" href="#macro/recherche/new?thesis=${encodeURIComponent(t.subject)}">Tracer la chaîne causale</a>
+    <span class="muted">Aucune carte ne porte cette thèse : moteur → canaux → instrument, flèches signées, preuve par flèche.</span></div>`;
+  const prev = window.HoMap ? window.HoMap.preview(m.doc, 260, 120) : "";
+  return `<div class="tp-map"><a href="#macro/recherche/${encodeURIComponent(m.id)}" title="ouvrir la carte">${prev}</a>
+    <span class="muted"><a href="#macro/recherche/${encodeURIComponent(m.id)}"><b>${esc(m.title)}</b></a><br>${int(m.counts.causal)} liens causaux · v${int(m.version)} · ${esc((m.updated_at || "").slice(0, 10))}</span></div>`;
+}
+function tbMacroBlock(t, rows, sig, maps) {
   const m = t.macro || {};
   const mine = rows.filter((r) => r.macro.some((x) => x.subject === t.subject));
   return `<article class="tp-block">
@@ -2654,6 +2660,7 @@ function tbMacroBlock(t, rows, sig) {
       ${mtMeasure(m)}
       ${t.verdict ? `<p class="tp-txt"><span>Notre lecture</span>${mdInline(t.verdict)}</p>` : ""}
       ${m.invalidation ? `<p class="tp-txt"><span>Ce qui l'invalide</span>${esc(m.invalidation)}</p>` : ""}
+      ${tbMap(t, mine, maps)}
       <div class="mt-foot"><span>ouverte ${esc(m.opened || t.day)}</span><span class="${t.horizon_passed ? "warn" : ""}">échéance ${esc(t.horizon_date || "—")}${t.horizon_passed ? " dépassée" : ""}</span>
         <span>conviction ${esc(t.conviction || "—")}</span><span><b class="pos">${int(t.pro_count)}+</b> / <b class="neg">${int(t.con_count)}−</b> preuves</span></div>
     </div>
@@ -2665,43 +2672,27 @@ function tbMacroBlock(t, rows, sig) {
 }
 
 async function thesesBoard(body, nav, right, macroRows, bind) {
-  body.innerHTML = `${nav(right)}<div class="subtab-body"><div class="skeleton">Classement des thèses…</div></div>`;
-  const b = await api("/api/theses/board");
+  body.innerHTML = `${nav(right)}<div class="subtab-body"><div class="skeleton">Lecture des thèses…</div></div>`;
+  const [b, mp] = await Promise.all([api("/api/theses/board"), apiFetch("/api/maps?docs=1").catch(() => ({ maps: [] }))]);
   if (!body.isConnected) return;
-  const rows = b.rows || [], sig = b.signals || {}, c = b.counts || {}, err = b.errors || {};
+  const rows = b.rows || [], sig = b.signals || {}, err = b.errors || {}, maps = mp.maps || [];
   const open = macroRows.filter((t) => (t.macro || {}).status === "ouverte"), done = macroRows.filter((t) => !open.includes(t));
-  const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
-  const orphans = rows.filter((r) => !r.macro.length);
-  const activeOrphans = orphans.filter((r) => r.stage !== "ECARTEE");
-  const rejectedOrphans = orphans.filter((r) => r.stage === "ECARTEE");
+  const activeOrphans = rows.filter((r) => !r.macro.length && r.stage !== "ECARTEE");
   const H = b.hub || {}, T = H.theses || [];
-  const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status)), past = T.filter((t) => !live.includes(t));
+  const live = T.filter((t) => ["EN_COURS", "EN_ATTENTE"].includes(t.status));
   const due = b.watch_due || [];
   const fold = (title, sub, inner) => `<details class="tp-fold"><summary><b>${esc(title)}</b><span class="muted">${sub}</span></summary><div class="tp-fold-body">${inner}</div></details>`;
-  body.innerHTML = `${nav(`${right} <a class="muted" href="#macro/analyses">fil des analyses</a>`)}<div class="subtab-body thx">
+  body.innerHTML = `${nav(`${right} <a class="muted" href="#macro/fil">fil des analyses</a>`)}<div class="subtab-body thx">
     ${b.ok === false ? failed(b, "Thèses") : ""}
-    ${Object.entries(err).map(([k, v]) => `<div class="note note-warn">${esc({ edge_finder: "Edge Finder", retail: "Foule retail", hub_theses: "Thèses du Hub" }[k] || k)} indisponible : ${esc(v)}. Le classement ignore cette lecture.</div>`).join("")}
-    ${kpis([["Thèses macro ouvertes", int(open.length), `${int(closed)} close${closed > 1 ? "s" : ""}${closed ? ` · ${int(won)} gagnée${won > 1 ? "s" : ""}` : ""}`],
-      ["À jouer · en attente", `${int(c.PRENDRE || 0)} · ${int(c.ATTENDRE || 0)}`, "tickers prêts ou guettés", c.PRENDRE ? "pos" : ""],
-      ["À analyser", int(c.A_ANALYSER || 0), "désignés par une thèse, sans analyse", c.A_ANALYSER ? "ink" : ""],
-      ["Points échus", int(due.length), due.length ? "à trancher, en bas de page" : "rien d'échu", due.length ? "warn" : ""]])}
-    <div class="block-head"><h3>Nos thèses et comment en tirer profit</h3><span class="muted">une thèse macro, les tickers qui l'expriment, ce qu'on fait de chacun</span></div>
-    ${open.length ? open.map((t) => tbMacroBlock(t, rows, sig)).join("") : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée du daily (« la BCE de mars est surpricée ») devient une thèse macro :
-      <span class="mono">analysis_save</span> avec kind <span class="mono">these_macro</span>, un sujet, une question, une mesure et une invalidation.</div></div>`}
-    ${activeOrphans.length ? `<div class="block-head"><h3>Tickers sans thèse macro</h3><span class="muted">analyses ou thèses du Hub actives qui ne se rattachent à aucune question macro</span></div>
+    ${Object.entries(err).filter(([k]) => k !== "retail").map(([k, v]) => `<div class="note note-warn">${esc({ edge_finder: "Edge Finder", hub_theses: "Thèses du Hub" }[k] || k)} indisponible : ${esc(v)}.</div>`).join("")}
+    ${due.length ? card("À trancher aujourd'hui", anWatchTable(due.slice(0, 5)) + (due.length > 5
+        ? `<details class="tp-fold"><summary><b>${int(due.length - 5)} autres</b><span class="muted">les plus anciens d'abord</span></summary><div class="tp-fold-body">${anWatchTable(due.slice(5))}</div></details>` : ""), { tag: `${int(due.length)} point${due.length > 1 ? "s" : ""} arrivé${due.length > 1 ? "s" : ""} à échéance · confirmé, infirmé ou caduc` }) : ""}
+    ${open.length ? open.map((t) => tbMacroBlock(t, rows, sig, maps)).join("") : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée tracée dans
+      <a href="#macro/recherche">Recherche macro</a> devient une thèse macro : <span class="mono">analysis_save</span> avec kind <span class="mono">these_macro</span>, une question, une mesure, une invalidation.</div></div>`}
+    ${activeOrphans.length ? `<div class="block-head"><h3>Tickers sans thèse macro</h3><span class="muted">analyses actives qui ne se rattachent à aucune question macro</span></div>
       <div class="card tp-orph">${activeOrphans.map((r) => tbTicker(r, sig)).join("")}</div>` : ""}
-    <div class="tp-folds">
-      ${due.length ? fold("Points échus, à trancher", `${int(due.length)} · confirmé, infirmé ou caduc`, `<div class="card">${anWatchTable(due)}</div>`) : ""}
-      ${rejectedOrphans.length ? fold("Tickers écartés sans thèse macro", `${int(rejectedOrphans.length)} · hors suivi actif (${int(b.days || 30)} j)`, `<div class="card tp-orph">${rejectedOrphans.map((r) => tbTicker(r, sig)).join("")}</div>`) : ""}
-      ${fold("Classement complet", `${int(rows.length)} tickers · étape, puis accords entre thèse, Edge Finder et foule (doctrine §16)`, card("Opportunités classées", tbTable(rows, sig), { tag: `lectures du Hub du ${esc((sig.edge_finder_asof || "").slice(0, 16).replace("T", " ") || "—")}` }))}
-      ${fold("Thèses du Hub", `${int(live.length)} active${live.length > 1 ? "s" : ""} · ${int(past.length)} close${past.length > 1 ? "s" : ""}`, H.ok === false ? '<div class="note note-bad">Thèses du Hub indisponibles.</div>'
-        : `${live.length ? `<div class="th-grid">${live.map(thesisCard).join("")}</div>` : '<div class="card"><div class="empty">Aucune thèse active dans le Hub.</div></div>'}
-        ${past.length ? `<div class="card">${table(["Paire", "Thèse du Hub close", "Statut", ">Entrée", ">Stop", ">Objectif", "Ouverte"], past.map((t) => `<tr><td class="nowrap"><b>${esc(t.ticker)}</b></td>
-          <td>${esc(t.title)}</td><td><span class="badge ${(TH_STATUS[t.status] || [])[1] || ""}">${esc((TH_STATUS[t.status] || [t.status])[0])}</span></td>
-          <td class="r">${px(t.entry_price)}</td><td class="r">${px(t.invalidation_price)}</td><td class="r">${px(t.target_price)}</td><td class="nowrap muted">${esc(day(t.created_at))}</td></tr>`))}</div>` : ""}`)}
-      ${done.length ? fold("Thèses macro closes et écartées", `${int(done.length)} · figées, perdues comme gagnées`, `<div class="mt-grid">${done.map((t) => mtCard(t)).join("")}</div>`) : ""}
-      ${fold("Comment lire cette page", "question, expressions, classement, desk", `<div class="tb-howto">${TB_HOWTO.map(([n, h, t]) => `<div><b>${n}</b><span>${esc(h)}</span><p>${esc(t)}</p></div>`).join("")}</div>`)}
-    </div>
+    ${live.length ? `<div class="block-head"><h3>Thèses du Hub en cours</h3></div><div class="th-grid">${live.map(thesisCard).join("")}</div>` : ""}
+    ${done.length ? `<div class="tp-folds">${fold("Thèses macro closes et écartées", `${int(done.length)} · figées, perdues comme gagnées`, `<div class="mt-grid">${done.map((t) => mtCard(t)).join("")}</div>`)}</div>` : ""}
   </div>`;
   bind();
 }
@@ -2716,20 +2707,30 @@ async function macroGuideView(el, nav) {
 }
 
 VIEWS.hub = async (el, { refresh = false } = {}) => {
-  let sub = (location.hash.slice(1).split("/")[1] || "");
-  if (sub === "scoreboard") sub = "desk";  // ancienne adresse
-  const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "desk");
-  S.macroTab = tab === "modeles" ? "desk" : tab;
+  const raw = location.hash.slice(1).split("/");
+  let sub = raw[1] || "";
+  if (raw[0] === "recherche") sub = MACRO_LEGACY[sub] || (sub === "research" ? "research" : "news");
+  sub = MACRO_LEGACY[sub] || sub;
+  if (sub === "desk") { location.replace("#trading/desk"); return; }
+  // #macro/analyses/<id> = une analyse du fil ; #macro/analyses seul = la routine du matin
+  const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] || sub === "hubdaily" ? sub : (S.macroTab || "theses");
+  S.macroTab = MACRO_TABS.some(([k]) => k === tab) ? tab : MACRO_HIDDEN[tab] || "theses";
   const onTab = MACRO_HIDDEN[tab] || tab;
-  if (["desk", "analyses", "daily", "weekly", "theses", "guide", "bilan"].includes(tab)) {
+  const selId = raw[2];
+  const anSel = tab === "analyses" && selId ? "fil" : tab;
+  if (tab !== "modeles" && tab !== "hubdaily") {
+    const seg = onTab === "analyses" ? `<nav class="mr-seg">${MR_SEG.map(([k, label]) => `<a href="#macro/${k}" class="${k === anSel ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>` : "";
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
-      <div class="subtabs-right">${rightHtml}</div></div>`;
-    const selId = location.hash.slice(1).split("/")[2];
+      <div class="subtabs-right">${rightHtml}</div></div>${seg}`;
     if (tab === "daily" || tab === "weekly") return macroNoteView(el, nav, tab, selId);
     if (tab === "theses") return macroThesesView(el, nav, selId && decodeURIComponent(selId));
     if (tab === "guide") return macroGuideView(el, nav);
     if (tab === "bilan") return scorecardView(el, nav);
-    return tab === "desk" ? deskView(el, nav) : analysesView(el, nav, selId);
+    if (tab === "recherche") return researchMapView(el, nav, selId && decodeURIComponent(selId));
+    if (tab === "news") return newsView(el, nav);
+    if (tab === "research") { el.innerHTML = `${nav('<a class="muted" href="#macro/recherche">← Recherche macro</a>')}<div class="subtab-body" id="mr-rp"></div>`; return VIEWS.research($("#mr-rp", el), { refresh }); }
+    if (tab === "analyses" && !selId) return morningView(el, nav);
+    return analysesView(el, nav, selId);
   }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
   const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
@@ -2808,6 +2809,128 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     } catch { /* Hub injoignable : on garde l'affichage */ }
   }, 60000));
 };
+
+// ── Trading › Desk : l'exécution (positions, ticket, journal), sortie de Macro Research ──────────────────────
+VIEWS.desk = (el) => deskView(el, (right) => (right ? `<div class="seg-row"><span></span><span>${right}</span></div>` : ""));
+
+// ── Macro Research › Recherche macro : cartes causales (web/canvas.js) ──────────────────────────────────────
+async function researchMapView(el, nav, mapId) {
+  if (S.cmEditor) { try { S.cmEditor.destroy(); } catch { /* déjà détruit */ } S.cmEditor = null; }
+  const q = new URLSearchParams(location.hash.split("?")[1] || "");
+  el.innerHTML = `${nav('<a class="muted" href="#macro/research" title="Research Platform : sources, ingestion, service">Research Platform</a> <span class="muted">les agents lisent et écrivent ces cartes (outils causal_map_*)</span>')}
+    <div class="subtab-body" id="cm-root"></div>`;
+  if (!window.HoMap) { $("#cm-root", el).innerHTML = '<div class="note note-bad">Éditeur de cartes non chargé (web/canvas.js).</div>'; return; }
+  S.cmEditor = window.HoMap.mount($("#cm-root", el), {
+    mapId: mapId ? mapId.split("?")[0] : null,
+    thesis: q.get("thesis") || "",
+    helpers: { esc, safeUrl, toast, mdInline },
+    // l'adresse suit la carte ouverte, sans repeindre la vue
+    onOpen: (id) => { const h = id ? `#macro/recherche/${encodeURIComponent(id)}` : "#macro/recherche"; if (location.hash !== h) history.replaceState(null, "", h); },
+  });
+  const stop = () => { if (!$("#cm-root")) { try { S.cmEditor && S.cmEditor.destroy(); } catch { /* */ } S.cmEditor = null; window.removeEventListener("hashchange", stop); } };
+  window.addEventListener("hashchange", stop);
+}
+
+// ── Macro Research › News & Calendrier : boîte d'alertes à traiter, fil temps réel et calendrier ─────────────
+async function newsView(el, nav) {
+  AL.status = AL.status || "open";
+  el.innerHTML = `${nav('<a class="muted" href="#reglages/alert_rules">règles d\'alerte</a>')}
+    <div class="subtab-body"><div id="nw-live"></div><details class="tp-fold nw-al" open><summary><b>À traiter</b><span class="muted" id="nw-al-n">boîte d'alertes</span></summary>
+      <div class="tp-fold-body" id="nw-al"></div></details></div>`;
+  const alBox = $("#nw-al", el), live = $("#nw-live", el);
+  const paintAl = async () => {
+    await VIEWS.alertes(alBox);
+    const n = alBox.querySelectorAll(".al-it.new").length;
+    const lab = $("#nw-al-n", el);
+    if (lab) lab.textContent = n ? `${n} nouvelle${n > 1 ? "s" : ""} · squawk, presse, données fortes` : "rien de nouveau · squawk, presse, données fortes";
+  };
+  await Promise.all([VIEWS.veille(live), paintAl()]);
+  S.timers.push(setInterval(() => { if (!document.hidden) paintAl().catch(() => {}); }, 30000));
+}
+
+// ── Macro Research › Analyses › Ce matin : lectures obligatoires, avis de Léo, idées clés, l'essentiel du jour ──
+const MR_STANCE = [["accord", "D'accord"], ["nuance", "Nuancé"], ["desaccord", "Pas d'accord"]];
+function mrRead(r) {
+  const when = r.published ? new Date(r.published).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "";
+  const done = !!(r.opinion || "").trim();
+  return `<div class="mr-read ${done ? "done" : ""}" data-ref="${esc(r.ref)}">
+    <div class="mr-read-h">${link(r.url, esc(r.title))}${r.slot === "ing" ? '<span class="badge ink">lecture fixe</span>' : ""}</div>
+    <div class="meta">${esc([r.source, when, (r.zones || []).join(" "), r.ref].filter(Boolean).join(" · "))}</div>
+    <textarea placeholder="Mon avis : ce que je retiens, ce que je conteste, ce que ça change pour nos thèses">${esc(r.opinion || "")}</textarea>
+    <div class="mr-acts"><div class="seg">${MR_STANCE.map(([k, l]) => `<button data-mr-stance="${k}" class="${r.stance === k ? "on" : ""}">${l}</button>`).join("")}</div>
+      <button class="btn btn-sm" data-mr-save>Enregistrer</button>${done ? `<span class="muted">avis enregistré${r.updated_at ? ` · ${esc(String(r.updated_at).slice(11, 16))} UTC` : ""}</span>` : ""}</div></div>`;
+}
+function mrIdea(i) {
+  return `<div class="mr-read ${i.stance ? "done" : ""}" data-idea="${int(i.id)}">
+    <div class="mr-read-h"><b>${esc(i.text)}</b><span class="muted">${esc(i.source || "")}</span></div>
+    ${(i.refs || []).length ? `<div class="meta">${esc(i.refs.join(" · "))}</div>` : ""}
+    <textarea placeholder="Pourquoi">${esc(i.opinion || "")}</textarea>
+    <div class="mr-acts"><div class="seg">${MR_STANCE.map(([k, l]) => `<button data-mr-istance="${k}" class="${i.stance === k ? "on" : ""}">${l}</button>`).join("")}</div></div></div>`;
+}
+async function morningView(el, nav) {
+  el.innerHTML = `${nav("")}<div class="subtab-body"><div class="skeleton">Lectures du matin…</div></div>`;
+  const [b, cal, note, al, sc] = await Promise.all([
+    apiFetch("/api/morning").catch((e) => ({ ok: false, error: e.message })),
+    apiFetch("/api/live/calendar?days_back=0&days_ahead=1").catch(() => ({ ok: false })),
+    api("/api/macro/daily").catch(() => ({ ok: false })),
+    apiFetch("/api/alerts?status=new&limit=6&days=2").catch(() => ({ ok: false })),
+    apiFetch("/api/scorecard").catch(() => ({ ok: false }))]);
+  const body = $(".subtab-body", el);
+  if (!body) return;
+  if (b.ok === false) { body.innerHTML = failed(b, "Routine du matin"); return; }
+  const [rd, rn] = b.progress.reads, [id, inn] = b.progress.ideas;
+  const now = Date.now() / 1000;
+  const evs = ((cal && cal.events) || []).filter((e) => e.importance === 1 && e.ts && e.ts > now - 6 * 3600 && e.ts < now + 30 * 3600);
+  const n = note && note.note;
+  const status = b.complete ? '<b class="pos">Routine faite.</b> Les agents partent de mes avis pour le daily.'
+    : `<b class="warn">À faire avant le daily.</b> ${int(rn - rd)} lecture${rn - rd > 1 ? "s" : ""} et ${int(inn - id)} idée${inn - id > 1 ? "s" : ""} sans avis ; sans eux, pas de daily.`;
+  body.innerHTML = `<div class="note">${status}</div>
+    <div class="mr-grid">
+      <div>${card(`Lectures du ${esc(longDay(b.day))}`, b.reads.length ? b.reads.map(mrRead).join("")
+          : '<div class="empty">Aucune lecture trouvée : Research Platform injoignable ou rien de publié depuis 24 h.</div>',
+        { tag: `${int(rd)}/${int(rn)} avis · ING Think FX Daily puis les 3 meilleurs articles du jour`, actions: btn("Rechoisir", { act: "mr-refresh" }, "btn-ghost btn-sm") })}
+        ${card("Idées clés à trancher", `${b.ideas.length ? b.ideas.map(mrIdea).join("") : '<div class="empty">Aucune idée proposée. Les agents en proposent (outil morning_idea_add) ; je peux noter la mienne.</div>'}
+          <div class="mr-idea-add"><input class="input" id="mr-idea" placeholder="Mon idée du jour, une phrase falsifiable"><button class="btn btn-sm" data-mr-add>Ajouter</button></div>`,
+        { tag: `${int(id)}/${int(inn)} tranchées` })}</div>
+      <div>${card("Publications fortes", evs.length ? `<ul class="mr-ev">${evs.map((e) => `<li><span class="t">${lvTime(e.ts)}</span><b class="mono">${esc(e.ccy || e.country || "")}</b>
+          <span>${esc(e.title)}${e.released ? ` · <b>${lvVal(e.actual, e.unit)}</b> ${lvSurp(e.surprise, e.unit)}` : e.forecast != null ? ` <span class="faint">attendu ${lvVal(e.forecast, e.unit)}</span>` : ""}</span></li>`).join("")}</ul>`
+          : '<div class="empty">Aucune publication forte dans les 30 h.</div>', { tag: "dernières 6 h et 30 h à venir", actions: '<a class="muted" href="#macro/news">calendrier →</a>' })}
+        ${card("Alertes nouvelles", (al.items || []).length ? `<ul class="mr-ev">${al.items.map((x) => `<li><span class="t">${lvTime(x.ts)}</span><span>${link(x.url, esc(x.title))}</span></li>`).join("")}</ul>`
+          : '<div class="empty">Rien de nouveau.</div>', { tag: `${int((al.counts || {}).new || 0)} à lire`, actions: '<a class="muted" href="#macro/news">news →</a>' })}
+        ${card("Dernier daily", n ? `<p><b>${esc(longDay(n.day))}</b> ${anDec(n.decision)}</p>${n.verdict ? `<p>${mdInline(n.verdict)}</p>` : ""}<a class="muted" href="#macro/daily">lire le daily →</a>`
+          : '<div class="empty">Aucun daily enregistré.</div>')}
+        ${sc && sc.ok !== false ? card("Bilan", `<p>${int(sc.n_judged)} analyse${sc.n_judged > 1 ? "s" : ""} jugée${sc.n_judged > 1 ? "s" : ""} sur ${int(sc.n)}${sc.hit_rate != null ? ` · réussite ${pct(sc.hit_rate, 0)}` : ""}.</p><a class="muted" href="#macro/bilan">détail →</a>`) : ""}</div>
+    </div>`;
+  const reload = () => morningView(el, nav);
+  const send = async (path, payload, ok) => { try { await post(path, payload); if (ok) toast(ok); reload(); } catch (e) { toast(e.message, true); } };
+  body.onclick = async (ev) => {
+    const st = ev.target.closest("[data-mr-stance]");
+    if (st) { st.parentElement.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === st)); return; }
+    const save = ev.target.closest("[data-mr-save]");
+    if (save) {
+      const box = save.closest(".mr-read"), on = box.querySelector("[data-mr-stance].on");
+      await send("/api/morning/read", { day: b.day, ref: box.dataset.ref, opinion: box.querySelector("textarea").value, stance: on ? on.dataset.mrStance : null }, "Avis enregistré");
+      return;
+    }
+    const is = ev.target.closest("[data-mr-istance]");
+    if (is) {
+      const box = is.closest(".mr-read");
+      await send(`/api/morning/ideas/${box.dataset.idea}`, { stance: is.dataset.mrIstance, opinion: box.querySelector("textarea").value });
+      return;
+    }
+    if (ev.target.closest("[data-mr-add]")) {
+      const t = $("#mr-idea", body).value.trim();
+      if (!t) return;
+      await send("/api/morning/ideas", { text: t, source: "léo", day: b.day });
+      return;
+    }
+    if (ev.target.closest('[data-act="mr-refresh"]')) {
+      ev.stopPropagation();
+      await apiFetch("/api/morning?refresh=1");
+      reload();
+    }
+  };
+}
 
 VIEWS.research = async (el, { refresh = false } = {}) => {
   el.innerHTML = servicesCard("research") + `<div id="v-body" class="skeleton">Interrogation de la plateforme…</div>`;
@@ -5128,7 +5251,7 @@ function lvDiff(items) {
 }
 // Hors de la vue Temps réel : sondage léger toutes les 30 s, seulement si les alertes partout sont activées.
 setInterval(async () => {
-  if (!LV.notify || document.hidden || (S.tab === "recherche" && (S.secTab.recherche || "veille") === "veille")) return;
+  if (!LV.notify || document.hidden || /^#(macro\/news|recherche\/veille)/.test(location.hash)) return;
   try {
     const d = await apiFetch("/api/live/feed?limit=80");
     const fresh = lvDiff(d.items || []);
@@ -5234,9 +5357,9 @@ function zonesMini(z, cons) {
 }
 function deskRailHtml() {
   return `<aside class="dk-rail">
-    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Publications</div><div class="card-actions"><a class="card-tag" href="#recherche/veille">calendrier complet</a></div></div><div id="dk-cal">${S.dkRail?.cal || `<div class="skeleton">Lecture…</div>`}</div></section>
+    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Publications</div><div class="card-actions"><a class="card-tag" href="#macro/news">calendrier complet</a></div></div><div id="dk-cal">${S.dkRail?.cal || `<div class="skeleton">Lecture…</div>`}</div></section>
     <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Zones monétaires</div></div><div id="dk-zones">${S.dkRail?.zones || `<div class="skeleton">Lecture du Hub…</div>`}</div></section>
-    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Alertes squawk</div><div class="card-actions"><a class="card-tag" href="#recherche/veille">fil complet</a></div></div><ul class="lv-list compact" id="dk-sq">${S.dkRail?.sq || `<li class="skeleton">Lecture…</li>`}</ul></section>
+    <section class="card dk-rail-card"><div class="card-head"><div class="card-title">Alertes squawk</div><div class="card-actions"><a class="card-tag" href="#macro/news">fil complet</a></div></div><ul class="lv-list compact" id="dk-sq">${S.dkRail?.sq || `<li class="skeleton">Lecture…</li>`}</ul></section>
   </aside>`;
 }
 async function deskRailFill(el, d) {
@@ -6439,7 +6562,7 @@ const THEMES = [["auto", "Auto (8h–19h)", "blanc de 8h à 19h, sombre de 19h �
   ["blanc", "Blanc", "noir sur blanc, forcé jour et nuit"],
   ["gris", "Gris", "gris anthracite, contraste doux"],
   ["noir", "Noir", "fond noir, forcé jour et nuit"]];
-const START_PAGES = [["overview", "Dashboard"], ["perso/agenda", "Perso › Agenda"], ["macro/desk", "Macro › Desk"], ["macro/theses", "Macro › Thèses"], ["trading/track", "Trading › Comptes live"],
+const START_PAGES = [["overview", "Dashboard"], ["perso/agenda", "Perso › Agenda"], ["macro/analyses", "Macro Research › Ce matin"], ["macro/theses", "Macro Research › Thèses"], ["trading/desk", "Trading › Desk"], ["trading/track", "Trading › Comptes live"],
   ["investissement/capitalis", "Investissement › Capitalis"], ["perso/activity", "Perso › Productivité"]];
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* navigation privée */ } };
@@ -6585,7 +6708,7 @@ async function pollAlertCount() {
   try {
     const d = await apiFetch("/api/alerts?status=new&limit=1&days=2");
     const n = (d.counts || {}).new || 0;
-    S.stGlobal.alerts = n ? { key: "alerts", label: "Alertes nouvelles", value: int(n), tone: "warn", href: "#recherche/alertes" } : null;
+    S.stGlobal.alerts = n ? { key: "alerts", label: "Alertes nouvelles", value: int(n), tone: "warn", href: "#macro/news" } : null;
     paintStatus();
   } catch { /* orchestrateur en redémarrage */ }
   S.alertCountTimer = setTimeout(pollAlertCount, 30000);
