@@ -4,6 +4,12 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-10
+
+- **G** — **Serveurs MCP `horacle-hub`, `research-platform` et `capitalis` de nouveau connectés sous Claude Code**
+  (`.mcp.json`) : le champ `cwd` n'y est pas appliqué, les modules étaient introuvables ; `PYTHONPATH` ajouté
+  au bloc `env` de chacun. Orchestrator · `fix/mcp-pythonpath` · Claude.
+
 ## 2026-12-07
 
 - **A4 · E1** — **Nouvel onglet Trading › Trade Record (FTMO réels uniquement)** (`scripts/mt5_positions.py`,
