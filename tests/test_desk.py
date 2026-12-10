@@ -51,25 +51,25 @@ def test_account_breaker_halves_risk():
 
 
 def test_checklist_cases():
+    # doctrine v0.6 (T-32) : seule la limite de risque bloque ; publications et écart à l'entrée informent
     acct = desk.account(PLAN, [], [])
     ok = desk.checklist(PLAN, direction="long", score=6, evs=[], px=1.1005, atr=0.005, entry=1.1000, zone=(None, None),
                         acct=acct, new_risk=100)
     assert ok["ok"] and ok["gap_atr"] == 0.1
-    assert [i["key"] for i in ok["items"] if not i.get("context")] == ["catalyseur", "zone", "risque"]
+    assert [i["key"] for i in ok["items"] if not i.get("context")] == ["risque"]
     red = [{"ccy": "USD", "event": "CPI", "hours": 1.5, "impact": "red"}]
-    vetoed = desk.checklist(PLAN, direction="long", score=6, evs=red, px=1.1, atr=0.005, entry=1.1, zone=None,
-                            acct=acct, new_risk=100)
-    assert vetoed["items"][0]["ok"] is False and not vetoed["ok"]
-    far = desk.checklist(PLAN, direction="long", score=6, evs=[], px=1.11, atr=0.005, entry=1.1, zone=None,
-                         acct=acct, new_risk=100)
-    assert far["items"][1]["ok"] is False
+    near = desk.checklist(PLAN, direction="long", score=6, evs=red, px=1.11, atr=0.005, entry=1.1, zone=None,
+                          acct=acct, new_risk=100)
+    info = {i["key"]: i for i in near["items"] if i.get("info")}
+    assert near["ok"] and info["catalyseur"]["ok"] is None and "CPI" in info["catalyseur"]["why"]
+    assert info["zone"]["ok"] is None and "2 ATR" in info["zone"]["why"]
     missing = desk.checklist(PLAN, direction="long", score=None, evs=[], px=None, atr=None, entry=1.1, zone=None,
                              acct=acct, new_risk=None)
-    assert missing["missing"] and not missing["ok"]
+    assert missing["ok"] and not missing["missing"]
     full = desk.account(PLAN, [], [{"risk_eur": 290}])
     over = desk.checklist(PLAN, direction="long", score=6, evs=[], px=1.1, atr=0.005, entry=1.1, zone=None,
                           acct=full, new_risk=100)
-    assert over["items"][2]["ok"] is False
+    assert over["items"][0]["ok"] is False and not over["ok"]
 
 
 def test_edge_finder_is_information_only():
@@ -90,44 +90,13 @@ def test_edge_finder_is_information_only():
     assert not desk.is_g8_pair("USDCNH") and not desk.is_g8_pair("XAUUSD") and not desk.is_g8_pair(None)
 
 
-def test_checklist_context_never_blocks():
-    acct = desk.account(PLAN, [], [])
-    base = {"score": 6, "evs": [], "px": 1.1, "atr": 0.005, "entry": 1.1, "zone": None, "acct": acct, "new_risk": 100}
-
-    def run(direction, **kw):
-        cl = desk.checklist(PLAN, direction=direction, **{**base, "score": 6 if direction == "long" else -6}, **kw)
-        return cl, {i["key"]: i["ok"] for i in cl["items"] if i.get("context") and not i.get("info")}
-
-    # données absentes : signalées, ne bloquent pas et ne rendent pas la checklist incomplète
-    cl, f = run("long")
-    assert cl["ok"] and not cl["missing"] and f == {"cot": None, "retail": None, "saison": None}
-    # tout passe
-    cl, f = run("long", cot=0.5, crowd_long_pct=40, seas={"mean": 0.3, "t": 2.0})
-    assert cl["ok"] and set(f.values()) == {True}
-    # COT contre le sens au-delà du seuil : risque signalé, jamais bloquant (T-21) ; en deçà : rien
-    assert run("long", cot=-1.2)[1]["cot"] is False and run("long", cot=-1.2)[0]["ok"]
-    assert run("long", cot=-0.8)[1]["cot"] is True
-    assert run("short", cot=1.4)[1]["cot"] is False
-    # foule : 70 % ou plus dans le sens = risque de squeeze signalé (en short, la foule courte = 100 − long)
-    assert run("long", crowd_long_pct=74)[1]["retail"] is False and run("long", crowd_long_pct=74)[0]["ok"]
-    assert run("short", crowd_long_pct=74)[1]["retail"] is True
-    assert run("short", crowd_long_pct=25)[1]["retail"] is False
-    # saisonnalité : contre le sens avec |t| ≥ 1.5 = vent contraire signalé ; non significative : rien
-    assert run("long", seas={"mean": -0.4, "t": -1.8})[1]["saison"] is False
-    assert run("long", seas={"mean": -0.4, "t": -1.8})[0]["ok"]
-    assert run("long", seas={"mean": -0.4, "t": -0.9})[1]["saison"] is True
-    assert run("short", seas={"mean": 0.5, "t": 2.1})[1]["saison"] is False
-
-
-def test_analysis_case_without_balance():
-    # T-22 (v0.5) : plus de solde ni de veto ; PRENDRE et une note du contradicteur ≥ 70
+def test_analysis_case_is_leo_decision():
+    # T-28 (v0.6) : ni note, ni solde, ni veto ; seule la décision PRENDRE de Léo ouvre le desk
     def case(**t):
         return desk.add_analysis_case({"items": [], "ok": True}, t)
 
-    assert case(decision="PRENDRE", grade=72)["ok"]
-    assert case(decision="PRENDRE", grade=72, balance=-2, veto=True)["ok"]
-    assert not case(decision="PRENDRE", grade=65)["ok"]
-    assert not case(decision="PRENDRE")["ok"]
+    assert case(decision="PRENDRE")["ok"]
+    assert case(decision="PRENDRE", grade=40, balance=-2, veto=True)["ok"]
     assert not case(decision="ATTENDRE", grade=90)["ok"]
 
 
@@ -135,7 +104,7 @@ def test_plan_has_no_blocking_score_threshold():
     plan = desk.load_plan()
     assert plan["version"] == "0.6" and "cot_contre_max" not in plan and "_error" not in plan
     assert "score_min" not in plan and "score_min" not in desk.PLAN_DEFAULTS
-    assert desk.DESK_FRESH_CRITICAL == {"Cours (barre 1d LSE)", "Agenda ForexFactory (Hub)"}
+    assert desk.DESK_FRESH_CRITICAL == {"Cours (barre 1d LSE)"}
 
 
 def test_r_and_close_values():

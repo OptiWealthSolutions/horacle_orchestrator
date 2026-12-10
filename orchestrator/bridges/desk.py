@@ -33,7 +33,7 @@ G8 = frozenset({"USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "NZD"})
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
 # sources dont dépend l'exécution (doctrine de trading §16, case 5) : périmées, elles bloquent la checklist ; les
 # autres (Edge Finder, retail, saisonnalité, consensus des zones : valeurs affichées, T-21 et T-24) sont signalées
-DESK_FRESH_CRITICAL = {"Cours (barre 1d LSE)", "Agenda ForexFactory (Hub)"}
+DESK_FRESH_CRITICAL = {"Cours (barre 1d LSE)"}  # v0.6 : plus de veto catalyseur, l'agenda informe
 EVENTS_WINDOW_H = 48
 FX = re.compile(r"^[A-Z]{6}$")
 
@@ -342,35 +342,34 @@ def is_g8_pair(symbol: str | None) -> bool:
 
 def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict], px: float | None, atr: float | None,
               entry: float | None, zone: tuple | None, acct: dict, new_risk: float | None,
-              cot: float | None = None, crowd_long_pct: float | None = None, seas: dict | None = None,
-              notes: dict | None = None, symbol: str | None = None) -> dict:
-    """Les cases de l'étape 4 (doctrine de trading §16) : trois conditions bloquantes (catalyseur, zone, risque), puis
-    des lignes d'information (Edge Finder, COT, retail, saisonnalité).
-
-    Chaque case : ok (True / False / None = donnée absente) et le pourquoi. Une condition absente bloque. L'Edge Finder
-    n'indique que des valeurs testées (T-24, correction de Léo du 2026-12-10) : ni veto, ni seuil, ni sens exigé ; sa
-    ligne est informative (ok None). Le contexte ne bloque jamais et ne pèse pas (T-21) : ok False = risque nommé
-    (squeeze, vent contraire), affiché pour mémoire.
+              symbol: str | None = None) -> dict:
+    """Les cases du desk (doctrine de trading v0.6, T-32) : seule la limite de risque bloque ; elle protège le compte
+    et ne juge pas l'idée. Publications proches, écart à l'entrée et Edge Finder sont des lignes d'information
+    (ok None) : ni veto, ni timing, ni seuil (correction de Léo du 2026-12-10).
     """
     sgn = 1 if direction == "long" else -1
     ef_item = _edge_finder_info(score, sgn, symbol)
-    red = [e for e in evs if e["impact"] == "red" and e["hours"] <= float(plan["veto_catalyseur_h"])]
+    win = float(plan.get("veto_catalyseur_h") or 2)
+    red = [e for e in evs if e["impact"] == "red" and e["hours"] <= win]
     gap_atr = round(abs(px - entry) / atr, 2) if None not in (px, entry, atr) and atr else None
     in_zone = bool(zone and zone[0] is not None and zone[1] is not None and zone[0] != zone[1]
                    and min(zone) <= (px or 0) <= max(zone))
-    c3 = None if gap_atr is None else (in_zone or gap_atr <= float(plan["ecart_entree_max_atr"]))
     room = acct["open_risk_max_eur"] - acct["open_risk_eur"]
     c4 = (acct["n_open"] < acct["positions_max"]) and (new_risk is None or new_risk <= room + 1e-9)
     items = [
-        {"key": "catalyseur", "ok": not red, "label": f"Pas de publication rouge sous {plan['veto_catalyseur_h']:g} h",
-         "why": ", ".join(f"{e['ccy']} {e['event']} dans {e['hours']:.1f} h" for e in red) or "rien"},
-        {"key": "zone", "ok": c3, "label": "Cours dans la zone d'entrée",
-         "why": "cours ou ATR absent" if gap_atr is None else f"écart {gap_atr:g} ATR · max {plan['ecart_entree_max_atr']:g}"},
         {"key": "risque", "ok": c4, "label": "Risque ouvert et nombre de positions",
          "why": f"{acct['n_open']}/{acct['positions_max']} positions · reste {max(0, room):.0f} €"},
     ]
-    context = [ef_item] + _context(plan, sgn, cot, crowd_long_pct, seas, notes or {})
-    return {"items": items + context,
+    info = [
+        ef_item,
+        {"key": "catalyseur", "info": True, "context": True, "ok": None,
+         "label": f"Information · publications rouges sous {win:g} h",
+         "why": ", ".join(f"{e['ccy']} {e['event']} dans {e['hours']:.1f} h" for e in red) or "aucune"},
+        {"key": "zone", "info": True, "context": True, "ok": None, "label": "Information · écart à l'entrée",
+         "why": "cours ou ATR absent" if gap_atr is None
+         else ("dans la zone d'entrée" if in_zone else f"écart {gap_atr:g} ATR")},
+    ]
+    return {"items": items + info,
             "ok": all(i["ok"] is True for i in items),
             "missing": any(i["ok"] is None for i in items), "gap_atr": gap_atr}
 
@@ -396,32 +395,6 @@ def _edge_finder_info(score: float | None, sgn: int, symbol: str | None) -> dict
             "label": "Information · Edge Finder (valeur testée)", "why": why}
 
 
-def _context(plan: dict, sgn: int, cot: float | None, crowd_long_pct: float | None, seas: dict | None,
-             notes: dict) -> list[dict]:
-    """Contexte de la doctrine de trading (T-21) : ok False = risque nommé ; jamais bloquant, jamais un poids.
-
-    Le COT est déjà une composante du score Edge Finder : il ne se compte pas une seconde fois (T-67)."""
-    cmax, rmax, tmax = float(plan["cot_contexte_seuil"]), float(plan["retail_foule_max_pct"]), float(plan["saison_t_max"])
-    # composante COT de l'Edge Finder : contribution signée au score (positive = haussière pour l'instrument)
-    c_ok = None if cot is None else not (cot * sgn <= -cmax)
-    crowd = None if crowd_long_pct is None else (crowd_long_pct if sgn > 0 else 100 - crowd_long_pct)
-    r_ok = None if crowd is None else crowd < rmax
-    mean, t = (seas or {}).get("mean"), (seas or {}).get("t")
-    s_ok = None if mean is None or t is None else not (mean * sgn < 0 and abs(t) >= tmax)
-    na = "indisponible"
-    ctx = "contexte, ne bloque pas"
-    return [
-        {"key": "cot", "filter": True, "context": True, "ok": c_ok, "label": "Contexte · COT (déjà dans le score)",
-         "why": na if cot is None else f"composante {cot * sgn:+.2f} dans le sens · signalé à {-cmax:+g} · {ctx}"},
-        {"key": "retail", "filter": True, "context": True, "ok": r_ok, "label": "Contexte · foule retail",
-         "why": notes.get("retail", na) if crowd is None
-         else f"{crowd:.0f} % de la foule dans le sens · risque de squeeze à {rmax:g} % · {ctx}"},
-        {"key": "saison", "filter": True, "context": True, "ok": s_ok, "label": "Contexte · saisonnalité",
-         "why": na if s_ok is None
-         else f"mois : {mean * sgn:+.2f} % dans le sens · t {t:+.2f} · vent contraire à |t| ≥ {tmax:g} · {ctx}"},
-    ]
-
-
 # ── vue ────────────────────────────────────────────────────────────────────────────────────────────
 
 def _short(err) -> str:
@@ -434,7 +407,6 @@ def _short(err) -> str:
 
 
 THESIS_DECISIONS = ("PRENDRE", "ATTENDRE")
-GRADE_MIN = 70  # doctrine de trading T-28 (contradicteur_min) : aucune thèse sous 70 n'entre au desk
 
 
 def analysis_theses(today: str | None = None) -> list[dict]:
@@ -467,14 +439,12 @@ def analysis_theses(today: str | None = None) -> list[dict]:
 
 
 def add_analysis_case(cl: dict, t: dict) -> dict:
-    """Case « analyse validée » (bloquante) : PRENDRE, note du contradicteur ≥ 70 (doctrine de trading §16, T-28).
+    """Case « décision de Léo » (bloquante) : la thèse est PRENDRE (doctrine de trading v0.6, T-28).
 
-    Plus de solde de points ni de veto (T-22, version 0.5) : la conviction est jugée dans l'analyse, sur sa chaîne."""
-    g = t.get("grade")
-    ok = t.get("decision") == "PRENDRE" and g is not None and g >= GRADE_MIN
-    why = (f"décision {t.get('decision')}" + (f" · note {g:g}/100" if g is not None else " · note du contradicteur absente")
-           + f" · exige PRENDRE et une note ≥ {GRADE_MIN}")
-    cl["items"] = [{"key": "analyse", "ok": ok, "label": "Analyse validée (doctrine)", "why": why}] + cl["items"]
+    Ni note, ni solde, ni veto : le contradicteur dit quel maillon est faux (T-29), Léo décide."""
+    ok = t.get("decision") == "PRENDRE"
+    cl["items"] = [{"key": "analyse", "ok": ok, "label": "Décision de Léo : PRENDRE",
+                    "why": f"décision {t.get('decision')}"}] + cl["items"]
     cl["ok"] = cl["ok"] and ok
     return cl
 
@@ -511,10 +481,6 @@ def overview(refresh: bool = False) -> dict:
     evs = ev.get("by_ccy") if ev.get("ok") else {}
     acct = account(plan, closed, open_)
     lim = float(plan["fraicheur_max_h"])
-    # une foule lue il y a des jours ne dit rien du positionnement actuel : le filtre retail la tient pour absente
-    rt_age = _age_h(rt.get("asof")) if rt.get("ok") else None
-    rt_fresh = rt_age is not None and rt_age <= lim
-    rt_note = {} if rt_fresh or not rt.get("ok") else {"retail": f"donnée périmée ({rt_age or 0:.0f} h), ne bloque pas"}
     # thèses nées des analyses d'abord (doctrine), puis celles du Hub s'il en reste
     from_analyses = analysis_theses()
     hub_live = [t for t in (th.get("theses") or []) if t.get("status") in LIVE_THESES] if th.get("ok") else []
@@ -552,10 +518,7 @@ def overview(refresh: bool = False) -> dict:
         cl = checklist(plan, direction=direction, score=sc, evs=upcoming(evs, ccys(sym), EVENTS_WINDOW_H),
                        px=p.get("price"), atr=p.get("atr"), entry=entry,
                        zone=(t.get("entry_zone_low"), t.get("entry_zone_high")), acct=acct,
-                       new_risk=sz.get("risk_actual") if sz.get("ok") else None,
-                       cot=(row.get("components") or {}).get("cot"),
-                       crowd_long_pct=(rt.get("long_pct") or {}).get(sym) if rt_fresh else None, notes=rt_note,
-                       seas=(se.get("rows") or {}).get(sym) if se.get("ok") else None, symbol=sym)
+                       new_risk=sz.get("risk_actual") if sz.get("ok") else None, symbol=sym)
         if t.get("source") == "analyse":
             add_analysis_case(cl, t)
         theses_out.append({**{k: t.get(k) for k in ("id", "ticker", "title", "status", "horizon", "entry_price",

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from .registry import DATA_DIR
@@ -592,6 +592,7 @@ def add_analysis(a: dict, watch: list[dict], resolve: list[dict]) -> int:
         cur = con.execute(f"INSERT INTO analyses(created_at,{','.join(ANALYSIS_FIELDS)}) VALUES (:created_at,"
                           + ",".join(f":{k}" for k in ANALYSIS_FIELDS) + ")", row)
         aid = cur.lastrowid
+        _replace_period_note(con, a, aid)
         for w in watch:
             con.execute("INSERT INTO analysis_watch(analysis_id, instrument, subject, text, kind, due) "
                         "VALUES (?,?,?,?,?,?)", (aid, a.get("instrument"), a.get("subject") if a.get("macro") else None, w["text"], w.get("kind"),
@@ -601,6 +602,36 @@ def add_analysis(a: dict, watch: list[dict], resolve: list[dict]) -> int:
                         (r["status"], r.get("resolution"), row["created_at"] if r["status"] != "pending" else None,
                          aid, r["id"]))
     return aid
+
+
+def period_bounds(kind: str | None, day: str | None) -> tuple[str, str] | None:
+    """Période d'une note générale : le jour d'un daily, la semaine ISO (lundi → dimanche) d'un weekly."""
+    if kind not in ("daily", "weekly") or not day:
+        return None
+    try:
+        d = date.fromisoformat(day[:10])
+    except ValueError:
+        return None
+    if kind == "daily":
+        return d.isoformat(), d.isoformat()
+    monday = d - timedelta(days=d.weekday())
+    return monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+
+
+def _replace_period_note(con: sqlite3.Connection, a: dict, aid: int) -> int:
+    """Un seul daily par jour, un seul weekly par semaine (doctrine de trading T-22) : la nouvelle version remplace
+    la précédente. Les points de suivi de l'ancienne passent à la nouvelle ; rien d'autre n'est perdu."""
+    bounds = period_bounds(a.get("kind"), a.get("day"))
+    if not bounds:
+        return 0
+    old = [r[0] for r in con.execute("SELECT id FROM analyses WHERE kind=? AND day BETWEEN ? AND ? AND id<>?",
+                                     (a["kind"], *bounds, aid))]
+    for oid in old:
+        con.execute("UPDATE analysis_watch SET analysis_id=? WHERE analysis_id=?", (aid, oid))
+        con.execute("UPDATE analysis_watch SET resolved_in=? WHERE resolved_in=?", (aid, oid))
+        con.execute("UPDATE analyses SET parent_id=NULL WHERE parent_id=?", (oid,))
+        con.execute("DELETE FROM analyses WHERE id=?", (oid,))
+    return len(old)
 
 
 def _analysis_row(r: sqlite3.Row, full: bool = False) -> dict:

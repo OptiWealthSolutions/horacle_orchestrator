@@ -31,7 +31,6 @@ WATCH_KINDS = ("falsification", "catalyseur", "confirmation", "autre")
 # statuts de la doctrine (§11) → statuts stockés
 WATCH_ALIASES = {"CONFIRME": "confirmed", "INFIRME": "invalidated", "EN_ATTENTE": "pending", "CADUC": "expired",
                  "ABANDONNE": "dropped"}
-BALANCE_MIN = 3  # doctrine §8 : PRENDRE exige un solde d'au moins 3, sans veto
 MAX_BODY = 200_000
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 SYMBOL = re.compile(r"^[A-Z0-9]{3,10}$")
@@ -415,19 +414,10 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
     subj = subject(b.get("subject"))  # thèse macro dont cette analyse est une expression (§15)
     if subj and not last_macro(subj):
         warnings.append(f"thèse macro {subj} inconnue : lien gardé, à ouvrir")
-    if decision == "PRENDRE":
-        if not rows:
-            warnings.append("PRENDRE sans tableau POUR / CONTRE")
-        elif bal["veto"]:
-            warnings.append("PRENDRE malgré un veto (doctrine §8 : NE PAS PRENDRE)")
-        elif bal["balance"] < BALANCE_MIN:
-            warnings.append(f"PRENDRE avec un solde de {bal['balance']:g} (doctrine §8 : au moins {BALANCE_MIN})")
     grade = _num(b.get("grade"), "grade")
     if grade is not None and not 0 <= grade <= 100:
         raise Invalid("grade : note du contradicteur sur 100")
     review = _choice(b.get("review"), REVIEWS, "review")
-    if decision == "PRENDRE" and grade is not None and grade < desk.GRADE_MIN:
-        warnings.append(f"PRENDRE avec une note de {grade:g} (doctrine de trading T-28 : {desk.GRADE_MIN} au moins)")
     body = b.get("body_md")
     if body is not None and len(str(body)) > MAX_BODY:
         raise Invalid(f"body_md : {MAX_BODY} caractères au plus")

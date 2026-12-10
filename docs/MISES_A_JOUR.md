@@ -6,6 +6,21 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-10
 
+- **B** — **Doctrine de trading v0.6 : l'analyse macro en entonnoir, sans veto ni timing** (`docs/DOCTRINE_TRADING.md`,
+  `docs/DOCTRINE_GENERALE.md`, `docs/RUNBOOK_MACRO.md`, `agents/`, `instructions.md`, `CLAUDE.md`, `GEMINI.md`,
+  `orchestrator/bridges/desk.py`, `orchestrator/analyses.py`, `orchestrator/store.py`, tests). Demande de Léo : une
+  analyse qualitative qui relie idées, concepts et données clés, puis les interprète, comme les rapports de l'été.
+  - Doctrine de trading réécrite (7 775 → 2 926 mots) : lire, relier, interpréter, approfondir. Léo décide ; le
+    contradicteur dit quel maillon est faux, sans note ni blocage.
+  - Agents : 10 → 6 ; `central-banks-specialist`, `fx-rates-specialist`, `commodities-specialist` et
+    `technical-execution-strategist` supprimés. Le runbook macro est réécrit (828 mots).
+  - Desk : seule la limite de risque bloque. Publications rouges proches, écart à l'entrée et Edge Finder deviennent
+    des lignes d'information ; COT, foule et saisonnalité quittent la checklist ; l'agenda n'est plus une fraîcheur
+    bloquante. La case « analyse » exige la seule décision PRENDRE, sans note du contradicteur.
+  - Analyses : plus d'avertissement sur le solde POUR / CONTRE, le veto ou la note. Un seul daily par jour et un seul
+    weekly par semaine (T-22) : la nouvelle version remplace l'ancienne et reprend ses points de suivi.
+  - Orchestrateur · `refactor/doctrine-entonnoir` · Claude Code.
+
 - **B** — **Macro Research : une seule section, quatre onglets, et des cartes causales lisibles par les agents**
   (`orchestrator/causal_maps.py`, `morning.py`, `store.py`, `bridges/research.py`, `main.py`, `mcp_server.py`,
   `web/canvas.js`, `web/app.js`, `web/style.css`, `web/index.html`, `design/horacle-ui/horacle.js`,

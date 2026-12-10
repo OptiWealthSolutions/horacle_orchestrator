@@ -66,7 +66,7 @@ def test_save_chain_memory_and_watch(db):
                            "watch": [{"text": "CPI services > 3,5 % : invalide", "due": "2026-12-16",
                                       "kind": "falsification"}, "BoC du 10/12"]})
     assert first["ok"] and first["parent_id"] is None and first["balance"] == 2.5 and first["price"] == 1.40
-    assert any("solde" in w for w in first["warnings"]) and any("note" in w for w in first["warnings"])
+    assert not any("solde" in w or "note" in w for w in first["warnings"])  # v0.6 : ni solde ni note
     one = store.analysis(first["id"])
     assert one["ef_score"] == 6 and len(one["watch"]) == 2 and one["instrument"] == "USDCAD"
 
@@ -125,10 +125,10 @@ def test_levels_and_desk_theses(db):
     analyses.save({"kind": "these", "instrument": "EURCAD", "decision": "PAS_DE_THESE"})
     th = desk.analysis_theses()
     assert [t["ticker"] for t in th] == ["USDCAD"] and th[0]["target_price"] == 1.415 and th[0]["inval_potential"]
-    # doctrine de trading v0.5 (T-22) : plus de solde ni de veto ; PRENDRE et 80/100 suffisent
+    # doctrine de trading v0.6 (T-28) : la décision PRENDRE de Léo suffit, sans note ni solde
     cl = desk.add_analysis_case({"items": [], "ok": True}, th[0])
     assert cl["ok"] and cl["items"][0]["key"] == "analyse" and "solde" not in cl["items"][0]["why"]
-    assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "grade": 65})["ok"]
+    assert desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "grade": 65})["ok"]
     assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "decision": "ATTENDRE"})["ok"]
 
 
@@ -267,3 +267,18 @@ def test_theses_board(db, monkeypatch):
                    "subject": "BCE-MARS-2027"})
     assert analyses.board()["rows"][0]["instrument"] == "EURCAD"
     assert TestClient(main.app).get("/api/theses/board").json()["rows"][0]["stage"] == "PRENDRE"
+
+
+def test_one_daily_per_day_one_weekly_per_week(db):
+    # doctrine de trading T-22 : une nouvelle version remplace la précédente ; ses points de suivi passent à la nouvelle
+    first = analyses.save({"kind": "daily", "decision": "PAS_DE_THESE", "verdict": "v1",
+                           "watch": [{"text": "CPI US", "kind": "catalyseur"}]})
+    second = analyses.save({"kind": "daily", "decision": "PAS_DE_THESE", "verdict": "v2"})
+    dailies = store.analyses(kind="daily")
+    assert [d["id"] for d in dailies] == [second["id"]] and dailies[0]["verdict"] == "v2"
+    assert store.analysis(first["id"]) is None and len(store.analysis(second["id"])["watch"]) == 1
+    analyses.save({"kind": "weekly", "decision": "PAS_DE_THESE", "verdict": "s1"})
+    analyses.save({"kind": "weekly", "decision": "PAS_DE_THESE", "verdict": "s2"})
+    assert [w["verdict"] for w in store.analyses(kind="weekly")] == ["s2"]
+    assert store.period_bounds("weekly", "2026-12-10") == ("2026-12-07", "2026-12-13")
+    assert store.period_bounds("these", "2026-12-10") is None
