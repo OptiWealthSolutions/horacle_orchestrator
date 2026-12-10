@@ -28,8 +28,8 @@ Orchestrateur : `/api/analyses/memory/{instrument}`, `/api/theses/board`, `/api/
 et ATR. Dossier du spécialiste d'actif.
 
 ## 4. Protocole
-1. Vérifier que le dossier amont donne un sens, une conviction moyenne ou forte et, pour une paire G8, l'accord de
-   l'Edge Finder ; sinon ATTENDRE ou NE PAS PRENDRE, sans niveaux forcés.
+1. Vérifier que le dossier amont donne un sens et une conviction moyenne ou forte ; sinon ATTENDRE ou NE PAS
+   PRENDRE, sans niveaux forcés. L'Edge Finder ne conditionne pas l'exécution (`T-24`).
 2. Niveaux attendus par `orchestrator/analyses.py` (`levels`) : `entry` (le cours d'ouverture attendu ; `entry_low` et
    `entry_high` pour une zone de ± `ecart_entree_max_atr`), `stop` (`T-43`), `tp1` et `tp2` (`T-44` : objectif 2 = le
    mouvement du scénario central, objectif 1 = la moitié du chemin et au moins 1 R).

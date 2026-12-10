@@ -19,8 +19,9 @@ registre des thèses macro.
 - Doctrines générale, de trading (§3 à §13) et d'investissement (§4). Si elles ne tranchent pas, demander à Léo.
 - **Pas de daily sans les avis de Léo** (`T-70`) : tu t'arrêtes et tu le dis. Chaque avis est repris : suivi, ou
   contredit par un fait daté.
-- **Hiérarchie de preuve** (`T-64`, `T-65`) : seul le niveau 1 pèse (Edge Finder pour le sens des devises G8 à
-  21 jours, M3 v4 pour le repricing des 2 ans, jamais pour le change). Le reste est `documente` (T1 ou R lue en
+- **Hiérarchie de preuve** (`T-64`, `T-65`) : seul le niveau 1 apporte une mesure testée (Edge Finder : biais des
+  devises G8 à 21 jours ; M3 v4 : repricing des 2 ans, jamais le change), et il ne décide rien seul : il se cite dans
+  la chaîne, sans veto, seuil ni sens exigé (`T-24`). Le reste est `documente` (T1 ou R lue en
   intégral) ou `hypothese`. COT, foule, saisonnalité, carry, momentum, régimes et autres modèles du Hub sont du
   contexte (`T-21`) : ils nomment un risque, ils ne pèsent pas.
 - Un fait ne compte qu'une fois (`T-67`) ; chaque statistique porte sa période et sa date de publication.

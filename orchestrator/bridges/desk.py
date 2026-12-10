@@ -24,16 +24,16 @@ PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "DOCTRINE_TRADING.md"
 DOCTRINE_PATH = PLAN_PATH
 PLAN_DEFAULTS = {
     "version": "?", "capital_eur": 0.0, "risque_par_trade_pct": 1.0, "risque_ouvert_max_pct": 3.0, "positions_max": 3,
-    "score_min": 5, "veto_catalyseur_h": 2, "ecart_entree_max_atr": 1.0, "tp1_part_pct": 50, "time_stop_j": 20,
+    "veto_catalyseur_h": 2, "ecart_entree_max_atr": 1.0, "tp1_part_pct": 50, "time_stop_j": 20,
     "disjoncteur_dd_pct": 10, "arret_dd_pct": 20, "fraicheur_max_h": 26, "contradicteur_min": 70,
     "cot_contexte_seuil": 1.0, "retail_foule_max_pct": 70, "saison_t_max": 1.5,
 }
-# périmètre validé de l'Edge Finder (doctrine de trading T-65) : le biais relatif des devises G8 ; ailleurs, contexte
+# périmètre où l'Edge Finder a été testé (doctrine de trading T-65) : le biais relatif des devises G8 ; ailleurs, contexte
 G8 = frozenset({"USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "NZD"})
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
-# sources dont dépend la décision (doctrine de trading §16, case 6) : périmées, elles bloquent la checklist ; les
-# autres (retail, saisonnalité, consensus des zones : du contexte, T-21) sont seulement signalées
-DESK_FRESH_CRITICAL = {"Edge Finder (Hub)", "Cours (barre 1d LSE)", "Agenda ForexFactory (Hub)"}
+# sources dont dépend l'exécution (doctrine de trading §16, case 5) : périmées, elles bloquent la checklist ; les
+# autres (Edge Finder, retail, saisonnalité, consensus des zones : valeurs affichées, T-21 et T-24) sont signalées
+DESK_FRESH_CRITICAL = {"Cours (barre 1d LSE)", "Agenda ForexFactory (Hub)"}
 EVENTS_WINDOW_H = 48
 FX = re.compile(r"^[A-Z]{6}$")
 
@@ -335,7 +335,7 @@ def journal_stats(closed: list[dict]) -> dict:
 # ── checklist du plan ──────────────────────────────────────────────────────────────────────────────
 
 def is_g8_pair(symbol: str | None) -> bool:
-    """Paire de deux devises G8 : le seul périmètre où le sens de l'Edge Finder est une preuve validée (T-65)."""
+    """Paire de deux devises G8 : le seul périmètre où la valeur de l'Edge Finder a été testée (T-65)."""
     sym = (symbol or "").replace("/", "").upper()
     return bool(FX.match(sym)) and sym[:3] in G8 and sym[3:] in G8
 
@@ -344,21 +344,16 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
               entry: float | None, zone: tuple | None, acct: dict, new_risk: float | None,
               cot: float | None = None, crowd_long_pct: float | None = None, seas: dict | None = None,
               notes: dict | None = None, symbol: str | None = None) -> dict:
-    """Les cases de l'étape 4 (doctrine de trading §16) : quatre conditions, puis le contexte (COT, retail,
-    saisonnalité).
+    """Les cases de l'étape 4 (doctrine de trading §16) : trois conditions bloquantes (catalyseur, zone, risque), puis
+    des lignes d'information (Edge Finder, COT, retail, saisonnalité).
 
-    Chaque case : ok (True / False / None = donnée absente) et le pourquoi. Une condition absente bloque. Le signal
-    Edge Finder ne demande que le sens, sans seuil d'amplitude (T-24), et seulement pour une paire G8 (T-25) ; sans
-    symbole, la paire est tenue pour G8. Le contexte ne bloque jamais et ne pèse pas (T-21) : ok False = risque nommé
+    Chaque case : ok (True / False / None = donnée absente) et le pourquoi. Une condition absente bloque. L'Edge Finder
+    n'indique que des valeurs testées (T-24, correction de Léo du 2026-12-10) : ni veto, ni seuil, ni sens exigé ; sa
+    ligne est informative (ok None). Le contexte ne bloque jamais et ne pèse pas (T-21) : ok False = risque nommé
     (squeeze, vent contraire), affiché pour mémoire.
     """
     sgn = 1 if direction == "long" else -1
-    in_scope = symbol is None or is_g8_pair(symbol)
-    if not in_scope:
-        c1, why1 = True, "hors du périmètre validé (paires G8) : score lu comme contexte"
-    else:
-        c1 = None if score is None else (score * sgn > 0)
-        why1 = "score absent" if score is None else f"score {score:+g} · sens exigé {'+' if sgn > 0 else '−'}, sans seuil"
+    ef_item = _edge_finder_info(score, sgn, symbol)
     red = [e for e in evs if e["impact"] == "red" and e["hours"] <= float(plan["veto_catalyseur_h"])]
     gap_atr = round(abs(px - entry) / atr, 2) if None not in (px, entry, atr) and atr else None
     in_zone = bool(zone and zone[0] is not None and zone[1] is not None and zone[0] != zone[1]
@@ -367,7 +362,6 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
     room = acct["open_risk_max_eur"] - acct["open_risk_eur"]
     c4 = (acct["n_open"] < acct["positions_max"]) and (new_risk is None or new_risk <= room + 1e-9)
     items = [
-        {"key": "signal", "ok": c1, "label": "Sens de l'Edge Finder", "why": why1},
         {"key": "catalyseur", "ok": not red, "label": f"Pas de publication rouge sous {plan['veto_catalyseur_h']:g} h",
          "why": ", ".join(f"{e['ccy']} {e['event']} dans {e['hours']:.1f} h" for e in red) or "rien"},
         {"key": "zone", "ok": c3, "label": "Cours dans la zone d'entrée",
@@ -375,7 +369,7 @@ def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict
         {"key": "risque", "ok": c4, "label": "Risque ouvert et nombre de positions",
          "why": f"{acct['n_open']}/{acct['positions_max']} positions · reste {max(0, room):.0f} €"},
     ]
-    context = _context(plan, sgn, cot, crowd_long_pct, seas, notes or {})
+    context = [ef_item] + _context(plan, sgn, cot, crowd_long_pct, seas, notes or {})
     return {"items": items + context,
             "ok": all(i["ok"] is True for i in items),
             "missing": any(i["ok"] is None for i in items), "gap_atr": gap_atr}
@@ -388,6 +382,18 @@ def add_freshness(cl: dict, stale: list[str]) -> dict:
     cl["items"] = [i for i in cl["items"] if i["key"] != "fraicheur"] + [item]
     cl["ok"] = cl["ok"] and not stale
     return cl
+
+
+def _edge_finder_info(score: float | None, sgn: int, symbol: str | None) -> dict:
+    """Ligne d'information : la valeur testée de l'Edge Finder, citée sans jugement (T-24). Jamais bloquante."""
+    if score is None:
+        why = "score absent"
+    else:
+        rel = "dans le sens" if score * sgn > 0 else "contre le sens" if score * sgn < 0 else "neutre"
+        scope = "biais G8 à 21 j, testé" if symbol is None or is_g8_pair(symbol) else "hors G8 : non testé, contexte"
+        why = f"score {score:+g} · {rel} · {scope} · information, ne bloque pas"
+    return {"key": "signal", "info": True, "context": True, "filter": True, "ok": None,
+            "label": "Information · Edge Finder (valeur testée)", "why": why}
 
 
 def _context(plan: dict, sgn: int, cot: float | None, crowd_long_pct: float | None, seas: dict | None,
@@ -504,8 +510,6 @@ def overview(refresh: bool = False) -> dict:
     scores = _scores(ef)
     evs = ev.get("by_ccy") if ev.get("ok") else {}
     acct = account(plan, closed, open_)
-    smin = float(plan["score_min"])  # affichage des candidats seulement (doctrine de trading T-24) : rien ne s'y bloque
-
     lim = float(plan["fraicheur_max_h"])
     # une foule lue il y a des jours ne dit rien du positionnement actuel : le filtre retail la tient pour absente
     rt_age = _age_h(rt.get("asof")) if rt.get("ok") else None
@@ -515,8 +519,8 @@ def overview(refresh: bool = False) -> dict:
     from_analyses = analysis_theses()
     hub_live = [t for t in (th.get("theses") or []) if t.get("status") in LIVE_THESES] if th.get("ok") else []
     live = from_analyses + [t for t in hub_live if (t.get("ticker") or "").upper() not in {x["ticker"] for x in from_analyses}]
-    cands = [x for x in scores.values() if x.get("asset_class") in ("fx_major", "fx_cross")
-             and abs(x.get("score") or 0) >= smin]
+    # candidats : les paires FX classées par |score| Edge Finder, pour information (T-24 : aucun seuil)
+    cands = [x for x in scores.values() if x.get("asset_class") in ("fx_major", "fx_cross") and x.get("score")]
     cands.sort(key=lambda x: -abs(x.get("score") or 0))
     syms = {t["symbol"] for t in open_} | {(t.get("ticker") or "").upper() for t in live} | \
         {(x.get("symbol") or "").replace("/", "").upper() for x in cands[:8]}
@@ -572,8 +576,8 @@ def overview(refresh: bool = False) -> dict:
         px = p.get("price")
         days = (time.time() - t["opened_at"]) / 86400
         flags = []
-        if sc is not None and sc * sgn <= 0 and is_g8_pair(t["symbol"]):
-            flags.append("signal inversé")  # sortie T-47 : inversion du sens de l'Edge Finder (paires G8)
+        if sc is not None and sc * sgn < 0 and is_g8_pair(t["symbol"]):
+            flags.append("Edge Finder contre la position (pour mémoire)")  # information, plus une sortie (T-47, T-24)
         if px is not None and (px - t["stop"]) * sgn <= 0:
             flags.append("stop atteint")
         if px is not None and t.get("tp1") is not None and (px - t["tp1"]) * sgn >= 0:

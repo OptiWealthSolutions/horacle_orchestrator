@@ -28,8 +28,8 @@ Orchestrateur : `/api/edge`, `/api/proplab/status`, `/api/thanos/status`, `/api/
 1. **Registre du niveau 1** : vérifier que la version de l'Edge Finder servie est bien v2.1 (DV3) et que M3 v4 est la
    version du holdout ; suivre le live de chacun (52 semaines, `T-24`, `T-66`) et signaler tout écart à la validation.
 2. **Candidats au niveau 1** (`T-66`) : effet net de coûts hors échantillon, |t| HAC ou Newey-West ≥ 3, essais
-   comptés, horizon ; sinon la brique reste du contexte (`T-21`). Les mécanismes souvent confirmés dans les thèses
-   (`T-61`) sont des candidats.
+   comptés, horizon ; sinon la brique reste du contexte (`T-21`). Le Hub est en pause et aucune recherche de timing
+   n'est en cours : ne citer que ce qui est déjà mesuré (audit du 10 décembre 2026).
 3. **Moteur Edge** (`T-55`, `T-56`, `T-57`) : intacte, érosion (gel d'allocation), épuisée (retrait proposé à Léo) ;
    live MT5 contre la promesse de la fenêtre vierge ouverte le 7 décembre 2026.
 4. **Validation R&D** (`T-53`) : DSR ≥ 0,95, PBO < 0,2, plateau, hors échantillon lu une fois.

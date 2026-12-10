@@ -6,9 +6,10 @@ Version 0.5, 10 décembre 2026. Elle remplace la version 0.4 du 7 décembre 2026
 **(à fixer)** attendent une décision ; les passages **(proposition)** sont à confirmer par Léo.
 
 Ce qui change en 0.5 (décisions de Léo du 10 décembre 2026, après l'audit quantitatif du Hub du même jour) : seule
-une preuve validée porte un poids ; la thèse devient une chaîne causale tracée dans une carte, jugée sur son maillon
-le plus faible, au lieu d'un solde de points et d'un empilement de vetos ; Léo écrit son avis chaque matin avant le
-daily. Les règles supprimées ou fusionnées gardent leur numéro dans l'annexe A, aucun renvoi ne casse.
+une preuve validée apporte une mesure chiffrée, et aucune ne décide à la place de l'analyse ; l'Edge Finder indique
+des valeurs testées, sans veto ni seuil ; la thèse devient une chaîne causale tracée dans une carte, jugée sur son
+maillon le plus faible, au lieu d'un solde de points et d'un empilement de vetos ; Léo écrit son avis chaque matin
+avant le daily. La priorité est la clarté de l'analyse macro. Les règles supprimées ou fusionnées gardent leur numéro dans l'annexe A, aucun renvoi ne casse.
 
 Elle est soumise à la doctrine générale : en cas de conflit, la règle la plus stricte l'emporte (G-2). Les
 procédures techniques (où lire chaque donnée, quelle route appeler, comment enregistrer) sont dans
@@ -45,12 +46,12 @@ Tout argument d'une analyse porte un niveau de preuve, écrit. Le niveau dit ce 
 
   | Niveau | Nom (`evidence`) | Ce qui y entre | Ce qu'il peut faire |
   |---|---|---|---|
-  | 1 | `valide` | un effet mesuré hors échantillon, net de coûts, inscrit au registre T-65 | seul à porter un poids chiffré ; le sens du niveau 1 directionnel est exigé pour PRENDRE (T-22) |
+  | 1 | `valide` | un effet mesuré hors échantillon, net de coûts, inscrit au registre T-65 | seul à apporter une mesure testée ; il se cite dans la chaîne avec sa mesure, sans filtrer, pondérer ni bloquer quoi que ce soit (T-24) |
   | 2 | `documente` | un mécanisme écrit par une source T1 (banque centrale, institut statistique) ou par une recherche signée de rang R, lue en texte intégral, citée `[RP-xxxxxxxx]` | soutient un maillon de la chaîne ; ne porte pas de poids chiffré |
   | 3 | `hypothese` | un raisonnement de Léo ou d'un agent, une lecture de marché, un modèle non validé | soutient un maillon à tester ; il dit ce qui le confirmerait ou le tuerait, et quand |
 
-- **T-65. Le registre du niveau 1** (état au 10 décembre 2026, audit du Hub en lecture seule). Il ne contient que
-  trois entrées ; toute autre preuve est de niveau 2 ou 3.
+- **T-65. Le registre du niveau 1** (état au 10 décembre 2026, audit du Hub en lecture seule ; le Hub est en pause,
+  seul ce qui est déjà mesuré est cité). Il ne contient que trois entrées ; toute autre preuve est de niveau 2 ou 3.
 
   | Entrée | Ce qu'elle prédit | Mesure | Réserves | Source (dépôt Hub) |
   |---|---|---|---|---|
@@ -58,16 +59,16 @@ Tout argument d'une analyse porte un niveau de preuve, écrit. Le niveau dit ce 
   | M3 v4 (`model:M3v4`) | le repricing du taux 2 ans de chaque zone contre celui des États-Unis à 21 jours | IC 0,146 sur holdout verrouillé 2022 à 2026 (t Newey-West 3,92) | ne prédit **pas** le change (IC −0,043) : outil de thèse taux et banque centrale, jamais preuve de sens sur une paire | `src/model_3/V4_PLAN.md` |
   | Entrée au marché (`regle:entree`) | le prix d'exécution | entrée au marché à l'ouverture suivante : +0,091 σ, contre +0,059 à +0,080 σ pour une limite à 0,35 σ (N = 4 367) | règle d'exécution, pas une preuve de sens | `docs/audit_rr_engine_et_plan_carver_2026-11-13.md` |
 
-  Le niveau 1 directionnel ne couvre que les **paires de devises G8** (USD, EUR, JPY, GBP, CHF, AUD, CAD, NZD) à
-  l'horizon de 21 jours. Un score Edge Finder publié pour un indice, une matière première ou la crypto n'est pas
-  validé : il se lit comme contexte (T-21). Une chaîne à deux jours ne reçoit pas d'appui de l'Edge Finder, dont
-  l'horizon validé est de 21 jours.
+  La mesure de l'Edge Finder ne vaut que pour les **devises G8** (USD, EUR, JPY, GBP, CHF, AUD, CAD, NZD) à
+  l'horizon de 21 jours. Un score publié pour un indice, une matière première ou la crypto n'est pas validé : il se lit
+  comme contexte (T-21). Une chaîne à deux jours ne s'appuie pas sur l'Edge Finder, dont l'horizon validé est de
+  21 jours.
 
 - **T-21. Le contexte : lisible, sans poids ni veto** (modifiée en 0.5). Ce qui n'est pas validé se lit et s'écrit,
   mais ne pèse pas et ne bloque pas : positionnement CFTC (COT), foule retail (FXSSI), saisonnalité, carry seul,
   momentum et tendance, ELSM, M1 v1 et v2, fair value v2 et v3, M2 (régimes), M6, modèles d'apprentissage, indice de
-  conviction du Hub, et toute brique de timing (fair value, force des devises, force des indices, sentiment) tant que
-  la recherche du Hub ne l'a pas validée. Le contexte sert à nommer un risque précis : un positionnement extrême dans
+  conviction du Hub, et toute brique de timing (fair value, force des devises, force des indices, sentiment), dont
+  aucune n'est validée. Le contexte sert à nommer un risque précis : un positionnement extrême dans
   notre sens est un **risque de squeeze**, un carry qui se débouche en risk-off un **risque de sortie brutale**, une
   saisonnalité contraire un **vent contraire possible**. Ce risque est écrit dans l'analyse avec sa valeur et sa date ;
   il ne change ni la conviction (T-23) ni la décision (T-22). Ce constat vient de l'audit : COT t ≈ 0,2 ; aucun
@@ -77,8 +78,9 @@ Tout argument d'une analyse porte un niveau de preuve, écrit. Le niveau dit ce 
 - **T-66. Monter ou descendre d'un niveau.** Une preuve entre au niveau 1 sur décision écrite de Léo (G-12), après
   une validation qui publie : un effet net de coûts sur un échantillon tenu à l'écart (holdout verrouillé, ou hors
   échantillon lu une seule fois), |t| HAC ou Newey-West d'au moins 3, le nombre d'essais compté (T-53) et un horizon.
-  Elle en sort si son suivi live contredit la validation à 52 semaines. La recherche des briques de timing se mène
-  dans le Hub ; un mécanisme de niveau 2 ou 3 qui se confirme souvent dans les thèses (T-61) y devient candidat.
+  Elle en sort si son suivi live contredit la validation à 52 semaines. Aucune recherche de timing n'est en cours
+  (Hub en pause au 10 décembre 2026) ; un mécanisme de niveau 2 ou 3 qui se confirme souvent dans les thèses (T-61)
+  sera candidat quand elle reprendra.
 
 - **T-67. Un fait ne compte qu'une fois.** Ce que le score Edge Finder contient déjà (positionnement CFTC,
   saisonnalité, et ses autres composantes telles que le Hub les liste) ne revient pas comme maillon ni comme argument
@@ -122,15 +124,12 @@ Tout argument d'une analyse porte un niveau de preuve, écrit. Le niveau dit ce 
   avec ses niveaux de preuve : qui est de l'autre côté du trade, et par quel mécanisme il aurait raison. La
   propagation de scénario (`causal_map_propagate`, « si X monte, alors… ») sert à écrire le scénario central et le
   scénario alternatif ; elle donne des sens, pas des amplitudes, et n'est pas une preuve.
-- **T-23. La conviction** (modifiée en 0.5) dépend du maillon le plus faible du chemin moteur → instrument, et de
-  l'accord avec le niveau 1 directionnel. Une chaîne est **documentée** si tous ses maillons sont de niveau 1 ou 2 ;
-  **à tester** si un seul est de niveau 3 et peut être tranché avant l'échéance ; **fragile** sinon.
-
-  | Chaîne \ Edge Finder (paires G8) | dans le sens | pas de score validé (hors G8) | contre le sens |
-  |---|---|---|---|
-  | documentée | forte | moyenne | faible |
-  | à tester | moyenne | faible | faible |
-  | fragile | faible | faible | faible |
+- **T-23. La conviction** (modifiée en 0.5) est celle du maillon le plus faible du chemin moteur → instrument :
+  **forte** si la chaîne est documentée (tous ses maillons de niveau 1 ou 2) ; **moyenne** si un seul maillon est de
+  niveau 3 et peut être tranché avant l'échéance ; **faible** sinon. Aucun modèle ne la relève ni ne l'abaisse
+  automatiquement : une valeur de l'Edge Finder ou de M3 v4 entre dans la chaîne comme maillon de niveau 1 quand elle
+  porte un maillon, ou se cite à côté ; si elle va contre notre sens, l'analyse le dit et l'explique dans la chaîne
+  adverse (T-69).
 
   La conviction ne se monte pas en ajoutant des arguments : un dixième article ne renforce pas un maillon de niveau 3.
   Elle baisse dès qu'un maillon est infirmé ; un maillon infirmé sur le chemin principal casse la chaîne.
@@ -159,7 +158,7 @@ Six étapes, dans cet ordre. Chacune reçoit le résultat de la précédente.
 |---|---|
 | 0. Mémoire et avis | Garde de fraîcheur ; analyses précédentes de l'instrument et des devises liées ; points de suivi ouverts et échus ; mouvement du cours depuis la dernière analyse (§13) ; avis de Léo du jour (T-70) |
 | A. Ingestion | Articles en texte intégral, une fiche par article : zones et actifs, fait chiffré et daté, nouveauté (nouveau, confirme, déjà pricé), mécanisme décrit, opinion distincte des faits, source. Puis synthèse par zone |
-| B. Niveau 1 | Ce que disent l'Edge Finder (sens et rang de chaque devise G8 à 21 jours) et M3 v4 (repricing attendu des 2 ans) |
+| B. Niveau 1 | Les valeurs testées : Edge Finder (biais et rang de chaque devise G8 à 21 jours) et M3 v4 (repricing attendu des 2 ans), lues et citées, sans filtre ni poids |
 | C. Chaînes | Dans la carte : moteur, canaux (les cinq circuits ci-dessous sont la bibliothèque des canaux), instrument ; chaque maillon avec son niveau ; la chaîne adverse ; le maillon le plus faible |
 | D. Contexte | Positionnement, foule, saisonnalité, carry, régime de volatilité : chaque lecture avec sa valeur, sa date et le risque qu'elle nomme (T-21) ; rien n'y pèse |
 | E. Décision | Conviction (T-23) et résultat (T-22) |
@@ -223,7 +222,8 @@ Le lecteur dispose de cinq minutes ; il cherche ce qui change, pourquoi, et ce q
 | M3 v4 cité comme preuve de sens sur une paire | il prédit le taux 2 ans, pas le change |
 | Titre pris pour l'article | le texte n'a pas été lu |
 | Récit après coup | expliquer le passé ne prédit rien |
-| Score de modèle comme mécanisme | le score dit le sens, il n'explique pas pourquoi |
+| Score de modèle comme mécanisme | une valeur testée se cite, elle n'explique pas pourquoi |
+| Edge Finder employé comme veto, seuil ou filtre | il indique des valeurs testées, rien de plus (T-24) |
 | Risques génériques (« géopolitique ») | chaque risque est précis, daté, sourcé |
 | Probabilités décoratives | une probabilité s'ancre au pricing et l'écart se justifie |
 | Revirement sans fait nouveau, amnésie | la décision précédente tient sans fait nouveau daté ; chaque point de suivi est revu |
@@ -250,10 +250,9 @@ sa chaîne comme moteur sans la refaire.
 ### 10.2 Résultat
 
 - **T-22. Résultat** (modifiée en 0.5 : plus de solde de points).
-  - **PRENDRE** si la conviction est moyenne ou forte et, pour une paire G8, si l'Edge Finder va dans le sens du
-    trade ;
+  - **PRENDRE** si la conviction est moyenne ou forte ;
   - **ATTENDRE** si la chaîne tient mais qu'une condition manque, avec la condition précise qui ferait passer à
-    PRENDRE (le maillon à trancher, le sens de l'Edge Finder à attendre) ;
+    PRENDRE (le maillon à trancher, et sa date) ;
   - **NE PAS PRENDRE** si un maillon du chemin principal est infirmé, ou si la chaîne adverse est mieux documentée
     que la nôtre ;
   - **PAS DE THÈSE** si aucun écart avec le pricing n'a été trouvé.
@@ -262,14 +261,14 @@ sa chaîne comme moteur sans la refaire.
 
 ### 10.3 Le rôle des modèles
 
-- **T-24. L'Edge Finder** (modifiée en 0.5). Pour une paire de devises G8, il désigne les candidats et son **sens**
-  doit confirmer le trade pour PRENDRE. Son amplitude n'a pas de seuil : aucun n'est significatif (étude du
-  5 décembre 2026, `etude_seuil_edge_finder.md` ; audit du 10 décembre 2026) ; |score| ≥ 5 n'est plus une condition.
-  Le rang d'une devise parmi les huit se lit avec son horizon de 21 jours. Le suivi se juge à 52 semaines selon le
-  protocole pré-enregistré du Hub ; toute repondération du modèle remet le compteur à zéro.
+- **T-24. L'Edge Finder** (modifiée en 0.5, correction de Léo du 10 décembre 2026). Il indique des valeurs testées
+  (biais et rang des devises G8 à 21 jours, avec la mesure de T-65) ; il n'a **ni droit de veto, ni seuil, ni sens
+  exigé**. L'analyse le lit et le cite dans la chaîne ; il ne filtre, ne pondère et ne bloque rien automatiquement.
+  Son amplitude n'a pas de seuil significatif (étude du 5 décembre 2026, `etude_seuil_edge_finder.md` ; audit du
+  10 décembre 2026). Son suivi live se juge à 52 semaines selon le protocole pré-enregistré du Hub.
 - **T-25. Hors du périmètre validé** (modifiée en 0.5). Pour un indice, une matière première, un taux ou la crypto,
-  il n'existe pas de niveau 1 directionnel : la conviction se lit dans la colonne « pas de score validé » de T-23, et
-  un score Edge Finder publié pour ces instruments est du contexte.
+  aucune valeur testée ne dit le sens : la chaîne repose sur des maillons de niveau 2 et 3, et un score Edge Finder
+  publié pour ces instruments est du contexte. M3 v4 reste la valeur testée des thèses de taux.
 
 ## 11. Le contradicteur
 
@@ -280,7 +279,7 @@ sa chaîne comme moteur sans la refaire.
   échecs, pas de thèse ce jour-là.
 - **T-27. Grille sur 100** (modifiée en 0.5) : écart avec le pricing nommé et chiffré (15) ; chaîne complète dans la
   carte, chaque maillon avec mécanisme, horizon, niveau et référence (20) ; maillon le plus faible nommé et conviction
-  cohérente avec T-23 (15) ; niveau 1 lu, accord ou désaccord dit (10) ; chaîne adverse (10) ; catalyseur, scénarios,
+  cohérente avec T-23 (15) ; valeurs testées lues et citées (Edge Finder, M3 v4), un écart avec notre sens expliqué (10) ; chaîne adverse (10) ; catalyseur, scénarios,
   falsification (10) ; contexte lu sans poids et sans double comptage (5) ; sources lues et datées (10) ; continuité
   avec les analyses précédentes et reprise de l'avis de Léo (5).
 - **T-28. Seuil : 70** (décision du 5 décembre 2026), pour les thèses macro comme pour les thèses par instrument.
@@ -394,7 +393,6 @@ time_stop_j = 20
 disjoncteur_dd_pct = 10       # à −N % du capital du plan, taille divisée par 2
 arret_dd_pct = 20             # (proposition) à −N %, arrêt et revue écrite
 fraicheur_max_h = 26
-score_min = 5                 # affichage des candidats seulement : ne bloque rien, ne pèse rien (T-24)
 # contexte (T-21) : la checklist le signale, il ne bloque jamais et ne pèse pas
 cot_contexte_seuil = 1.0      # composante COT de l'Edge Finder (déjà dans le score, T-67)
 retail_foule_max_pct = 70     # foule dans notre sens : risque de squeeze
@@ -421,23 +419,21 @@ saison_t_max = 1.5            # saisonnalité contraire : vent contraire possibl
 Une case vide, pas de trade :
 
 1. la dernière thèse de l'instrument conclut PRENDRE, notée au moins `contradicteur_min` ;
-2. pour une paire de devises G8, l'Edge Finder va dans le sens du trade (le sens, sans seuil d'amplitude) ;
-3. aucune publication rouge d'une des devises dans les `veto_catalyseur_h` heures ;
-4. le cours est dans la zone d'entrée de l'analyse ;
-5. le risque ouvert, ce trade compris, reste sous `risque_ouvert_max_pct`, et pas plus de `positions_max` positions ;
-6. aucune source dont dépend la décision (Edge Finder, cours, agenda) n'est périmée ;
-7. aucun seuil de perte de la doctrine générale n'est atteint (§5 de la générale).
+2. aucune publication rouge d'une des devises dans les `veto_catalyseur_h` heures ;
+3. le cours est dans la zone d'entrée de l'analyse ;
+4. le risque ouvert, ce trade compris, reste sous `risque_ouvert_max_pct`, et pas plus de `positions_max` positions ;
+5. aucune source dont dépend l'exécution (cours, agenda) n'est périmée ;
+6. aucun seuil de perte de la doctrine générale n'est atteint (§5 de la générale).
 
-Sous les cases, le desk affiche le contexte (COT, foule, saisonnalité) avec sa valeur : il se lit, il ne bloque pas
-(T-21).
+Sous les cases, le desk affiche pour information la valeur de l'Edge Finder (T-24) et le contexte (COT, foule,
+saisonnalité, T-21) : ils se lisent, ils ne bloquent pas.
 
 ## 17. Suivi, sortie, journal
 
-- **T-46.** Revue une fois par jour : le maillon le plus faible tient-il, l'Edge Finder va-t-il toujours dans le sens,
-  un catalyseur tombe-t-il dans les 48 heures ? Le stop ne bouge pas, sauf au prix d'entrée après l'objectif 1.
-- **T-47. Sorties** : stop, objectifs, invalidation, maillon principal infirmé, inversion du sens de l'Edge Finder,
-  `time_stop_j` atteint.
-- **T-48. Journal** : thèse, chaîne et maillon le plus faible à l'entrée, sens de l'Edge Finder, R obtenu, plan
+- **T-46.** Revue une fois par jour : le maillon le plus faible tient-il, un catalyseur tombe-t-il dans les
+  48 heures ? Le stop ne bouge pas, sauf au prix d'entrée après l'objectif 1.
+- **T-47. Sorties** : stop, objectifs, invalidation, maillon principal infirmé, `time_stop_j` atteint.
+- **T-48. Journal** : thèse, chaîne et maillon le plus faible à l'entrée, valeur de l'Edge Finder (pour mémoire), R obtenu, plan
   respecté ou non, quel maillon a tenu ou cassé, la leçon en une phrase. Le journal est la mesure de l'objectif du
   compte (30 trades, doctrine générale §3).
 
@@ -478,7 +474,7 @@ Thanos est le seul moteur de recherche et de validation ; le testeur MT5 en tick
 
 # Partie E. Mesurer
 
-- **T-61.** (modifiée en 0.5) Chaque mois, la conviction, le maillon le plus faible, l'accord avec l'Edge Finder et
+- **T-61.** (modifiée en 0.5) Chaque mois, la conviction, le maillon le plus faible, la valeur de l'Edge Finder et
   la note du contradicteur sont comparés au mouvement obtenu et au R des trades liés ; par niveau de preuve, on compte
   les maillons confirmés et infirmés. Si la note ne prédit rien, la grille change ; un mécanisme de niveau 2 ou 3 qui se
   confirme souvent devient candidat à une validation (T-66).
@@ -505,14 +501,11 @@ Thanos est le seul moteur de recherche et de validation ; le testeur MT5 en tick
 1. **T-71** : l'avis écrit de Léo sur le maillon le plus faible est-il exigé pour PRENDRE ?
 2. **Taille et conviction** : le risque par trade reste fixe (1 %) quelle que soit la conviction ; faut-il réduire la
    taille d'une conviction « moyenne » ?
-3. **Candidats du desk** : `score_min = 5` ne sert plus qu'à l'affichage ; l'Edge Finder étant validé comme
-   classement transversal, un classement des devises (les deux premières contre les deux dernières) serait plus
-   fidèle qu'un seuil.
-4. Preuve empirique de la règle de stop (T-43) : étude à décider.
-5. Arrêt complet du compte FX (`arret_dd_pct`) et marges internes des comptes prop firm (T-58).
-6. Seuils bas de la grille du contradicteur (T-28).
-7. Taux de base des thèses macro (T-34) : aucune source n'est encore désignée.
-8. L'API des analyses calcule encore un solde POUR / CONTRE et avertit sous 3 ; la vue des thèses pèse encore la foule
+3. Preuve empirique de la règle de stop (T-43) : étude à décider.
+4. Arrêt complet du compte FX (`arret_dd_pct`) et marges internes des comptes prop firm (T-58).
+5. Seuils bas de la grille du contradicteur (T-28).
+6. Taux de base des thèses macro (T-34) : aucune source n'est encore désignée.
+7. L'API des analyses calcule encore un solde POUR / CONTRE et avertit sous 3 ; la vue des thèses pèse encore la foule
    en CONTRE : à aligner sur T-21 et T-22 (code, hors de ce document).
 
 ## Annexe A. Correspondance des règles (0.4 → 0.5)
@@ -536,10 +529,10 @@ Aucun numéro n'est réutilisé. Une règle supprimée garde ici sa trace et la 
 | T-19 | ton | **fusionnée** dans T-17 |
 | T-20 | sources des notes | **allégée** |
 | T-21 | filtres COT, foule, saisonnalité en CONTRE pondérés | **modifiée** : contexte lisible, sans poids ni veto ; déplacée au §3 |
-| T-22 | résultat par solde (≥ 3) et score ≥ 5 | **modifiée** : résultat par conviction et sens de l'Edge Finder |
-| T-23 | conviction selon le solde | **modifiée** : maillon le plus faible et accord avec l'Edge Finder ; déplacée au §5 |
-| T-24 | seuil |score| ≥ 5 provisoire | **modifiée** : sens exigé (paires G8), aucun seuil |
-| T-25 | modèles sans droit de blocage hors couverture | **modifiée** : hors G8, pas de niveau 1 directionnel |
+| T-22 | résultat par solde (≥ 3) et score ≥ 5 | **modifiée** : résultat par conviction ; l'Edge Finder ne décide rien |
+| T-23 | conviction selon le solde | **modifiée** : maillon le plus faible ; déplacée au §5 |
+| T-24 | seuil |score| ≥ 5 provisoire | **modifiée** : valeurs testées affichées et citées, sans veto, seuil ni sens exigé |
+| T-25 | modèles sans droit de blocage hors couverture | **modifiée** : hors G8, aucune valeur testée de sens |
 | T-26 | contradicteur | inchangée (vérifie aussi maillons et double comptage) |
 | T-27 | grille sur 100 (tableau et filtres) | **modifiée** : grille des chaînes |
 | T-28 | seuil 70 | inchangée ; le seuil de 75 cité par d'anciens agents n'a jamais été une règle |
@@ -555,8 +548,8 @@ Aucun numéro n'est réutilisé. Une règle supprimée garde ici sa trace et la 
 | T-42 | entrée au cas par cas | **modifiée** : au marché à l'ouverture suivante (validée), limite en exception, veto catalyseur comme règle d'exécution |
 | T-43 | stop 2,5 ATR | inchangée, marquée **non prouvée** |
 | T-44, T-45 | objectifs, taille | inchangées |
-| §16 | checklist (score ≥ `score_min`) | **modifiée** : sens de l'Edge Finder sans seuil ; contexte non bloquant |
-| T-46 à T-48 | suivi, sorties, journal | **modifiées** : maillon le plus faible |
+| §16 | checklist (score ≥ `score_min`) | **modifiée** : plus de case Edge Finder ni de `score_min` ; Edge Finder et contexte affichés, non bloquants |
+| T-46 à T-48 | suivi, sorties, journal | **modifiées** : maillon le plus faible ; l'inversion de l'Edge Finder n'est plus une sortie |
 | T-49 à T-60 | systématique, prop firm | inchangées |
 | T-61, T-62 | mesurer | **modifiées** : maillons par niveau, avis de Léo |
 | T-63 | routage des agents | **modifiée** : avis de Léo en tête du daily, seuil 70 partout |
@@ -566,7 +559,7 @@ Aucun numéro n'est réutilisé. Une règle supprimée garde ici sa trace et la 
 
 | Version | Date | Changement |
 |---|---|---|
-| 0.5 | 2026-12-10 | Hiérarchie de preuve en trois niveaux et registre du niveau 1 (Edge Finder v2.1 / DV3, M3 v4, entrée au marché) ; contexte sans poids ni veto (COT, foule, saisonnalité, carry, momentum, modèles non validés) ; thèse en chaîne causale dans une carte, conviction au maillon le plus faible ; fin du solde de points et du seuil |score| ≥ 5 ; routine matinale et avis de Léo ; canon rédactionnel allégé (relecture en six points) ; stop 2,5 ATR marqué non prouvé ; annexe de correspondance |
+| 0.5 | 2026-12-10 | Hiérarchie de preuve en trois niveaux et registre du niveau 1 (Edge Finder v2.1 / DV3, M3 v4, entrée au marché) ; Edge Finder réduit à des valeurs testées affichées (ni veto, ni seuil, ni sens exigé) ; contexte sans poids ni veto (COT, foule, saisonnalité, carry, momentum, modèles non validés) ; thèse en chaîne causale dans une carte, conviction au maillon le plus faible ; fin du solde de points et de `score_min` ; routine matinale et avis de Léo ; canon rédactionnel allégé (relecture en six points) ; stop 2,5 ATR marqué non prouvé ; annexe de correspondance |
 | 0.4 | 2026-12-07 | Réforme rédactionnelle institutionnelle (T-15, T-17, T-19, T-31 bis à 12 points) inspirée d'ING Think (*FX Daily* / *Rates Spark*) |
 | 0.3 | 2026-12-07 | Ajout de `§21` (T-63) : équipe des 10 agents spécialisés (`agents/`) et routage |
 | 0.2 | 2026-12-05 | Test sur le daily du 4 décembre et le weekly S49 : hiérarchie T-28 et T-31 bis, titre fixe de §12.1, limites de mots, taux de base absent, minimum d'une candidate, mesure disparue, changement de règle, chiffres non datés ; Desk aligné (filtres sans veto, seuil 70) |

@@ -33,8 +33,9 @@ dans les sources et datés (en recouper au moins huit) ; (6) scénario alternati
    entrées de `T-65`) ?
 2. Double comptage (`T-67`) : COT ou saisonnalité repris à côté du score Edge Finder, deux articles sur une même
    source, un maillon utilisé deux fois.
-3. Conviction : recalculer `T-23` (maillon le plus faible × accord de l'Edge Finder) et la comparer à celle annoncée ;
-   un contexte transformé en poids ou en veto (`T-21`) est une faute ; M3 v4 cité pour le sens d'une paire aussi.
+3. Conviction : recalculer `T-23` (maillon le plus faible) et la comparer à celle annoncée ; un contexte transformé
+   en poids ou en veto (`T-21`), l'Edge Finder employé comme veto, seuil ou filtre (`T-24`), M3 v4 cité pour le sens
+   d'une paire : autant de fautes. Un écart entre notre sens et l'Edge Finder doit être expliqué, pas ignoré.
 4. Écrire ta chaîne adverse, le pré-mortem (« la position a perdu tout son risque : quel enchaînement ? ») et le
    registre `Concédé · Répondu (source) · Non tranché`.
 5. Noter les neuf rubriques de `T-27` ; seuil 70 pour toute thèse (`T-28`).

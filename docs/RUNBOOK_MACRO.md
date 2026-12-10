@@ -43,8 +43,9 @@ MCP équivalents : `horacle-orchestrator` (`morning_brief`, `freshness_status`, 
   (`rp_fulltext`, ou `GET :8001/mcp/paper_fulltext?paper_id=<ref>`). Un article `gated` ou non lu n'est pas cité. La
   lecture se délègue à des sous-agents légers (une fiche de l'étape A par article : fait chiffré et daté, mécanisme
   décrit s'il y en a un, source) ; la synthèse reste au modèle principal.
-- **Niveau 1** (doctrine T-65) : Edge Finder (`/api/data/edge_finder` : sens et rang des devises G8) et M3 v4
-  (repricing attendu des 2 ans, via le Hub). Les citer avec leur `asof`.
+- **Valeurs testées** (doctrine T-65, T-24) : Edge Finder (`/api/data/edge_finder` : biais et rang des devises G8) et
+  M3 v4 (repricing attendu des 2 ans, via le Hub). Les citer avec leur `asof` ; elles ne filtrent ni ne décident rien.
+  Le Hub est en pause : ne citer que ce qu'il sert déjà.
 - **Pricing et agenda** : banques centrales (`/api/central_banks/detail`), rendements (`/api/yields`), Polymarket,
   agenda (`/api/events?hours=48`, weekly : `hours=192` ; le vendredi, l'agenda couvre les deux prochaines séances,
   donc jusqu'au mardi). Les heures servies à l'heure de Paris sont converties en UTC.
@@ -115,11 +116,12 @@ dit la séance (ou la semaine) couverte ; la section 0 reprend les points de sui
 3. **Des thèses macro aux tickers** (T-37) : lire `GET :8700/api/theses/board` (`theses_board`). Prendre au plus la
    ligne « à analyser » la mieux classée pour le daily, au plus les deux premières pour le weekly, et en écrire la
    thèse par instrument complète (kind `these`, `subject` de la thèse macro, gabarit §10.1, résultat T-22, niveaux si
-   PRENDRE ou ATTENDRE, contradicteur). Pour une paire G8, le sens de l'Edge Finder décide entre PRENDRE et ATTENDRE ;
-   la foule, le COT et la saisonnalité vont dans le contexte, jamais dans le tableau.
+   PRENDRE ou ATTENDRE, contradicteur). La conviction de la chaîne décide (T-23) ; la valeur de l'Edge Finder se cite,
+   et un écart avec notre sens s'explique ; la foule, le COT et la saisonnalité vont dans le contexte, jamais dans le
+   tableau.
 4. **Weekly : rotation de la liste de suivi** : sortir du suivi actif les tickers sans thèse macro ni catalyseur, et
-   désigner trois à cinq expressions à instruire dans la semaine, en partant des thèses macro ouvertes et des
-   extrêmes du classement Edge Finder.
+   désigner trois à cinq expressions à instruire dans la semaine, en partant des thèses macro ouvertes (le classement
+   Edge Finder s'affiche pour information).
 5. Les valeurs des exemples sont des gabarits : chaque chiffre enregistré vient d'une source datée.
 
 **Tableau `pros_cons` en v0.5.** L'API attend encore des lignes pondérées. Une ligne par maillon de la chaîne

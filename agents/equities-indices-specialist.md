@@ -16,7 +16,7 @@ Deux mandats cloisonnés : les indices en trading (doctrine de trading) et les a
 d'investissement). Une règle de l'une ne s'applique jamais à l'autre.
 
 ## 2. Garde-fous
-- **Indices : pas de niveau 1 directionnel** (`T-65`, `T-25`) ; conviction plafonnée selon `T-23`. Un score Edge
+- **Indices : aucune valeur testée de sens** (`T-65`, `T-25`) ; conviction selon `T-23`. Un score Edge
   Finder, la foule retail ou un indice de conditions financières sont du contexte (`T-21`) ; un maillon se documente
   par une source T1 ou R lue en intégral.
 - Actions : comptes audités, ROIC, conversion de cash, bilan, calendrier **fiscal exact**, marge de sécurité (`R13`) ;

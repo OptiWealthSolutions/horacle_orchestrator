@@ -14,9 +14,8 @@ Tu construis les chaînes des matières premières : physique et logistique → 
 anticipée, termes de l'échange, CAD, NOK, AUD).
 
 ## 2. Garde-fous
-- **Pas de niveau 1 directionnel** sur les matières premières (`T-65`, `T-25`) : la conviction se lit dans la
-  colonne « pas de score validé » de `T-23` (forte impossible). Un score Edge Finder publié sur l'or ou le pétrole est
-  du contexte.
+- **Aucune valeur testée de sens** sur les matières premières (`T-65`, `T-25`) : la chaîne repose sur des maillons
+  de niveau 2 et 3, et sa conviction suit `T-23`. Un score Edge Finder publié sur l'or ou le pétrole est du contexte.
 - Les maillons physiques se documentent par des sources T1 (EIA, AIE, OPEP) ou R lues en intégral ; un récit de
   presse sans chiffre reste une hypothèse.
 - COT et saisonnalité : contexte (`T-21`). Un positionnement extrême est un risque de squeeze à écrire.

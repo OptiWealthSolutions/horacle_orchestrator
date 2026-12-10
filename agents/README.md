@@ -4,9 +4,9 @@ Source unique des définitions de rôles pour Claude Code (`.claude/agents/<slug
 
 ## Ce que tous les agents appliquent (doctrine de trading v0.5)
 
-- **Hiérarchie de preuve** (`T-64`, `T-65`) : niveau 1 `valide` (Edge Finder v2.1 / DV3 pour le sens des devises G8 à 21 jours ; M3 v4 pour le repricing des 2 ans, jamais pour le change ; entrée au marché à l'ouverture suivante), niveau 2 `documente` (T1 ou recherche signée lue en intégral), niveau 3 `hypothese`. Seul le niveau 1 pèse.
+- **Hiérarchie de preuve** (`T-64`, `T-65`) : niveau 1 `valide` (Edge Finder v2.1 / DV3 : biais des devises G8 à 21 jours ; M3 v4 : repricing des 2 ans, jamais le change ; entrée au marché à l'ouverture suivante), niveau 2 `documente` (T1 ou recherche signée lue en intégral), niveau 3 `hypothese`. Le niveau 1 apporte des valeurs testées que l'on cite ; l'Edge Finder n'a ni veto, ni seuil, ni sens exigé (`T-24`).
 - **Contexte sans poids ni veto** (`T-21`) : COT, foule, saisonnalité, carry seul, momentum, autres modèles du Hub. Ils nomment un risque (squeeze, vent contraire), rien de plus. Un fait ne compte qu'une fois (`T-67`).
-- **La thèse est une chaîne** (`T-68`, `T-69`) tracée dans une carte causale (`causal_map_*`) ; la conviction suit le maillon le plus faible et l'accord de l'Edge Finder (`T-23`).
+- **La thèse est une chaîne** (`T-68`, `T-69`) tracée dans une carte causale (`causal_map_*`) ; la conviction suit le maillon le plus faible (`T-23`).
 - **Léo dans l'analyse** (`T-70`) : pas de daily sans ses avis du matin (`morning_brief`).
 
 ## Inventaire des 10 agents (4 pôles)
@@ -16,7 +16,7 @@ Source unique des définitions de rôles pour Claude Code (`.claude/agents/<slug
 | **A. Renseignement & Macro** | `researcher` | `quick` | `Read, Grep, Glob, Bash` | Avis de Léo, fraîcheur, textes intégraux, Live ; fiches de l'étape A avec mécanisme et niveau possible |
 | **A. Renseignement & Macro** | `macro-researcher` | `deep` | `Read, Grep, Glob, Bash` | Chaînes du jour dans les cartes, daily et weekly, thèses macro, rotation, quadrant de Gave |
 | **A. Renseignement & Macro** | `central-banks-specialist` | `deep` | `Read, Grep, Glob, Bash` | Fonctions de réaction G10, pricing, M3 v4 ; maillons « banque → taux » |
-| **B. Classes d'actifs** | `fx-rates-specialist` | `deep` | `Read, Grep, Glob, Bash` | Chaîne jusqu'à la paire G10 la plus propre, sens et rang Edge Finder, anti-doublon |
+| **B. Classes d'actifs** | `fx-rates-specialist` | `deep` | `Read, Grep, Glob, Bash` | Chaîne jusqu'à la paire G10 la plus propre, valeurs Edge Finder citées, anti-doublon |
 | **B. Classes d'actifs** | `commodities-specialist` | `deep` | `Read, Grep, Glob, Bash` | Chaînes physiques et logistiques, or et taux réels ; pas de niveau 1 directionnel |
 | **B. Classes d'actifs** | `equities-indices-specialist` | `deep` | `Read, Grep, Glob, Bash` | Indices (chaînes, sans niveau 1) + actions IBKR (`DOCTRINE_INVESTISSEMENT.md` §8, §9, §18) |
 | **C. Structuration & Quant** | `technical-execution-strategist` | `deep` | `Read, Grep, Glob, Bash` | Niveaux et timing : entrée au marché, veto catalyseur 2 h, stop 2,5 ATR non prouvé |
