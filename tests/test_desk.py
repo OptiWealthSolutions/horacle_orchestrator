@@ -133,7 +133,7 @@ def test_analysis_case_without_balance():
 
 def test_plan_has_no_blocking_score_threshold():
     plan = desk.load_plan()
-    assert plan["version"] == "0.5" and "cot_contre_max" not in plan and plan["cot_contexte_seuil"] > 0
+    assert plan["version"] == "0.6" and "cot_contre_max" not in plan and "_error" not in plan
     assert "score_min" not in plan and "score_min" not in desk.PLAN_DEFAULTS
     assert desk.DESK_FRESH_CRITICAL == {"Cours (barre 1d LSE)", "Agenda ForexFactory (Hub)"}
 
@@ -190,4 +190,4 @@ def test_doctrine_served():
     from orchestrator.main import app
 
     r = TestClient(app).get("/api/desk/doctrine")
-    assert r.status_code == 200 and "question centrale" in r.text and "```toml" in r.text
+    assert r.status_code == 200 and "entonnoir" in r.text and "```toml" in r.text

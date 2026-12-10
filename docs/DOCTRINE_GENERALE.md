@@ -53,8 +53,9 @@ Ces principes valent pour tout compte et toute décision. Ils sont numérotés p
 - **P5. On ne renforce pas une position dont la thèse est invalidée.** Une thèse invalidée se clôt ; la reprendre,
   c'est ouvrir une nouvelle idée, analysée comme telle.
 - **P6. Pas de décision à chaud.** Aucune décision prise sous le coup d'une publication majeure ou d'un mouvement
-  brutal ; chaque doctrine spécialisée fixe son délai (aujourd'hui : 2 heures avant une publication rouge pour le
-  trading, 48 heures après une information et pas le jour d'une baisse de l'indice de plus de 3 % pour IBKR).
+  brutal ; chaque doctrine spécialisée fixe son délai (aujourd'hui : aucun pour le trading, qui n'a pas de règle de
+  timing depuis la version 0.6 ; 48 heures après une information et pas le jour d'une baisse de l'indice de plus de
+  3 % pour IBKR).
 - **P7. Aucun ordre automatique, sauf une stratégie systématique validée.** Pour tout le reste, l'outil propose et
   Léo valide.
 - **P8. Chaque décision est écrite.** Le journal donne la date, le compte, l'instrument, la décision, les règles
@@ -120,10 +121,10 @@ l'ambition ce qu'elle vise si tout fonctionne.
 |---|---|---|
 | Décideur | Léo | Décide seul de toute position, de tout transfert et de tout changement de règle |
 | Analyste | Un agent | Rédige l'analyse ou la note selon la doctrine spécialisée ; peut conclure « pas de thèse » |
-| Contradicteur | Un agent distinct de l'analyste | Note l'analyse, vérifie chaque chiffre et peut la bloquer ; seuil dans la doctrine spécialisée |
+| Contradicteur | Un agent distinct de l'analyste | Vérifie chaque chiffre et dit quel maillon il croit faux ; en trading il ne note ni ne bloque (doctrine de trading T-29), en investissement il suit sa doctrine |
 | Contrôles automatiques | Garde de fraîcheur, moteur Edge | Bloquent ou signalent, sans décider |
 
-Le rôle d'Analyste se répartit entre les spécialistes documentés dans `agents/` (index `agents/README.md`), selon la matrice de routage d'`instructions.md` (`§2 ter`) et les doctrines spécialisées (`DOCTRINE_TRADING.md` `§21`, `DOCTRINE_INVESTISSEMENT.md` `§19`), sans jamais déroger aux règles `G-3` et `G-4`.
+Le rôle d'Analyste est tenu par les agents de `agents/` (index `agents/README.md`) que nomme chaque doctrine spécialisée (`DOCTRINE_TRADING.md` §10, `DOCTRINE_INVESTISSEMENT.md` §19), sans jamais déroger aux règles `G-3` et `G-4`.
 
 ### 6.2 Changer une règle
 

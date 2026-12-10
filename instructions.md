@@ -55,40 +55,16 @@ Toute règle de décision d'investissement ou de trading vit dans trois document
 (ni dans un autre dépôt, ni dans un prompt, ni dans un runbook) ; si la doctrine ne tranche pas, il demande à Léo.
 Les runbooks (`docs/RUNBOOK_MACRO.md`, `docs/VEILLE_ENTREPRISES.md`) sont des procédures sans règle de décision.
 
-## 2 ter. Équipe d'agents spécialisés du desk (`agents/`)
+## 2 ter. Agents (`agents/`)
 
-Les agents spécialisés du Desk Horacle Capital vivent dans `agents/<slug>.md` (index dans `agents/README.md`,
-symlinks `.claude/agents/*.md` pour Claude Code). Ils appliquent les trois doctrines et ne créent jamais de règle
-de décision (**G-3**, **G-4**).
+Six agents, définis dans `agents/<slug>.md` (index et routage : `agents/README.md` ; liens `.claude/agents/*.md` pour
+Claude Code). Ils appliquent les doctrines sans y ajouter de règle (**G-3**, **G-4**) et ne les répètent pas.
 
-Ils appliquent la hiérarchie de preuve de la doctrine de trading (v0.5, §3) : seul le niveau 1 apporte des valeurs
-testées (Edge Finder v2.1 / DV3 : biais des devises G8 à 21 jours, cité sans veto, seuil ni sens exigé ; M3 v4 :
-repricing des 2 ans ; entrée au marché) ; COT, foule,
-saisonnalité, carry et momentum sont du contexte, sans poids ni veto ; une thèse est une chaîne causale tracée dans
-une carte (`causal_map_*`), jugée sur son maillon le plus faible.
-
-| Pôle | Agent (`slug`) | Mission & outils |
-|---|---|---|
-| A. Renseignement & Macro | `researcher` | Avis de Léo (`morning_brief`), fraîcheur, Research Platform en texte intégral, Live squawk/agenda (fiches étape A, sans verdict) |
-| A. Renseignement & Macro | `macro-researcher` | Chaînes du jour dans les cartes causales, Daily/Weekly (`T-29`/`T-30`), cycle `these_macro`, quadrant Gave |
-| A. Renseignement & Macro | `central-banks-specialist` | Fonctions de réaction des 8 BC G10 (`T-16`), pricing 2 ans / Polymarket, M3 v4 ; maillons « banque → taux » |
-| B. Classes d'actifs | `fx-rates-specialist` | Chaîne jusqu'au meilleur cross FX G10, valeurs Edge Finder citées (`T-24`), contexte (carry, positionnement) sans poids |
-| B. Classes d'actifs | `commodities-specialist` | Physique EIA/Cushing, structure `F1-F12`, logistique Ormuz/Fujairah, or et taux réels ; pas de niveau 1 directionnel |
-| B. Classes d'actifs | `equities-indices-specialist` | Indices trading (chaînes, sans niveau 1) et Actions IBKR M/C (`DOCTRINE_INVESTISSEMENT.md` §8–§9) |
-| C. Structuration & Quant | `technical-execution-strategist` | Fiche ticker `PRENDRE`/`ATTENDRE`, niveaux (`entry`, `stop`, `tp1`, `tp2`) : entrée au marché, veto catalyseur 2 h, stop 2,5 ATR non prouvé |
-| C. Structuration & Quant | `quant-systematic-analyst` | Registre du niveau 1 (`T-65`, `T-66`), Edge Engine (`T-55`), OOS vierge (`T-56`), audit Thanos & Prop Lab (`DSR >= 0,95`, `PBO < 0,2`) |
-| D. Contradiction & Risque | `contradicteur` | **Modèle distinct obligatoire (`T-26`)**, lecture seule isolée : six points `T-31 bis`, grille des chaînes `T-27` (seuil 70), double comptage, pré-mortem |
-| D. Contradiction & Risque | `risk-portfolio-analyst` | Contrôle FTMO réels (`#510350436`, `#540346868`), Compte FX `8 200 €`, IBKR M/C, exposition nette |
-
-**Qui appeler selon le besoin :**
-
-- **Daily / Weekly Macro** : avis de Léo (`morning_brief`, sans eux pas de daily, `T-70`) → `researcher` + `central-banks-specialist` + (`commodities-specialist` / `equities-indices-specialist` selon actualité) → `macro-researcher` → `contradicteur` (`T-31 bis`).
-- **Nouvelle thèse macro (`these_macro`)** : `central-banks-specialist` ou `commodities-specialist` → `macro-researcher` → `contradicteur` (`>= 70/100`, `T-28`).
-- **Thèse macro → Trade exécutable (`A_ANALYSER` → `PRENDRE` / `ATTENDRE`)** : spécialiste classe (`fx-rates-specialist` / `commodities-specialist` / `equities-indices-specialist`) → `technical-execution-strategist` → `risk-portfolio-analyst` → `contradicteur` (`>= 70/100`, `T-28`).
-- **Note Action ou arbitrage IBKR M/C (`Capitalis`)** : `researcher` + `equities-indices-specialist` → `macro-researcher` (Gave §4) → `risk-portfolio-analyst` → `contradicteur` (§18).
-- **Niveau 1 / Revue PropFirm FTMO / Stratégies MT5 / Alpha Decay** : `quant-systematic-analyst` + `risk-portfolio-analyst`.
-- **Audit Risque / Exposition nette / Taille avant ordre** : `risk-portfolio-analyst`.
-- **Rédaction (`T-15` à `T-20`)** : chaque thème s'écrit comme sa chaîne (moteur → lecture au-delà du titre → déjà pricé → scénario alternatif et véhicule), un ou deux chiffres par phrase, le niveau de preuve des maillons qui portent la conclusion est dit.
+L'analyse macro suit l'entonnoir de la doctrine de trading (v0.6, §2) : lire (`researcher`), relier, interpréter et
+approfondir (`macro-researcher`), relire (`contradicteur`, modèle distinct, qui dit quel maillon est faux sans noter ni
+bloquer). Pas de veto, pas de timing, pas de note sur 100 qui décide : Léo décide. Les stratégies systématiques
+relèvent de `quant-systematic-analyst`, les limites de risque de `risk-portfolio-analyst`, l'investissement IBKR
+d'`equities-indices-specialist`.
 
 ## 3. Architecture
 
@@ -107,7 +83,7 @@ orchestrator/
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
-                         desk.py : doctrine de trading (docs/DOCTRINE_TRADING.md, partie C et bloc toml) appliquée au Hub et à Research ; journal manuel
+                         desk.py : doctrine de trading (docs/DOCTRINE_TRADING.md, partie B et bloc toml) appliquée au Hub et à Research ; journal manuel
                          equity.py : notes de recherche actions (data/investment/notes : PDF + notes.json), séries des
                          graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVESTISSEMENT.md, page Investissement › Analyses, MCP equity_notes
   bridges/portfolio.py   plan mensuel du socle Capitalis (socle_regimes/reports/<mois>/plan.json, ordres_par_compte.csv,
@@ -137,9 +113,9 @@ orchestrator/
                          à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
                          corriger, journal, notification macOS, pastille de la ligne d'état, blocage du desk ; /api/freshness, MCP freshness_status
-  analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md §13) : enregistrement, fil par instrument,
+  analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md T-31) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
-                         daily et weekly macro (doctrine de trading §12, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
+                         daily et weekly macro (doctrine de trading §7, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
                          position du jour recalculée à chaque analyse ; articles Research : /api/research/articles?format=csv
   main.py                FastAPI : /api/* + UI statique
   mcp_server.py          serveur MCP stdio (client mince de l'API)
