@@ -66,65 +66,16 @@ bloquer). Pas de veto, pas de timing, pas de note sur 100 qui décide : Léo dé
 relèvent de `quant-systematic-analyst`, les limites de risque de `risk-portfolio-analyst`, l'investissement IBKR
 d'`equities-indices-specialist`.
 
-## 3. Architecture
+## 3. Architecture (carte détaillée : `docs/ARCHITECTURE.md`)
 
+```text
+services.toml            registre unique : projets, services, contrôle (launchd | process | app)
+orchestrator/            FastAPI (main.py), MCP stdio (mcp_server.py), santé, contrôle, store SQLite,
+                         bridges/ (ponts lecture seule par projet), edge, today, alerts, analyses, freshness
+web/                     UI vanilla JS sans build (index.html, style.css, app.js)
+design/horacle-ui/       charte Horacle UI (source commune diffusée par scripts/design_sync.sh)
+scripts/                 services launchd, design_sync.sh, agent_rules.py
 ```
-services.toml            registre : projets, services, contrôle (launchd | process | app)
-orchestrator/
-  registry.py            chargement + validation du registre
-  health.py              sondes parallèles : TCP, HTTP, launchctl print, pgrep
-  control.py             start / stop / restart, transitions, journal des logs
-  store.py               SQLite data/orchestrator.db : events, health_samples, digests
-  backups.py             sauvegarde quotidienne des bases [[database]] (lecture seule), data/backups/
-  digest.py              digest quotidien (SQLite + data/digests/AAAA-MM-JJ.md), affiché sur le Dashboard au-dessus des serveurs
-  refresh.py             actualisation commune (refresh_hours : 07:00, 12:00, 20:00) : services tombés relancés, puis chaque
-                         projet relance ce que son API expose (Hub : familles de données périmées puis modèles vieillis), puis
-                         digest ; agent launchd io.horacle.refresh (créneaux + passage 15 min qui recharge l'orchestrateur)
-  drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
-  changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
-  bridges/               un module par projet, lecture seule, cache mémoire court
-                         desk.py : doctrine de trading (docs/DOCTRINE_TRADING.md, partie B et bloc toml) appliquée au Hub et à Research ; journal manuel
-                         equity.py : notes de recherche actions (data/investment/notes : PDF + notes.json), séries des
-                         graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVESTISSEMENT.md, page Investissement › Analyses, MCP equity_notes
-  bridges/portfolio.py   plan mensuel du socle Capitalis (socle_regimes/reports/<mois>/plan.json, ordres_par_compte.csv,
-                         veille_*.md) face au détenu (data/portfolio/holdings.json : relevé IBKR ou déclaré) ;
-                         /api/portfolio*, MCP portfolio_status / portfolio_holdings_save ; page Investissement › Portefeuille
-  bridges/live.py        veille temps réel : squawk FinancialJuice + Walter Bloomberg (t.me/s, 20 s), presse du Hub,
-                         calendrier économique TradingView (60 s) ; /api/live/feed, /api/live/calendar, MCP live_feed /
-                         economic_calendar ; page Recherche › Temps réel et rail du Desk
-  edge.py                moteur Edge (docs/MOTEUR_EDGE.md) : alpha decay des jambes / paniers PropFirm et des stratégies
-                         Thanos ; fenêtre OOS vierge (2026-12-07) rejouée chaque samedi dans le Strategy Tester MT5 du
-                         VPS ; /api/edge*, MCP edge_status ; page Trading › Alpha & OOS
-  today.py               Aujourd'hui (Dashboard) : publications qui touchent une devise exposée, plan Capitalis, points de
-                         suivi échus, données périmées, alertes ; /api/today, MCP today_actions
-  alerts.py              boîte d'alertes (squawk, presse, données à fort impact) relevée toutes les 30 s, statut nouvelle /
-                         lue / traitée ; règles dans data/alert_rules.json (Réglages › Alertes) ; /api/alerts*, MCP alerts_inbox
-  scorecard.py           bilan des analyses : thèses jugées au cours de leur terme (table price_marks, relevée chaque heure) ;
-                         /api/scorecard, MCP analysis_scorecard ; page Macro › Bilan
-  sentinel.py            veille Telegram des VPS : battement du Mac (30 s) vers scripts/vps_sentinel.py déployé sur Honor et
-                         OVH (tâche HoracleSentinel, Tailscale :8790) ; sans Mac, la veille répond au bot ; /api/vps/sentinel*
-  perso.py               Perso › Tâches (matrice d'Eisenhower, capture) et › Objectifs (objectifs mesurés, habitudes), tables
-                         perso_* ; import de la base Horacle OS en lecture seule, relançable (source_ref hos:<table>:<id>,
-                         une ligne modifiée ici garde la version locale) ; /api/perso/*, MCP perso_* ; tâches dans Aujourd'hui
-  learn_hub.py           Learning › Apprendre : sujets d'apprentissage (pourquoi, plan, ressources, questions, notes, cartes
-                         à révision espacée), tables learn_* ; import Anki et curriculum quant de Horacle OS en lecture
-                         seule ; /api/learn*, MCP learn_* ; cartes dues dans Aujourd'hui (learning.py reste PolyGlot)
-  settings.py            Réglages › Variables : liste fermée de variables (créneaux, intervalles, fenêtres) réglables
-                         à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
-  freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
-                         corriger, journal, notification macOS, pastille de la ligne d'état, blocage du desk ; /api/freshness, MCP freshness_status
-  analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md T-31) : enregistrement, fil par instrument,
-                         points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
-                         daily et weekly macro (doctrine de trading §7, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
-                         position du jour recalculée à chaque analyse ; articles Research : /api/research/articles?format=csv
-  main.py                FastAPI : /api/* + UI statique
-  mcp_server.py          serveur MCP stdio (client mince de l'API)
-web/                     index.html, style.css, app.js : sans build, vanilla JS ; paysages des tuiles
-                         générés en SVG (photo facultative : web/landscapes/<projet>.jpg)
-design/horacle-ui/       charte commune de l'écosystème (horacle.css, horacle.js, README, démo /ui/demo.html)
-```
-
-Échantillonnage de santé toutes les 60 s (historique 7 jours, bande 24 h dans l'UI).
 
 ## 4. Design (voir `DESIGN.md` et `design/horacle-ui/README.md`)
 
@@ -167,13 +118,10 @@ uv run ruff check .
 
 ## 7. Façon de travailler
 
-- **Feuille de route** : `docs/FEUILLE_DE_ROUTE.md` (rôle de chaque application, axes A à G, ordre). La lire
-  avant toute évolution qui touche plusieurs projets.
-- **Mises à jour** : chaque changement notable est noté dans `docs/MISES_A_JOUR.md` (date, axe, quoi, dépôt · branche,
-  agent), dans le même commit.
+- **Feuille de route & Plan** : pour un chantier multi-projets ou d'architecture, consulter `docs/FEUILLE_DE_ROUTE.md` et `docs/PLAN.md` (à la demande ; ne pas les charger en entier pour une tâche locale).
+- **Mises à jour** : noter les livraisons fonctionnelles notables dans `docs/MISES_A_JOUR.md` (date, axe, quoi, dépôt · branche, agent), dans le même commit.
 - **Branches** : une branche par famille de changements (`feature/<axe>-…`, `fix/…`, `docs/…`), dans un worktree,
-  fusionnée dans `main` une fois tests et lint verts.
-- Lire `docs/PLAN.md` (feuille de route, décisions) avant une évolution.
+  fusionnée dans `main` une fois `uv run pytest -q` et `uv run ruff check .` verts.
 - Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`,
   rangée dans une section de `SECTIONS` (pas de nouvelle entrée : la barre garde ses sept sections et la roue
   crantée des Réglages ; un menu de la barre = les onglets de sa page, dans le même ordre).

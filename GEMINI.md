@@ -14,5 +14,7 @@
 - **Agents** (`agents/`) : six agents, routage dans `agents/README.md` ; l'analyse macro suit l'entonnoir de
   `docs/DOCTRINE_TRADING.md` §2. Avant de déléguer, lire `agents/<role>.md` ; `agents/contradicteur.md` tourne sur un
   modèle distinct du coordinateur.
-- **Audit** : Claude relit les modifications faites par Gemini. Écrire dans `docs/PLAN.md` (section Journal) ce qui
-  a été changé et pourquoi.
+- **Audit** : tracer les changements notables dans `docs/PLAN.md` (section Journal : quoi et pourquoi). Réserver la
+  relecture croisée par Claude aux changements d'architecture, de sécurité ou de doctrine (`pytest` + `ruff` font foi
+  pour le code standard).
+- **Critère de fin (code)** : `uv run pytest -q` et `uv run ruff check .` verts.

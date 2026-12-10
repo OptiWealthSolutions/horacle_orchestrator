@@ -4,16 +4,15 @@
 
 ## Spécifique Claude Code
 
-- **Début de session** : `curl -s http://127.0.0.1:8700/api/ecosystem` (ou l'outil MCP `ecosystem_status`) pour
-  connaître l'état réel avant d'affirmer quoi que ce soit sur un service.
-- **MCP** (`.mcp.json`) : `horacle-orchestrator` (ce dépôt), `horacle-hub` et `research-platform` (serveurs du
-  Hub, `~/Projets/Horacle Hub/src/*_mcp`). Préférer ces outils aux appels HTTP bruts.
-- **Skills du projet** (`.claude/skills/`) :
-  - `orchestrator-service` : ajouter ou modifier un service / un projet dans le registre ;
-  - `horacle-design` : règles visuelles et composants de l'UI ;
-  - `ecosystem-digest` : produire ou lire le digest quotidien.
+- **État des services** : avant d'agir sur un service ou d'affirmer son état, appeler `ecosystem_status` (ou
+  `curl -s http://127.0.0.1:8700/api/ecosystem`).
+- **MCP** (`.mcp.json`) : `horacle-orchestrator`, `horacle-hub`, `research-platform`, `capitalis`. Préférer ces outils
+  aux appels HTTP bruts quand ils couvrent le besoin.
+- **Skills du projet** (`.claude/skills/`) : `orchestrator-service`, `horacle-design`, `ecosystem-digest`.
 - **Prévisualisation** : `.claude/launch.json` (`orchestrator`, port 8700).
-- **Délégation** : collecte → sous-agents légers ; conception et décision → modèle principal.
-- **Agents** (`.claude/agents/` → `agents/`) : six agents, routage dans `agents/README.md` ; l'analyse macro suit
-  l'entonnoir de `docs/DOCTRINE_TRADING.md` §2 (`researcher` → `macro-researcher` → `contradicteur`, modèle distinct).
+- **Autonomie & délégation** : lire directement si la recherche tient en quelques fichiers/grep ; réserver les
+  sous-agents aux explorations larges ou au `contradicteur` (contexte isolé).
+- **Agents** (`.claude/agents/` → `agents/`) : six agents, routage dans `agents/README.md` ; analyse macro selon
+  `docs/DOCTRINE_TRADING.md` §2 (`researcher` → `macro-researcher` → `contradicteur`, modèle distinct).
+- **Critère de fin (code)** : `uv run pytest -q` et `uv run ruff check .` verts.
 - **Ton** : court, direct, en français. Pas de flatterie.
