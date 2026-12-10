@@ -6,6 +6,16 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-10
 
+- **A** — **Doctrine de trading v0.5 : hiérarchie de preuve et thèses en chaînes causales**
+  (`docs/DOCTRINE_TRADING.md`, `docs/RUNBOOK_MACRO.md`, `agents/*.md`, `instructions.md` §2 ter,
+  `orchestrator/bridges/desk.py`, `tests/test_desk.py`) : trois niveaux de preuve, seul le niveau 1 pèse (Edge Finder
+  v2.1 / DV3, M3 v4, entrée au marché) ; COT, foule, saisonnalité, carry et momentum deviennent du contexte sans
+  poids ni veto ; la thèse est une chaîne tracée dans une carte causale, jugée sur son maillon le plus faible (fin du
+  solde POUR / CONTRE et du seuil |score| ≥ 5) ; routine matinale (pas de daily sans l'avis de Léo) ; relecture en six
+  points ; annexe de correspondance des règles. Desk : sens Edge Finder exigé sans seuil et pour les paires G8
+  seulement, contexte jamais bloquant, case « analyse validée » sans solde ni veto, retail / saisonnalité / consensus
+  hors des sources bloquantes. Orchestrator · `claude/doctrine-hierarchie-preuve-553f56` · Claude.
+
 - **G** — **Serveurs MCP `horacle-hub`, `research-platform` et `capitalis` de nouveau connectés sous Claude Code**
   (`.mcp.json`) : le champ `cwd` n'y est pas appliqué, les modules étaient introuvables ; `PYTHONPATH` ajouté
   au bloc `env` de chacun. Orchestrator · `fix/mcp-pythonpath` · Claude.

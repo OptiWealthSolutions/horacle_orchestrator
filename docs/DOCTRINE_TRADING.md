@@ -1,9 +1,14 @@
 # Doctrine de trading d'Horacle Capital
 
-Version 0.2, projet du 5 décembre 2026, à valider. Elle remplace `DOCTRINE_ANALYSE.md` (v0.8), `PLAN_TRADING.md`
-(v0.3), `GUIDE_LECTURE_MACRO.md`, ainsi que les consignes du Hub (`read_me_before_thesis.md`, prompt de l'agent de
-recherche macro, instructions du daily et du weekly). Les passages **(à fixer)** attendent une décision ; les
-passages **(proposition)** sont à confirmer.
+Version 0.5, 10 décembre 2026. Elle remplace la version 0.4 du 7 décembre 2026, et avant elle
+`DOCTRINE_ANALYSE.md` (v0.8), `PLAN_TRADING.md` (v0.3), `GUIDE_LECTURE_MACRO.md` et les consignes du Hub
+(`read_me_before_thesis.md`, prompt de l'agent de recherche macro, instructions du daily et du weekly). Les passages
+**(à fixer)** attendent une décision ; les passages **(proposition)** sont à confirmer par Léo.
+
+Ce qui change en 0.5 (décisions de Léo du 10 décembre 2026, après l'audit quantitatif du Hub du même jour) : seule
+une preuve validée porte un poids ; la thèse devient une chaîne causale tracée dans une carte, jugée sur son maillon
+le plus faible, au lieu d'un solde de points et d'un empilement de vetos ; Léo écrit son avis chaque matin avant le
+daily. Les règles supprimées ou fusionnées gardent leur numéro dans l'annexe A, aucun renvoi ne casse.
 
 Elle est soumise à la doctrine générale : en cas de conflit, la règle la plus stricte l'emporte (G-2). Les
 procédures techniques (où lire chaque donnée, quelle route appeler, comment enregistrer) sont dans
@@ -24,31 +29,63 @@ procédures techniques (où lire chaque donnée, quelle route appeler, comment e
 
 ## 2. La question centrale
 
-> Qu'est-ce que le marché price, qu'est-ce qui va se passer selon nous, pourquoi l'écart va-t-il se refermer, quand,
-> et de combien ?
+> Qu'est-ce que le marché price, qu'est-ce qui va se passer selon nous, par quelle chaîne de causes, pourquoi l'écart
+> va-t-il se refermer, quand, et de combien ?
 
 - **T-5.** Une thèse est un pari sur un écart entre le pricing et la réalité à venir, pas une description de
   l'économie. Si l'analyse ne peut pas nommer l'écart, la conclusion est « pas de thèse » : elle est valable et
   fréquente.
 - **T-6.** Un fait connu de tous est dans le prix. Il ne compte que s'il change ce qui est pricé.
 
-## 3. D'où vient notre avantage
+## 3. La hiérarchie de preuve
 
-Nous cherchons l'écart dans sept familles de moteurs, toutes ouvertes ; une thèse peut reposer sur une seule si elle
-le dit :
+Tout argument d'une analyse porte un niveau de preuve, écrit. Le niveau dit ce que l'argument a le droit de faire.
 
-1. la fonction de réaction d'une banque centrale, mal pricée ;
-2. les surprises de données face au consensus ;
-3. le carry et le différentiel de taux, conditionnés au régime (§7) ;
-4. un positionnement encombré qui se défait (COT, foule retail) ;
-5. la saisonnalité, comme vent porteur ou contraire, jamais comme moteur seul ;
-6. une prime géopolitique qui se dégonfle ;
-7. les flux (couverture, rapatriement, rééquilibrages, fin d'année).
+- **T-64. Trois niveaux.**
 
-Les modèles du Hub ne sont pas une source d'avantage en soi : ils désignent les candidats et confirment le sens
-(§6, étape F).
+  | Niveau | Nom (`evidence`) | Ce qui y entre | Ce qu'il peut faire |
+  |---|---|---|---|
+  | 1 | `valide` | un effet mesuré hors échantillon, net de coûts, inscrit au registre T-65 | seul à porter un poids chiffré ; le sens du niveau 1 directionnel est exigé pour PRENDRE (T-22) |
+  | 2 | `documente` | un mécanisme écrit par une source T1 (banque centrale, institut statistique) ou par une recherche signée de rang R, lue en texte intégral, citée `[RP-xxxxxxxx]` | soutient un maillon de la chaîne ; ne porte pas de poids chiffré |
+  | 3 | `hypothese` | un raisonnement de Léo ou d'un agent, une lecture de marché, un modèle non validé | soutient un maillon à tester ; il dit ce qui le confirmerait ou le tuerait, et quand |
 
-## 4. Les sources et leur hiérarchie
+- **T-65. Le registre du niveau 1** (état au 10 décembre 2026, audit du Hub en lecture seule). Il ne contient que
+  trois entrées ; toute autre preuve est de niveau 2 ou 3.
+
+  | Entrée | Ce qu'elle prédit | Mesure | Réserves | Source (dépôt Hub) |
+  |---|---|---|---|---|
+  | Edge Finder v2.1, identique à DV3 (`model:EF`) | le biais directionnel relatif des devises G8 à 21 jours | Sharpe Carver 0,82 et t HAC proche de 3,0, coûts compris, 2014 à 2026 ; IC transversal +0,131 depuis 2019 (t Newey-West 4,45) | hors échantillon contaminé (46 essais ; DSR 0,38 pour 102 essais ; PBO 0,16) ; suivi live non concluant ; ne remplit pas T-53, ne devient donc pas une stratégie seule | `docs/carver_backtest_2026-11-13.md`, `src/carver/results/rule_tests.csv`, `src/edge_finder_v2/results/validation.csv` |
+  | M3 v4 (`model:M3v4`) | le repricing du taux 2 ans de chaque zone contre celui des États-Unis à 21 jours | IC 0,146 sur holdout verrouillé 2022 à 2026 (t Newey-West 3,92) | ne prédit **pas** le change (IC −0,043) : outil de thèse taux et banque centrale, jamais preuve de sens sur une paire | `src/model_3/V4_PLAN.md` |
+  | Entrée au marché (`regle:entree`) | le prix d'exécution | entrée au marché à l'ouverture suivante : +0,091 σ, contre +0,059 à +0,080 σ pour une limite à 0,35 σ (N = 4 367) | règle d'exécution, pas une preuve de sens | `docs/audit_rr_engine_et_plan_carver_2026-11-13.md` |
+
+  Le niveau 1 directionnel ne couvre que les **paires de devises G8** (USD, EUR, JPY, GBP, CHF, AUD, CAD, NZD) à
+  l'horizon de 21 jours. Un score Edge Finder publié pour un indice, une matière première ou la crypto n'est pas
+  validé : il se lit comme contexte (T-21). Une chaîne à deux jours ne reçoit pas d'appui de l'Edge Finder, dont
+  l'horizon validé est de 21 jours.
+
+- **T-21. Le contexte : lisible, sans poids ni veto** (modifiée en 0.5). Ce qui n'est pas validé se lit et s'écrit,
+  mais ne pèse pas et ne bloque pas : positionnement CFTC (COT), foule retail (FXSSI), saisonnalité, carry seul,
+  momentum et tendance, ELSM, M1 v1 et v2, fair value v2 et v3, M2 (régimes), M6, modèles d'apprentissage, indice de
+  conviction du Hub, et toute brique de timing (fair value, force des devises, force des indices, sentiment) tant que
+  la recherche du Hub ne l'a pas validée. Le contexte sert à nommer un risque précis : un positionnement extrême dans
+  notre sens est un **risque de squeeze**, un carry qui se débouche en risk-off un **risque de sortie brutale**, une
+  saisonnalité contraire un **vent contraire possible**. Ce risque est écrit dans l'analyse avec sa valeur et sa date ;
+  il ne change ni la conviction (T-23) ni la décision (T-22). Ce constat vient de l'audit : COT t ≈ 0,2 ; aucun
+  historique de la foule ; saisonnalité à |t| ≥ 1,5 fausse une fois sur six par hasard ; carry seul t de 0,53 à 1,53 ;
+  momentum négatif ; seuil |score| ≥ 5 sans effet (Strict5 à −0,81 R).
+
+- **T-66. Monter ou descendre d'un niveau.** Une preuve entre au niveau 1 sur décision écrite de Léo (G-12), après
+  une validation qui publie : un effet net de coûts sur un échantillon tenu à l'écart (holdout verrouillé, ou hors
+  échantillon lu une seule fois), |t| HAC ou Newey-West d'au moins 3, le nombre d'essais compté (T-53) et un horizon.
+  Elle en sort si son suivi live contredit la validation à 52 semaines. La recherche des briques de timing se mène
+  dans le Hub ; un mécanisme de niveau 2 ou 3 qui se confirme souvent dans les thèses (T-61) y devient candidat.
+
+- **T-67. Un fait ne compte qu'une fois.** Ce que le score Edge Finder contient déjà (positionnement CFTC,
+  saisonnalité, et ses autres composantes telles que le Hub les liste) ne revient pas comme maillon ni comme argument
+  séparé : il se lit comme contexte. Deux articles qui reprennent la même source sont une seule preuve. Un même
+  maillon ne sert pas deux fois dans une chaîne.
+
+## 4. Les sources
 
 - **T-7.** Chiffre officiel (inflation, PIB, emploi, taux directeur, rendement souverain) : le publieur primaire
   seulement (BLS, BEA, Fed, Trésor, BCE, Eurostat, ONS, BoE, BoJ, StatCan, ABS…).
@@ -58,55 +95,76 @@ Les modèles du Hub ne sont pas une source d'avantage en soi : ils désignent le
   Jones, Newsquawk) ; si elles divergent, on cite celle retenue.
 - **T-10.** Récit, citations et causalité de presse : presse de rang 2 (Reuters, Bloomberg, AP, FT, WSJ), recoupée.
   Un résumé de moteur de recherche (rang 4) n'est jamais une source seule ; on ouvre la page.
-- **T-11.** Recherche des banques, gérants et universitaires (Research Platform) : opinion signée et attribuée ; elle
-  situe le consensus, elle ne prouve pas un mécanisme. Un article se cite après lecture du texte intégral, jamais sur
-  son titre.
-- **T-12.** Modèles propriétaires : seuls ceux qui publient une validation hors échantillon, dans leur dernière
-  version validée. Le suivi live qui mélange plusieurs versions ne mesure aucune d'elles.
+- **T-11. Recherche** (modifiée en 0.5). Une publication de banque centrale ou d'institut (T1), ou une recherche
+  signée de banque, de gérant ou d'universitaire (R), lue en texte intégral, peut **documenter un mécanisme**
+  (niveau 2). Elle ne prouve pas que le mécanisme joue aujourd'hui ni qu'il est mal pricé : cela reste à montrer. Une
+  opinion de desk situe aussi le consensus. Un article se cite après lecture du texte intégral, jamais sur son titre.
+- **T-12. Modèles** (modifiée en 0.5). Seules les entrées du registre T-65 sont des preuves de niveau 1, dans la
+  version validée. Les autres modèles du Hub sont du contexte (T-21). Le suivi live qui mélange plusieurs versions ne
+  mesure aucune d'elles.
 - **T-13.** Pricing des banques centrales (OIS, probabilités de réunion) : tant que l'écosystème n'en a pas de source,
   l'analyse cite la meilleure approximation disponible (taux 2 ans contre taux directeur, marchés prédictifs liquides,
   consensus daté des desks) et le dit.
 - **T-14.** Une donnée périmée selon la garde de fraîcheur ne sert pas de preuve (G-10). L'analyse la nomme, la
   remplace ou conclut sans elle.
 
-## 5. Les règles de raisonnement
+## 5. La thèse est une chaîne causale
 
-1. **Hiérarchiser** : nommer les moteurs dominants de l'actif aujourd'hui et le prouver par la mesure (corrélation
-   glissante, bêta). Un moteur qui ne corrèle plus n'est pas un argument.
-2. **Variations et surprises, pas niveaux** : niveau, direction, accélération, écart au consensus, écart au pricing.
-3. **Fonction de réaction** de chaque banque centrale, et écart entre la trajectoire probable et la trajectoire
-   pricée.
-4. **Chaîne causale chiffrée** jusqu'au prix, maillon par maillon, avec un horizon ; un maillon non chiffré est marqué
-   « hypothèse ».
-5. **Deuxième ordre** : qui d'autre réagit, et ce que cela change à l'effet.
-6. **Ce qui est déjà dans le prix** ne compte pas.
-7. **Un catalyseur daté**, ou la thèse se déclare lente.
-8. **Trois scénarios chiffrés** (central, favorable, défavorable), probabilités ancrées au pricing, écart justifié
-   par écrit.
-9. **Le meilleur argument adverse**, écrit comme pour le défendre, et qui est de l'autre côté du trade.
-10. **La falsification** : ce qui invalide (on sort), distinct du bruit (on garde).
-11. **La bonne expression** : l'instrument qui isole le facteur, sans exposition parasite, compte tenu des positions
-    déjà ouvertes.
-12. **Une conclusion falsifiable en une phrase** : « Long USD/CAD : la BoC coupera plus que les 15 pb pricés d'ici le
-    28 janvier ; faux si le CPI services de décembre dépasse 3,5 %. »
+- **T-68. La chaîne et sa carte.** Une thèse s'écrit comme une chaîne : **moteur → canaux de transmission →
+  instrument**, tracée dans une carte causale de l'orchestrateur (outils MCP `causal_map_list`, `causal_map_get`,
+  `causal_map_edit`). Les nœuds sont des variables, des instruments, des articles et des notes. Chaque flèche est un
+  maillon et porte : son signe (+ ou −), son mécanisme en une phrase, son horizon, son niveau de preuve (`valide`,
+  `documente`, `hypothese`) et sa référence (`model:EF`, `model:M3v4`, `[RP-xxxxxxxx]`, ou, pour une hypothèse, le
+  fait qui la confirmerait ou la tuerait et sa date). Plusieurs chaînes peuvent mener au même instrument ; elles se
+  hiérarchisent (laquelle pilote, laquelle accompagne) et ne s'additionnent pas. L'horizon de la thèse est celui du
+  maillon le plus lent ; s'il dépasse T-3, c'est une thèse macro (§12.2), pas une thèse par instrument.
+- **T-69. La chaîne adverse.** Le meilleur argument contre s'écrit lui aussi comme une chaîne, dans la même carte,
+  avec ses niveaux de preuve : qui est de l'autre côté du trade, et par quel mécanisme il aurait raison. La
+  propagation de scénario (`causal_map_propagate`, « si X monte, alors… ») sert à écrire le scénario central et le
+  scénario alternatif ; elle donne des sens, pas des amplitudes, et n'est pas une preuve.
+- **T-23. La conviction** (modifiée en 0.5) dépend du maillon le plus faible du chemin moteur → instrument, et de
+  l'accord avec le niveau 1 directionnel. Une chaîne est **documentée** si tous ses maillons sont de niveau 1 ou 2 ;
+  **à tester** si un seul est de niveau 3 et peut être tranché avant l'échéance ; **fragile** sinon.
+
+  | Chaîne \ Edge Finder (paires G8) | dans le sens | pas de score validé (hors G8) | contre le sens |
+  |---|---|---|---|
+  | documentée | forte | moyenne | faible |
+  | à tester | moyenne | faible | faible |
+  | fragile | faible | faible | faible |
+
+  La conviction ne se monte pas en ajoutant des arguments : un dixième article ne renforce pas un maillon de niveau 3.
+  Elle baisse dès qu'un maillon est infirmé ; un maillon infirmé sur le chemin principal casse la chaîne.
+
+**Les règles de raisonnement**
+
+1. **Variations et surprises, pas niveaux** : direction, accélération, écart au consensus, écart au pricing.
+2. **Fonction de réaction** de chaque banque centrale, et écart entre la trajectoire probable et la trajectoire
+   pricée ; pour une chaîne qui passe par le taux 2 ans, lire M3 v4.
+3. **Deuxième ordre** : qui d'autre réagit, et ce que cela change à l'effet.
+4. **Ce qui est déjà dans le prix** ne compte pas.
+5. **Un catalyseur daté**, ou la thèse se déclare lente.
+6. **Deux scénarios** : central et alternatif (« si… alors… »), chacun avec une probabilité ancrée au pricing et
+   l'écart justifié par écrit.
+7. **La falsification** : ce qui invalide (on sort), distinct du bruit (on garde).
+8. **La bonne expression** : l'instrument qui isole le facteur, sans exposition parasite, compte tenu des positions
+   déjà ouvertes.
+9. **Une conclusion falsifiable en une phrase** : « Long USD/CAD : la BoC coupera plus que les 15 pb pricés d'ici le
+   28 janvier ; faux si le CPI services de décembre dépasse 3,5 %. »
 
 ## 6. Le circuit de raisonnement
 
-Neuf étapes, dans cet ordre. Chacune reçoit le résultat de la précédente.
+Six étapes, dans cet ordre. Chacune reçoit le résultat de la précédente.
 
 | Étape | Contenu |
 |---|---|
-| 0. Mémoire | Garde de fraîcheur, analyses précédentes de l'instrument et des devises liées, points de suivi ouverts et échus, mouvement du cours depuis la dernière analyse (§13) |
-| A. Ingestion | Articles en texte intégral, une fiche par article : zones et actifs, type, fait chiffré et daté, nouveauté (nouveau, confirme, déjà pricé), sens attendu, importance (3 change la trajectoire d'une banque centrale ou le régime, 2 surprise ou flux mesurable, 1 contexte), opinion distincte des faits, source. Puis synthèse par zone et par importance |
-| B. Régime | Risk-on ou risk-off, sa probabilité, depuis quand, ses témoins (VIX, crédit, actions, conditions financières) sur 1, 5 et 20 jours, et ce qui le ferait basculer. Le régime change le signe et le poids de presque tout le reste |
-| C. Circuits | État des cinq circuits et variation de leurs composants sur 1, 5 et 20 jours (tableau ci-dessous). Une divergence entre un actif et ses corrélés s'explique, ou compte CONTRE |
-| D. Zones | Pour chaque zone touchée : croissance, inflation, emploi (niveau, direction, surprise, pricing) ; données publiées et réaction mesurée ; données à venir et asymétrie de réaction ; banque centrale et pricing des prochaines réunions ; fiches qualitatives |
-| E. Actifs | Moteurs mesurés, carry qualifié (§7), ce qui est pricé, chaîne causale, saisonnalité, catalyseur, scénarios, argument adverse, falsification, expression |
-| F. Modèles | Score de l'Edge Finder (dernière version validée) et ses composantes, consensus des zones. Accord, ou désaccord expliqué ; un désaccord inexpliqué compte CONTRE |
-| G. Filtres | COT, foule retail, saisonnalité du mois : chacun a sa ligne, avec sa valeur (§10) |
-| H. Décision | Tableau POUR / CONTRE final et résultat (§10) |
+| 0. Mémoire et avis | Garde de fraîcheur ; analyses précédentes de l'instrument et des devises liées ; points de suivi ouverts et échus ; mouvement du cours depuis la dernière analyse (§13) ; avis de Léo du jour (T-70) |
+| A. Ingestion | Articles en texte intégral, une fiche par article : zones et actifs, fait chiffré et daté, nouveauté (nouveau, confirme, déjà pricé), mécanisme décrit, opinion distincte des faits, source. Puis synthèse par zone |
+| B. Niveau 1 | Ce que disent l'Edge Finder (sens et rang de chaque devise G8 à 21 jours) et M3 v4 (repricing attendu des 2 ans) |
+| C. Chaînes | Dans la carte : moteur, canaux (les cinq circuits ci-dessous sont la bibliothèque des canaux), instrument ; chaque maillon avec son niveau ; la chaîne adverse ; le maillon le plus faible |
+| D. Contexte | Positionnement, foule, saisonnalité, carry, régime de volatilité : chaque lecture avec sa valeur, sa date et le risque qu'elle nomme (T-21) ; rien n'y pèse |
+| E. Décision | Conviction (T-23) et résultat (T-22) |
 
-**Les cinq circuits**
+**Les cinq circuits** (canaux de transmission usuels, à prouver maillon par maillon)
 
 | Circuit | Ce qui le compose | Ce qu'il pousse |
 |---|---|---|
@@ -116,58 +174,60 @@ Neuf étapes, dans cet ordre. Chacune reçoit le résultat de la précédente.
 | Métaux et Chine | cuivre, minerai de fer, CNH, données chinoises | AUD, NZD ; indices cycliques ; or |
 | Liquidité | bilans des banques centrales, conditions financières, liquidité en dollar | indices, crypto, actifs à bêta |
 
-**Facteurs minimaux par classe d'actifs**
+## 7. Léo dans l'analyse
 
-| Classe | À examiner au minimum |
-|---|---|
-| FX | carry et spread 2 ans, fonctions de réaction, croissance et inflation relatives, termes de l'échange, régime, positionnement, flux, valorisation |
-| Pétrole | offre (OPEP+, production US, stocks), courbe à terme, demande, dollar, risque géopolitique chiffré en volumes |
-| Or et argent | taux réels US, dollar, achats des banques centrales, flux des ETF, régime ; cycle industriel pour l'argent |
-| Indices | taux réels et valorisation, révisions de bénéfices, conditions financières, concentration sectorielle, devise, régime de volatilité |
-| Taux et obligations | trajectoire pricée de la banque centrale, prime de terme, offre (adjudications), inflation anticipée, régime |
-| Crypto | liquidité en dollar, flux des ETF, régime de risque, positionnement (financement des perpétuels) **(proposition)** |
+- **T-70. La routine matinale.** Avant tout daily, Léo lit l'ING Think *FX Daily* du jour et les trois meilleurs
+  articles Research Platform du jour (choisis par l'outil MCP `morning_brief`), et écrit son avis sur chaque idée
+  clé : d'accord, pas d'accord ou à vérifier, et pourquoi, en une à trois phrases. Les agents lisent ces avis par
+  `morning_brief`. **Sans eux, le daily n'est pas rédigé** : l'agent fait la collecte, s'arrête et le dit. Sans
+  *FX Daily* ce jour-là (week-end, jour férié), les trois articles suffisent. Le daily reprend chaque avis : il le
+  suit, ou il écrit quel fait daté le contredit. Un avis de Léo est un maillon de niveau 3 tant qu'il ne cite pas de
+  source ; c'est souvent par lui que commence la chaîne.
+- **T-71. L'avis de Léo sur la thèse (proposition).** Une thèse par instrument qui conclut PRENDRE porte l'avis écrit
+  de Léo sur son maillon le plus faible ; sans cet avis, elle conclut au mieux ATTENDRE.
 
-## 7. Le carry : un facteur principal, conditionné
-
-Le carry entre dans toute analyse de paire, à condition d'être qualifié par cinq questions : son niveau rapporté à la
-volatilité ; le sens de variation du différentiel et ce qui est pricé ; le régime (il porte en risk-on, se débouche en
-risk-off) ; le positionnement (encombré ou non) ; la corrélation encore présente entre la paire et le spread sur trois
-mois. Il est une ligne POUR de poids 3 quand les cinq conditions sont réunies, de poids 1 s'il en manque une, et
-CONTRE si le régime bascule en risk-off ou si le positionnement est saturé.
-
-## 8. La rédaction : une note de recherche, pas un relevé
+## 8. La rédaction
 
 Le lecteur dispose de cinq minutes ; il cherche ce qui change, pourquoi, et ce que nous en faisons.
 
-- **T-15. Interpréter et scénariser chaque chiffre.** Trois questions d'analyse puis deux scénarios : qu'est-ce qui était attendu ? que révèle l'écart ou la sous-composante au-delà de la ligne principale ? qu'en a fait le marché, et a-t-il raison ? Chaque thème majeur formule ensuite un **scénario central (baseline)** et un **scénario alternatif (« si… alors… »)** avec son déclencheur et l'actif qui réagirait en premier. Prohiber le style télégraphique et les parenthèses statistiques empilées : limiter chaque phrase à un ou deux chiffres clés fondus dans la syntaxe ; les séries secondaires, consensus et contrôles techniques vont dans les tableaux et annexes. Un chiffre qui ne nourrit ni le mécanisme ni un scénario sort du corps du texte.
+- **T-15. Interpréter chaque chiffre** (allégée en 0.5) : ce qui était attendu, ce que révèle l'écart ou la
+  sous-composante, ce qu'en a fait le marché. Un ou deux chiffres par phrase, fondus dans la syntaxe ; les séries
+  secondaires vont dans les tableaux et les annexes. Un chiffre qui ne nourrit ni un maillon ni un scénario sort du
+  corps du texte.
 - **T-16. Un pricing se lit comme une asymétrie** : le chemin de taux qu'il dessine, ce qui le ferait bouger, le sens
   du risque. **Un discours** se lit comme un changement de fonction de réaction (seuil, horizon, mot nouveau ou
   abandonné), avec le poids de l'orateur et ce que le marché en a retenu. **Une donnée** se rapporte au bruit habituel
   de sa série et à la banque centrale.
-- **T-17. Construction et patte institutionnelle (référence ING Think *FX Daily* / *Rates Spark*).** Un titre de section est une affirmation ; seule exception, le titre fixe « Idées clés et thèses émergentes » (§12.1), dont la première phrase est alors affirmative. La section 1 s'ouvre par un **chapeau exécutif de trois phrases** posant le fil conducteur, le scénario central et l'asymétrie maîtresse. Chaque grand thème suit une progression intellectuelle en quatre temps : moteur du prix → lecture critique au-delà du titre → déjà pricé et scénario central du desk → scénario alternatif (« si… alors… ») et véhicule ou niveau d'expression le plus propre. Un paragraphe porte une idée : la première phrase la dit, la dernière en tire la conséquence pour un actif. Des connecteurs causaux, jamais des faits juxtaposés. Les liens entre zones et classes d'actifs sont écrits et le circuit est nommé. Pas de puces dans l'analyse ; elles sont réservées à l'agenda, aux points de suivi et aux annexes. Un tableau du corps répond à une question, au plus 8 lignes et 5 colonnes, et le paragraphe suivant dit ce qu'il faut y lire ; les tableaux des annexes n'ont pas de limite. Quand une section traite plusieurs zones, chaque zone a sa sous-partie, et la règle d'une idée par paragraphe s'applique dans chacune.
-- **T-18. Prudence.** Une causalité non démontrée s'écrit « coïncide avec ». Aucune intention prêtée à une banque
-  centrale sans citation. Les opinions sont attribuées dans la phrase et séparées des faits.
-- **T-19. Ton.** Français clair, première personne du pluriel, le mécanisme avant l'adjectif. Prose fluide de salle de marché assumant une lecture tranchée et hiérarchisant explicitement ce qui compte de ce qui reste secondaire. Pas de tiret long, pas d'empilement de données entre parenthèses (`(consensus X, préc. Y, révisé Z)`), pas de formule creuse, pas de triplet d'adjectifs, pas de conclusion qui répète l'introduction. Termes de marché anglais admis quand ils sont l'usage.
-- **T-20. Sources.** Daily et weekly : pas de renvoi dans le texte, attribution dans la phrase quand elle compte,
-  liste datée à la fin. Thèses : renvois numérotés, car ce sont des documents de décision audités ligne à ligne. Les
-  réserves sur les données vont en annexe, une ligne chacune. Un chiffre servi sans date par une source (le Hub par
-  exemple) est daté du jour où nous l'avons relevé, et l'annexe le dit (P1).
+- **T-17. Construction et ton** (allégée en 0.5, absorbe T-19). La section 1 s'ouvre par trois phrases : le fil
+  conducteur, le scénario central, l'asymétrie principale. Un thème suit sa chaîne : moteur, lecture au-delà du titre,
+  ce qui est pricé, scénario alternatif et véhicule. Un paragraphe porte une idée, liée aux autres par des connecteurs
+  causaux ; un titre de section est une affirmation. Prose en français clair, première personne du pluriel, le
+  mécanisme avant l'adjectif ; puces réservées à l'agenda, aux points de suivi et aux annexes ; pas de tiret long ni
+  de formule creuse. Termes de marché anglais admis quand ils sont l'usage.
+- **T-18. Prudence.** Une causalité non démontrée s'écrit « coïncide avec » et son maillon reste au niveau 3. Aucune
+  intention prêtée à une banque centrale sans citation. Les opinions sont attribuées dans la phrase et séparées des
+  faits.
+- **T-20. Sources.** Daily et weekly : attribution dans la phrase quand elle compte, liste datée à la fin, réserves
+  sur les données en annexe (une ligne chacune). Thèses : renvois numérotés, car elles sont auditées ligne à ligne.
+  Un chiffre servi sans date (le Hub par exemple) est daté du jour du relevé, et l'annexe le dit.
 
 ## 9. Défauts qui font rejeter une analyse
 
 | Défaut | Pourquoi |
 |---|---|
-| Empilement de faits puis « donc achat » | aucun lien entre les faits et le prix |
-| Carry sans ses conditions (§7) | un fait connu de tous |
-| Niveaux sans variation | ni direction, ni surprise, ni pricing |
+| Empilement de faits puis « donc achat » | aucune chaîne entre les faits et le prix |
+| Maillon sans niveau de preuve ni référence | on ne sait pas ce qui est prouvé et ce qui est supposé |
+| Poids ou veto donné à un signal non validé (COT, foule, saisonnalité, carry seul, momentum, modèle hors T-65) | le contexte ne pèse pas (T-21) |
+| Double comptage | un fait déjà dans le score Edge Finder, ou repris par deux articles, compte une fois (T-67) |
+| Conviction relevée par accumulation | la conviction suit le maillon le plus faible (T-23) |
+| M3 v4 cité comme preuve de sens sur une paire | il prédit le taux 2 ans, pas le change |
 | Titre pris pour l'article | le texte n'a pas été lu |
-| Corrélé ignoré, régime oublié | le régime change le signe du carry ; une divergence se traite |
 | Récit après coup | expliquer le passé ne prédit rien |
-| Opinion comme preuve | une opinion situe le consensus |
-| Score de modèle comme mécanisme | le score désigne et confirme, il ne justifie pas |
-| Risques génériques (« géopolitique ») | chaque ligne CONTRE est précise, pesée, sourcée |
+| Score de modèle comme mécanisme | le score dit le sens, il n'explique pas pourquoi |
+| Risques génériques (« géopolitique ») | chaque risque est précis, daté, sourcé |
 | Probabilités décoratives | une probabilité s'ancre au pricing et l'écart se justifie |
 | Revirement sans fait nouveau, amnésie | la décision précédente tient sans fait nouveau daté ; chaque point de suivi est revu |
+| Daily sans les avis de Léo | T-70 |
 | Chiffre sans source ni date | « indisponible », jamais de mémoire |
 
 # Partie B. Des notes aux thèses
@@ -179,103 +239,100 @@ les suit ; la thèse par instrument décide. Seule une thèse par instrument peu
 
 ### 10.1 Gabarit
 
-Chaque section commence par sa réponse en une phrase : 0. depuis la dernière analyse (§13) ; 1. verdict ; 2. régime ;
-3. circuits ; 4. rapport par zone ; 5. rapport par actif ; 6. scénarios ; 7. meilleur argument adverse ;
-8. alignement avec les modèles ; 9. filtres ; 10. falsification ; 11. tableau POUR / CONTRE et résultat ;
-12. sources ; 13. points de suivi (trois à six, avec seuil et échéance). Une thèse qui exprime une thèse macro le dit
-et reprend la macro comme moteur sans la refaire.
+Chaque section commence par sa réponse en une phrase : 0. depuis la dernière analyse (§13) et avis de Léo ;
+1. verdict et phrase falsifiable ; 2. l'écart avec le pricing ; 3. la chaîne (renvoi à la carte, maillon par
+maillon, niveau et référence) ; 4. le niveau 1 (Edge Finder, M3 v4 si la chaîne passe par les taux) ; 5. la chaîne
+adverse ; 6. scénarios central et alternatif ; 7. contexte et risques nommés (T-21) ; 8. conviction (T-23) et
+maillon le plus faible ; 9. falsification et catalyseur ; 10. sources ; 11. points de suivi (trois à six, avec seuil
+et échéance ; le maillon le plus faible en est toujours un). Une thèse qui exprime une thèse macro le dit et reprend
+sa chaîne comme moteur sans la refaire.
 
-### 10.2 Tableau POUR / CONTRE final
+### 10.2 Résultat
 
-Chaque ligne est une raison de prendre ou de ne pas prendre, tirée d'une section de l'analyse, avec sa source :
-sens (POUR ou CONTRE), catégorie, poids (1 secondaire, 2 important, 3 moteur dominant), déjà pricé (non : compte
-plein ; partiel : moitié ; oui : ne compte pas), horizon.
-
-- **T-21. Filtres sans veto** (décision du 5 décembre 2026). COT, foule retail et saisonnalité deviennent des preuves
-  pondérées. **(proposition)** Un filtre déclenché est une ligne CONTRE de poids 2 pour le COT (composante COT de
-  l'Edge Finder à −1 ou moins dans le sens du trade) et pour la foule (70 % ou plus dans notre sens), de poids 1 pour
-  la saisonnalité (|t| d'au moins 1,5 contre le sens). Un filtre sans donnée est signalé et ne compte pas.
-- **T-22. Résultat.**
-  - **NE PAS PRENDRE** si le solde est négatif ou nul ;
-  - **PRENDRE** si le solde est d'au moins 3 et, là où l'Edge Finder publie un score pour l'instrument, si ce score va
-    dans le sens du trade et atteint le seuil (T-24) ;
-  - **ATTENDRE** sinon, avec la condition précise qui ferait passer à PRENDRE ;
+- **T-22. Résultat** (modifiée en 0.5 : plus de solde de points).
+  - **PRENDRE** si la conviction est moyenne ou forte et, pour une paire G8, si l'Edge Finder va dans le sens du
+    trade ;
+  - **ATTENDRE** si la chaîne tient mais qu'une condition manque, avec la condition précise qui ferait passer à
+    PRENDRE (le maillon à trancher, le sens de l'Edge Finder à attendre) ;
+  - **NE PAS PRENDRE** si un maillon du chemin principal est infirmé, ou si la chaîne adverse est mieux documentée
+    que la nôtre ;
   - **PAS DE THÈSE** si aucun écart avec le pricing n'a été trouvé.
-- **T-23.** Le résultat donne aussi le sens, la conviction (faible, moyenne, forte selon le solde) et la phrase
-  falsifiable. Le solde est un garde-fou, pas un oracle : un solde obtenu avec des lignes faibles et nombreuses est
-  signalé par le contradicteur.
+
+  Le résultat donne aussi le sens, la conviction, le maillon le plus faible et la phrase falsifiable.
 
 ### 10.3 Le rôle des modèles
 
-- **T-24.** Là où l'Edge Finder publie un score pour l'instrument, il désigne les candidats et doit confirmer le sens
-  pour PRENDRE. Le seuil |score| ≥ 5 est **provisoire** : l'étude du 5 décembre 2026 (journal des signaux de la
-  version 3.0, du 15 juin au 25 novembre, `etude_seuil_edge_finder.md`) ne trouve **aucun seuil significatif** ; la
-  réussite à 5 jours reste entre 52 et 59 % quel que soit le score, et la période pèse plus que le seuil. Le seuil se
-  réexamine chaque trimestre avec le même script, et se juge à 52 semaines selon le protocole pré-enregistré du Hub ;
-  toute repondération du modèle remet le compteur à zéro. **(à fixer)** Tant que la preuve manque, l'étude propose de
-  traiter l'amplitude du score comme une preuve pondérée plutôt que comme un blocage ; le sens du score reste exigé.
-- **T-25.** Là où aucun score n'existe (une partie des taux, des matières premières et la crypto, à vérifier dans le
-  Hub), les modèles sont une preuve parmi d'autres, sans droit de blocage.
+- **T-24. L'Edge Finder** (modifiée en 0.5). Pour une paire de devises G8, il désigne les candidats et son **sens**
+  doit confirmer le trade pour PRENDRE. Son amplitude n'a pas de seuil : aucun n'est significatif (étude du
+  5 décembre 2026, `etude_seuil_edge_finder.md` ; audit du 10 décembre 2026) ; |score| ≥ 5 n'est plus une condition.
+  Le rang d'une devise parmi les huit se lit avec son horizon de 21 jours. Le suivi se juge à 52 semaines selon le
+  protocole pré-enregistré du Hub ; toute repondération du modèle remet le compteur à zéro.
+- **T-25. Hors du périmètre validé** (modifiée en 0.5). Pour un indice, une matière première, un taux ou la crypto,
+  il n'existe pas de niveau 1 directionnel : la conviction se lit dans la colonne « pas de score validé » de T-23, et
+  un score Edge Finder publié pour ces instruments est du contexte.
 
 ## 11. Le contradicteur
 
 - **T-26.** L'analyse se fait en deux rôles séparés : l'analyste suit le circuit et le gabarit ; le contradicteur,
-  un autre modèle, reçoit l'analyse sans le raisonnement interne de l'analyste. Il note chaque critère avec une
-  phrase de justification, écrit sa propre thèse adverse, vérifie chaque chiffre contre sa source et la lecture du
-  texte intégral, vérifie le tableau final, et rend un verdict : acceptée, à reprendre (une seule fois), rejetée.
-  Après deux échecs, pas de thèse ce jour-là.
-- **T-27. Grille sur 100** : écart avec le pricing nommé et chiffré (15) ; chaîne causale jusqu'au prix (15) ;
-  régime et circuits (10) ; rapports par zone et par actif (15) ; meilleur argument adverse (10) ; catalyseur,
-  scénarios, falsification (10) ; tableau et filtres (10) ; sources (10) ; continuité avec les analyses précédentes
-  (5).
-- **T-28. Seuil : 70** (décision du 5 décembre 2026). 70 ou plus : acceptée ; 55 à 69 : à reprendre ; sous 55, ou 0
-  sur l'un des deux premiers critères : rejetée **(proposition pour les deux seuils bas)**. Aucune thèse sous 70
-  n'entre au desk. Cette grille et ce seuil s'appliquent aux thèses (macro et par instrument) ; le daily et le weekly
-  relèvent de la relecture éditoriale (T-31 bis), et leur note sur 100 est indicative. Le contradicteur note la
-  version finale.
+  un autre modèle, reçoit l'analyse et la carte sans le raisonnement interne de l'analyste. Il vérifie chaque maillon
+  (niveau et référence), chaque chiffre contre sa source et la lecture du texte intégral, cherche le double comptage,
+  écrit sa propre chaîne adverse et rend un verdict : acceptée, à reprendre (une seule fois), rejetée. Après deux
+  échecs, pas de thèse ce jour-là.
+- **T-27. Grille sur 100** (modifiée en 0.5) : écart avec le pricing nommé et chiffré (15) ; chaîne complète dans la
+  carte, chaque maillon avec mécanisme, horizon, niveau et référence (20) ; maillon le plus faible nommé et conviction
+  cohérente avec T-23 (15) ; niveau 1 lu, accord ou désaccord dit (10) ; chaîne adverse (10) ; catalyseur, scénarios,
+  falsification (10) ; contexte lu sans poids et sans double comptage (5) ; sources lues et datées (10) ; continuité
+  avec les analyses précédentes et reprise de l'avis de Léo (5).
+- **T-28. Seuil : 70** (décision du 5 décembre 2026), pour les thèses macro comme pour les thèses par instrument.
+  70 ou plus : acceptée ; 55 à 69 : à reprendre ; sous 55, ou 0 sur l'un des deux premiers critères : rejetée
+  **(proposition pour les deux seuils bas)**. Aucune thèse sous 70 n'entre au desk. Le daily et le weekly relèvent de
+  la relecture éditoriale (T-31 bis) ; leur note sur 100 est indicative. Le contradicteur note la version finale.
 
 ## 12. Le daily et le weekly
 
 Deux notes générales, sans instrument. Elles disent ce qui s'est passé, ce qui est pricé, ce que cela fait à nos
 thèses, et elles font émerger les idées. La date d'une note est celle de son enregistrement ; sa première ligne dit
-la séance ou la semaine couverte. Le corps commence par la section 0 (T-38) ; les limites de mots comptent la section
-0 et le corps, pas les annexes ni les tableaux.
+la séance ou la semaine couverte. Le daily n'est pas rédigé sans les avis de Léo (T-70).
 
-- **T-29. Le daily** (jours ouvrés, avant 8 h à Paris quand c'est possible ; 900 à 1 500 mots) :
-  1. l'essentiel : la lecture du jour, ce qui a changé depuis hier, ce qui tient ou tombe du daily précédent ;
-  2. ce qui a changé et pourquoi : deux à quatre thèmes classés par importance, chacun interprété (T-15) ;
-  3. ce que le marché price : prochaines réunions, variation sur 1 et 7 jours, écart avec les données, asymétrie ;
-  4. régime et transmission ;
-  5. nos positions : chaque thèse macro ouverte, puis chaque thèse par instrument ;
-  6. les deux prochaines séances : agenda (heures en UTC), et ce qu'une surprise changerait ;
-  7. **idées clés et thèses émergentes** (§12.1).
-- **T-30. Le weekly** (samedi, dimanche ou lundi matin ; 1 800 à 3 000 mots ; il couvre la semaine du lundi au
-  vendredi ; un seul par semaine, une nouvelle version remplace la précédente) : la semaine en une page ; le récit
-  de la semaine en trois à cinq thèmes ; banques centrales et pricing, début et fin de semaine ; un paragraphe par
-  zone qui a compté ; les marchés ; le positionnement ; nos thèses revues ; la semaine qui vient ; **idées clés et
-  thèses émergentes** (§12.1).
+- **T-29. Le daily** (modifiée en 0.5 ; jours ouvrés, avant 8 h à Paris quand c'est possible ; 1 500 mots au plus,
+  section 0 et corps, hors tableaux et annexes) :
+  0. depuis le dernier daily (T-38), et les avis de Léo du jour, chacun suivi ou contredit par un fait daté ;
+  1. l'essentiel, en trois phrases ;
+  2. ce qui a changé et pourquoi : deux à quatre thèmes classés par importance, chacun écrit comme une chaîne, avec
+     le niveau de preuve de ses maillons ;
+  3. ce que le marché price et ce que dit le niveau 1 : prochaines réunions et asymétrie ; Edge Finder (devises G8
+     en tête et en queue) ; M3 v4 (repricing attendu des 2 ans) ;
+  4. nos thèses : chaque thèse macro ouverte, puis chaque thèse par instrument, avec l'état de son maillon le plus
+     faible ;
+  5. les deux prochaines séances : agenda (heures en UTC), et le maillon qu'une surprise trancherait ;
+  6. **idées clés et thèses émergentes** (§12.1).
+- **T-30. Le weekly** (modifiée en 0.5 ; samedi, dimanche ou lundi matin ; 3 000 mots au plus ; il couvre la
+  semaine du lundi au vendredi ; un seul par semaine, une nouvelle version remplace la précédente) : la semaine en une
+  page ; trois à cinq thèmes écrits en chaînes ; banques centrales, pricing et M3 v4, début et fin de semaine ;
+  Edge Finder, début et fin de semaine ; nos thèses revues, maillon par maillon ; le contexte (positionnement, carry)
+  et les risques qu'il nomme ; les avis de Léo de la semaine que les faits ont confirmés ou contredits ; la semaine qui
+  vient ; **idées clés et thèses émergentes** (§12.1).
 - **T-31. Annexes** du daily et du weekly : suivi (chaque point ouvert revu avec une valeur datée, points échus
   tranchés, nouveaux points), réserves sur les données, sources datées.
-- **T-31 bis. Relecture éditoriale.** Avant l'envoi, le contradicteur relit le daily ou le weekly contre **douze points** ;
-  un manquement fait réécrire le passage, une seule fois ; la note est alors publiée et les manquements restants sont
-  listés en annexe. Verdicts : acceptée, à reprendre, rejetée. Les douze points : (1) un chiffre sans interprétation (T-15) ; (2) une probabilité sans ce
-  qu'elle implique ni son asymétrie (T-16) ; (3) un discours résumé au lieu d'être lu comme un changement de fonction de
-  réaction (T-16) ; (4) deux faits juxtaposés sans lien causal (T-17) ; (5) une liste à puces ou à tête en gras dans l'analyse
-  (T-17) ; (6) un renvoi numéroté dans le texte ou un chiffre introuvable dans les sources (T-20) ; (7) une réserve sur les
-  données dans le corps du texte (T-20) ; (8) un titre de section qui n'est pas une affirmation (T-17) ; (9) un tic de
-  rédaction automatique ou un tiret long (T-19) ; (10) la section « Idées clés et thèses émergentes » manque ou se réduit
-  à une liste (§12.1) ; (11) style télégraphique ou parenthèses statistiques empilées dépassant deux chiffres non fondus dans la phrase (T-15, T-19) ; (12) constat descriptif sans scénario central (baseline), scénario alternatif (« si… alors… ») ni véhicule ou niveau privilégié (T-15, T-17).
+- **T-31 bis. Relecture éditoriale** (modifiée en 0.5 : six points au lieu de douze). Avant l'envoi, le contradicteur
+  relit le daily ou le weekly ; un manquement fait réécrire le passage, une seule fois ; la note est alors publiée et
+  les manquements restants sont listés en annexe. Verdicts : acceptée, à reprendre, rejetée. Les six points : (1) les
+  avis de Léo du jour ne sont pas tous repris (T-70) ; (2) un chiffre sans interprétation, ou un relevé télégraphique
+  (T-15) ; (3) des faits juxtaposés sans chaîne, ou un maillon sans niveau de preuve (T-68) ; (4) un pricing ou un
+  discours qui n'est pas lu comme une asymétrie ou un changement de fonction de réaction (T-16) ; (5) un chiffre
+  introuvable dans les sources, ou non daté (T-20) ; (6) un thème majeur sans scénario alternatif, ou la section
+  « Idées clés et thèses émergentes » absente ou réduite à une liste (§12.1).
 
 ### 12.1 Idées clés et thèses émergentes
 
-Section obligatoire, la dernière du corps de la note (décision du 5 décembre 2026). Elle répond au défaut constaté :
-des informations posées les unes à la suite des autres, sans idée qui en sorte. Elle contient, en prose :
+Section obligatoire, la dernière du corps de la note. Elle répond au défaut constaté : des informations posées les
+unes à la suite des autres, sans idée qui en sorte. Elle contient, en prose :
 
 - **les deux ou trois idées clés** de la période, chacune en une phrase affirmative suivie de ce qu'elle implique
-  pour le pricing ;
+  pour le pricing, et de l'avis de Léo sur elle quand il en a écrit un ;
 - **les signaux faibles** : un fait peu commenté (une révision, une composante, une phrase d'un discours, un flux
   inhabituel) qui pourrait compter, avec ce qu'il faudrait observer pour le confirmer ;
-- **l'évolution des thèses** : celles qui se renforcent, celles qui s'affaiblissent, et pourquoi ;
+- **l'évolution des thèses** : celles dont un maillon s'est renforcé ou affaibli, et lequel ;
 - **les thèses candidates** : chaque écart repéré, formulé en question fermée et datée qui nomme son mécanisme ;
   c'est le seul minimum d'une candidate. Elle est ouverte dans la même exécution si elle remplit T-32, au plus deux
   thèses macro ouvertes par jour ; sinon elle reste nommée comme candidate. « Aucune » est une réponse, si elle est
@@ -284,23 +341,25 @@ des informations posées les unes à la suite des autres, sans idée qui en sort
 ### 12.2 La thèse macro
 
 Elle porte sur un fait macro à venir et sur ce que le marché en price ; elle n'a ni instrument, ni sens, ni niveaux.
+Une thèse sur une banque centrale ou un repricing de taux lit M3 v4, sa preuve de niveau 1.
 
-- **T-32. Minimum pour ouvrir** : une question fermée et datée qui nomme son mécanisme ; une mesure relevable (source,
-  valeur d'entrée, cible pour une convergence) ; une invalidation ; des preuves des deux côtés, datées ; une échéance.
+- **T-32. Minimum pour ouvrir** (modifiée en 0.5) : une question fermée et datée qui nomme son mécanisme ; sa chaîne
+  dans une carte causale, du moteur au fait mesuré, et sa chaîne adverse ; une mesure relevable (source, valeur
+  d'entrée, cible pour une convergence) ; une invalidation ; une échéance.
 - **T-33. Trois formes** : résolution (l'issue d'un événement daté), convergence (une mesure ira d'une valeur à une
   autre), maintien (un état tiendra jusqu'à l'échéance).
 - **T-34. Formulation** : une question, pas une affirmation ; le mécanisme dans la question ; une grandeur et une
   durée ; le taux de base d'abord (combien de fois un favori pricé à ce niveau l'a emporté) ; le risque concentré
   nommé avec sa date. Sans taux de base trouvable, la thèse le dit et sa conviction est plafonnée à « faible ».
-- **T-35. Registre des preuves** : il grandit, il n'est jamais réécrit ; la date d'une preuve est celle du fait. Si
-  la mesure d'une thèse cesse d'être servie, elle est remplacée par l'équivalent le plus proche, avec une entrée datée
-  au registre qui dit pourquoi ; sans équivalent, la thèse est close « non concluante ».
-- **T-36. Clôture** : cible atteinte ou événement résolu ; invalidation touchée ; piliers tombés avant
+- **T-35. Registre des preuves** : il grandit, il n'est jamais réécrit ; chaque preuve porte son niveau et la date du
+  fait. Si la mesure d'une thèse cesse d'être servie, elle est remplacée par l'équivalent le plus proche, avec une
+  entrée datée au registre qui dit pourquoi ; sans équivalent, la thèse est close « non concluante ».
+- **T-36. Clôture** : cible atteinte ou événement résolu ; invalidation touchée ; maillon principal infirmé avant
   l'invalidation ; gain restant qui ne paie plus le risque restant ; échéance (prolonger est une décision écrite).
-  La note de clôture dit le résultat chiffré, ce qui a fait le travail et ce que le cas apprend.
+  La note de clôture dit le résultat chiffré, quel maillon a fait le travail ou a cassé, et ce que le cas apprend.
 - **T-37. Expressions** : les instruments (ou classes, comme EUR/XXX) par lesquels la thèse peut s'exprimer sont des
   pistes. Chacun devient une thèse par instrument complète avant tout trade ; le daily en analyse au plus un par jour,
-  le weekly au plus deux.
+  le weekly au plus deux. M3 v4 ne choisit pas l'expression FX : il ne prédit pas le change.
 
 ## 13. La mémoire
 
@@ -312,8 +371,8 @@ Elle porte sur un fait macro à venir et sur ce que le marché en price ; elle n
 - **T-40. Ex ante.** L'analyse part des données, pas d'une thèse existante, et dit aussi quels instruments ne
   présentent aucun écart.
 - **T-41. Enregistrement.** Chaque analyse, y compris « pas de thèse », est enregistrée dans la mémoire de
-  l'orchestrateur avec sa décision, sa phrase falsifiable, son tableau, ses sources, ses points de suivi et la note du
-  contradicteur.
+  l'orchestrateur avec sa décision, sa phrase falsifiable, sa chaîne (référence de la carte et maillons), sa
+  conviction et son maillon le plus faible, ses sources, ses points de suivi et la note du contradicteur.
 
 # Partie C. Le trade discrétionnaire
 
@@ -322,33 +381,37 @@ Elle porte sur un fait macro à venir et sur ce que le marché en price ; elle n
 Le bloc ci-dessous est lu par le Desk de l'orchestrateur ; on le modifie ici, jamais dans le code.
 
 ```toml
-version = "0.4"
+version = "0.5"
 capital_eur = 8200            # capital du compte au départ du plan (2026-11-30)
 risque_par_trade_pct = 1.0    # perte maximale d'un trade au stop ; ne monte que par paliers (G-9)
 risque_ouvert_max_pct = 3.0
 positions_max = 3
-score_min = 5                 # provisoire : aucun seuil significatif dans l'étude du 2026-12-05 (T-24)
 contradicteur_min = 70        # T-28
-veto_catalyseur_h = 2         # pas d'entrée si une publication rouge d'une des devises tombe dans les N h
+veto_catalyseur_h = 2         # règle d'exécution (T-42) : pas d'entrée si une publication rouge d'une des devises tombe dans les N h
 ecart_entree_max_atr = 1.0    # au-delà, l'analyse est à reprendre
 tp1_part_pct = 50
 time_stop_j = 20
 disjoncteur_dd_pct = 10       # à −N % du capital du plan, taille divisée par 2
 arret_dd_pct = 20             # (proposition) à −N %, arrêt et revue écrite
 fraicheur_max_h = 26
-cot_contre_max = 1.0          # filtres : preuves CONTRE pondérées (T-21), plus de veto
-retail_foule_max_pct = 70
-saison_t_max = 1.5
+score_min = 5                 # affichage des candidats seulement : ne bloque rien, ne pèse rien (T-24)
+# contexte (T-21) : la checklist le signale, il ne bloque jamais et ne pèse pas
+cot_contexte_seuil = 1.0      # composante COT de l'Edge Finder (déjà dans le score, T-67)
+retail_foule_max_pct = 70     # foule dans notre sens : risque de squeeze
+saison_t_max = 1.5            # saisonnalité contraire : vent contraire possible
 ```
 
 ## 15. Niveaux
 
-- **T-42. Entrée** : décidée au cas par cas et justifiée dans l'analyse (au marché dans une zone, ou ordre limite sur
-  un niveau nommé), décision du 5 décembre 2026. Par défaut, sans justification écrite : au marché, dans une zone de
-  ± 0,5 ATR(14) autour du cours de l'analyse. Si le cours s'éloigne de plus de `ecart_entree_max_atr` du prix de
-  l'analyse, l'analyse est à reprendre.
+- **T-42. Entrée** (modifiée en 0.5). Au marché, à l'ouverture de la séance qui suit la décision : c'est la règle
+  validée (T-65). Un ordre limite n'est pas validé (une limite à 0,35 σ fait moins bien) : il reste possible, comme
+  exception justifiée par écrit. Si le cours s'éloigne de plus de `ecart_entree_max_atr` du prix de l'analyse,
+  l'analyse est à reprendre. **Veto catalyseur** : pas d'entrée si une publication rouge d'une des devises tombe dans
+  les `veto_catalyseur_h` heures ; c'est une règle d'exécution, qui décale l'entrée après la publication et ne juge
+  pas la thèse.
 - **T-43. Stop** : 2,5 ATR(14) contre le sens, ou le niveau de falsification s'il est plus proche et observable sur le
-  prix. Cette règle n'a pas encore de preuve empirique : elle est gardée en attendant une étude (point ouvert).
+  prix. **Non prouvé** : aucune étude ne valide 2,5 ATR ; c'est une convention de gestion du risque, gardée en
+  attendant une étude (point ouvert), et jamais citée comme preuve.
 - **T-44. Objectifs** : objectif 2 = le mouvement du scénario central ; objectif 1 = la moitié du chemin, et au moins
   1 R. À l'objectif 1, `tp1_part_pct` est fermé et le stop passe au prix d'entrée.
 - **T-45. Taille** : risque en euros ÷ distance au stop, arrondi au lot inférieur.
@@ -358,20 +421,25 @@ saison_t_max = 1.5
 Une case vide, pas de trade :
 
 1. la dernière thèse de l'instrument conclut PRENDRE, notée au moins `contradicteur_min` ;
-2. là où l'Edge Finder publie un score, il va dans le sens du trade et atteint `score_min` ;
+2. pour une paire de devises G8, l'Edge Finder va dans le sens du trade (le sens, sans seuil d'amplitude) ;
 3. aucune publication rouge d'une des devises dans les `veto_catalyseur_h` heures ;
 4. le cours est dans la zone d'entrée de l'analyse ;
 5. le risque ouvert, ce trade compris, reste sous `risque_ouvert_max_pct`, et pas plus de `positions_max` positions ;
-6. aucune source dont dépend la décision n'est périmée ;
+6. aucune source dont dépend la décision (Edge Finder, cours, agenda) n'est périmée ;
 7. aucun seuil de perte de la doctrine générale n'est atteint (§5 de la générale).
+
+Sous les cases, le desk affiche le contexte (COT, foule, saisonnalité) avec sa valeur : il se lit, il ne bloque pas
+(T-21).
 
 ## 17. Suivi, sortie, journal
 
-- **T-46.** Revue une fois par jour : le signal va-t-il toujours dans le sens, un catalyseur tombe-t-il dans les
-  48 heures ? Le stop ne bouge pas, sauf au prix d'entrée après l'objectif 1.
-- **T-47. Sorties** : stop, objectifs, invalidation, inversion du signal, `time_stop_j` atteint.
-- **T-48. Journal** : thèse, signal à l'entrée, R obtenu, plan respecté ou non, la leçon en une phrase. Le journal est
-  la mesure de l'objectif du compte (30 trades, doctrine générale §3).
+- **T-46.** Revue une fois par jour : le maillon le plus faible tient-il, l'Edge Finder va-t-il toujours dans le sens,
+  un catalyseur tombe-t-il dans les 48 heures ? Le stop ne bouge pas, sauf au prix d'entrée après l'objectif 1.
+- **T-47. Sorties** : stop, objectifs, invalidation, maillon principal infirmé, inversion du sens de l'Edge Finder,
+  `time_stop_j` atteint.
+- **T-48. Journal** : thèse, chaîne et maillon le plus faible à l'entrée, sens de l'Edge Finder, R obtenu, plan
+  respecté ou non, quel maillon a tenu ou cassé, la leçon en une phrase. Le journal est la mesure de l'objectif du
+  compte (30 trades, doctrine générale §3).
 
 # Partie D. Les stratégies systématiques
 
@@ -410,38 +478,96 @@ Thanos est le seul moteur de recherche et de validation ; le testeur MT5 en tick
 
 # Partie E. Mesurer
 
-- **T-61.** Chaque mois, la note du contradicteur, le solde du tableau et la décision sont comparés au mouvement
-  obtenu et au R des trades liés. Si la note ne prédit rien, la grille change.
-- **T-62.** Chaque trimestre, les probabilités écrites dans les thèses sont notées par le score de Brier (G-15).
+- **T-61.** (modifiée en 0.5) Chaque mois, la conviction, le maillon le plus faible, l'accord avec l'Edge Finder et
+  la note du contradicteur sont comparés au mouvement obtenu et au R des trades liés ; par niveau de preuve, on compte
+  les maillons confirmés et infirmés. Si la note ne prédit rien, la grille change ; un mécanisme de niveau 2 ou 3 qui se
+  confirme souvent devient candidat à une validation (T-66).
+- **T-62.** Chaque trimestre, les probabilités écrites dans les thèses sont notées par le score de Brier (G-15), et
+  les avis de Léo de la routine matinale (T-70) sont comptés : confirmés, contredits, non tranchés.
 
 ## 21. Équipe d'agents spécialisés et routage
 
-- **T-63.** Pour passer de la collecte macro à des positions exécutées sur les comptes de trading et prop firms, le rôle d'Analyste (doctrine générale `§6.1`) se répartit entre les spécialistes définis dans `agents/` (index `agents/README.md`, symlinks `.claude/agents/`), selon le besoin :
+- **T-63.** Le rôle d'Analyste (doctrine générale §6.1) se répartit entre les spécialistes définis dans `agents/`
+  (index `agents/README.md`, liens `.claude/agents/`). Ils construisent des chaînes et ne créent aucune règle.
 
-| Besoin | Chaîne d'agents à appeler | Règles appliquées |
+| Besoin | Chaîne d'agents | Règles appliquées |
 |---|---|---|
-| Collecte fraîcheur, textes intégraux Research, Live | `researcher` | T-11, T-14, Étape A (`§6`) |
-| Daily ou Weekly Macro | `researcher` + `central-banks-specialist` + (`commodities-specialist` / `equities-indices-specialist`) → `macro-researcher` → `contradicteur` | T-26, T-29, T-30, T-31 bis |
-| Nouvelle thèse macro (`these_macro`) | `central-banks-specialist` ou `commodities-specialist` → `macro-researcher` → `contradicteur` | T-27, T-28 (`>= 70`), T-32 à T-36 |
-| Transformer une expression `A_ANALYSER` en trade | Spécialiste d'actif (`fx-rates-specialist` / `commodities-specialist` / `equities-indices-specialist`) → `technical-execution-strategist` → `risk-portfolio-analyst` → `contradicteur` | T-21, T-27, T-28 (`>= 75`), T-37, `§15`–`§16` |
-| Revue Edge, alpha decay, OOS vierge, Thanos, Prop Lab | `quant-systematic-analyst` + `risk-portfolio-analyst` | T-52 à T-57 |
-| Contrôle FTMO réels (`#510350436`, `#540346868`), FX `8 200 €`, exposition nette | `risk-portfolio-analyst` | G-6 à G-11, T-58 à T-60 |
-| Relecture éditoriale et notariale indépendante | `contradicteur` (modèle distinct obligatoire) | T-26, T-27, T-28, T-31 bis |
+| Collecte, fraîcheur, textes intégraux, Live | `researcher` | T-11, T-14, étape A (§6) |
+| Daily ou weekly | avis de Léo (`morning_brief`) → `researcher` + `central-banks-specialist` + (`commodities-specialist` / `equities-indices-specialist`) → `macro-researcher` → `contradicteur` | T-70, T-29 à T-31 bis |
+| Nouvelle thèse macro (`these_macro`) | `central-banks-specialist` ou `commodities-specialist` → `macro-researcher` → `contradicteur` | T-32 à T-36, T-27, T-28 (≥ 70) |
+| Expression `A_ANALYSER` → trade | spécialiste d'actif (`fx-rates-specialist` / `commodities-specialist` / `equities-indices-specialist`) → `technical-execution-strategist` → `risk-portfolio-analyst` → `contradicteur` | T-22 à T-25, T-27, T-28 (≥ 70), §15 et §16 |
+| Niveau 1, Edge, alpha decay, OOS vierge, Thanos, Prop Lab | `quant-systematic-analyst` + `risk-portfolio-analyst` | T-65, T-66, T-52 à T-57 |
+| Comptes FTMO réels (`#510350436`, `#540346868`), compte FX, exposition nette | `risk-portfolio-analyst` | G-6 à G-11, T-58 à T-60 |
+| Relecture indépendante | `contradicteur` (modèle distinct obligatoire) | T-26 à T-28, T-31 bis |
 
 ## Points ouverts
 
-1. Amplitude du score de l'Edge Finder (T-24) : blocage à 5 ou preuve pondérée, l'étude ne tranchant pas.
-2. Poids des filtres déclenchés (T-21) et seuils bas de la grille (T-28).
-3. Preuve empirique de la règle de stop (T-43) : étude à décider.
-4. Arrêt complet du compte FX (`arret_dd_pct`) et marges internes des comptes prop firm (T-58).
-5. Couverture réelle de l'Edge Finder par classe d'actifs (T-25), à vérifier dans le Hub.
-6. Taux de base des thèses macro (T-34) : aucune source n'est encore désignée.
+1. **T-71** : l'avis écrit de Léo sur le maillon le plus faible est-il exigé pour PRENDRE ?
+2. **Taille et conviction** : le risque par trade reste fixe (1 %) quelle que soit la conviction ; faut-il réduire la
+   taille d'une conviction « moyenne » ?
+3. **Candidats du desk** : `score_min = 5` ne sert plus qu'à l'affichage ; l'Edge Finder étant validé comme
+   classement transversal, un classement des devises (les deux premières contre les deux dernières) serait plus
+   fidèle qu'un seuil.
+4. Preuve empirique de la règle de stop (T-43) : étude à décider.
+5. Arrêt complet du compte FX (`arret_dd_pct`) et marges internes des comptes prop firm (T-58).
+6. Seuils bas de la grille du contradicteur (T-28).
+7. Taux de base des thèses macro (T-34) : aucune source n'est encore désignée.
+8. L'API des analyses calcule encore un solde POUR / CONTRE et avertit sous 3 ; la vue des thèses pèse encore la foule
+   en CONTRE : à aligner sur T-21 et T-22 (code, hors de ce document).
+
+## Annexe A. Correspondance des règles (0.4 → 0.5)
+
+Aucun numéro n'est réutilisé. Une règle supprimée garde ici sa trace et la règle qui la remplace.
+
+| Ancien | Sujet en 0.4 | En 0.5 |
+|---|---|---|
+| T-1 à T-10, T-13, T-14 | périmètre, question, sources | inchangées |
+| T-11 | la recherche situe le consensus, ne prouve pas un mécanisme | **modifiée** : T1 ou R lue en intégral documente un mécanisme (niveau 2) |
+| T-12 | modèles validés hors échantillon | **modifiée** : seul le registre T-65 est de niveau 1 |
+| §3 (sept familles de moteurs) | moteurs dont COT, foule et saisonnalité | **supprimé** : remplacé par la hiérarchie (§3) et la chaîne (§5) |
+| §5, règles 1, 4 et 9 | hiérarchiser par corrélation ; chaîne chiffrée ; argument adverse | **fusionnées** dans T-68 (chaîne) et T-69 (chaîne adverse) |
+| §5, règle 8 | trois scénarios chiffrés | **modifiée** : deux scénarios (central, alternatif) |
+| §6 (circuit en neuf étapes, facteurs minimaux par classe) | circuit | **allégé** : six étapes ; tableau des facteurs supprimé, les circuits deviennent la bibliothèque des canaux |
+| §7 (carry, poids 3 ou 1) | carry conditionné | **supprimé** : le carry seul est du contexte (T-21) |
+| T-15 | interpréter et scénariser chaque chiffre | **allégée** |
+| T-16 | pricing, discours, donnée | inchangée |
+| T-17 | construction institutionnelle | **allégée**, absorbe T-19 |
+| T-18 | prudence | inchangée (le maillon non démontré reste au niveau 3) |
+| T-19 | ton | **fusionnée** dans T-17 |
+| T-20 | sources des notes | **allégée** |
+| T-21 | filtres COT, foule, saisonnalité en CONTRE pondérés | **modifiée** : contexte lisible, sans poids ni veto ; déplacée au §3 |
+| T-22 | résultat par solde (≥ 3) et score ≥ 5 | **modifiée** : résultat par conviction et sens de l'Edge Finder |
+| T-23 | conviction selon le solde | **modifiée** : maillon le plus faible et accord avec l'Edge Finder ; déplacée au §5 |
+| T-24 | seuil |score| ≥ 5 provisoire | **modifiée** : sens exigé (paires G8), aucun seuil |
+| T-25 | modèles sans droit de blocage hors couverture | **modifiée** : hors G8, pas de niveau 1 directionnel |
+| T-26 | contradicteur | inchangée (vérifie aussi maillons et double comptage) |
+| T-27 | grille sur 100 (tableau et filtres) | **modifiée** : grille des chaînes |
+| T-28 | seuil 70 | inchangée ; le seuil de 75 cité par d'anciens agents n'a jamais été une règle |
+| T-29, T-30 | gabarits du daily et du weekly | **modifiées** : sections en chaînes, niveau 1, avis de Léo ; bornes basses de mots supprimées |
+| T-31 | annexes | inchangée |
+| T-31 bis | relecture en douze points | **modifiée** : six points |
+| §10.2 (tableau POUR / CONTRE pondéré) | poids 1 à 3, déjà pricé | **supprimé** : remplacé par la chaîne (T-68) et la conviction (T-23) |
+| T-32 | minimum d'une thèse macro | **modifiée** : chaîne et chaîne adverse dans une carte |
+| T-33, T-34, T-37 | formes, formulation, expressions | inchangées (T-37 : M3 v4 ne choisit pas l'expression FX) |
+| T-35, T-36 | registre, clôture | **modifiées** : niveau de chaque preuve ; maillon principal infirmé |
+| T-38 à T-40 | mémoire | inchangées |
+| T-41 | enregistrement | **modifiée** : chaîne, conviction, maillon le plus faible |
+| T-42 | entrée au cas par cas | **modifiée** : au marché à l'ouverture suivante (validée), limite en exception, veto catalyseur comme règle d'exécution |
+| T-43 | stop 2,5 ATR | inchangée, marquée **non prouvée** |
+| T-44, T-45 | objectifs, taille | inchangées |
+| §16 | checklist (score ≥ `score_min`) | **modifiée** : sens de l'Edge Finder sans seuil ; contexte non bloquant |
+| T-46 à T-48 | suivi, sorties, journal | **modifiées** : maillon le plus faible |
+| T-49 à T-60 | systématique, prop firm | inchangées |
+| T-61, T-62 | mesurer | **modifiées** : maillons par niveau, avis de Léo |
+| T-63 | routage des agents | **modifiée** : avis de Léo en tête du daily, seuil 70 partout |
+| T-64 à T-71 | règles nouvelles | T-64 (trois niveaux), T-65 (registre du niveau 1), T-66 (monter ou descendre), T-67 (un fait ne compte qu'une fois), T-68 (chaîne et carte), T-69 (chaîne adverse), T-70 (routine matinale), T-71 (avis de Léo sur la thèse, proposition) |
 
 ## Historique
 
 | Version | Date | Changement |
 |---|---|---|
-| 0.4 | 2026-12-07 | Réforme rédactionnelle institutionnelle (T-15, T-17, T-19, T-31 bis à 12 points) inspirée d'ING Think (*FX Daily* / *Rates Spark*) : prose fluide à 1–2 chiffres max par phrase, zéro empilement entre parenthèses, progression en 4 temps et scénarios baseline/alternatif obligatoires |
-| 0.3 | 2026-12-07 | Ajout de `§21` (T-63) : intégration de l'équipe des 10 agents spécialisés (`agents/`) et routage complet du Daily/Weekly jusqu'à l'exécution et au contrôle de risque prop firm |
-| 0.2 | 2026-12-05 | Test sur le daily du 4 décembre et le weekly S49 : hiérarchie T-28 et T-31 bis, dix points de relecture, titre fixe de §12.1, limites de mots et tableaux d'annexe, taux de base absent, minimum d'une candidate, mesure disparue, changement de règle, chiffres non datés, sous-partie par zone, fenêtre et unicité du weekly, deux prochaines séances, au plus deux thèses par jour ; Desk aligné (filtres sans veto, seuil 70) |
-| 0.1 | 2026-12-05 | Fusion de la doctrine d'analyse macro (v0.8), du plan de trading (v0.3), du guide de lecture et des consignes du Hub ; décisions du questionnaire (contradicteur à 70, filtres sans veto, entrée au cas par cas, section « Idées clés et thèses émergentes », systématique et prop firm intégrés) |
+| 0.5 | 2026-12-10 | Hiérarchie de preuve en trois niveaux et registre du niveau 1 (Edge Finder v2.1 / DV3, M3 v4, entrée au marché) ; contexte sans poids ni veto (COT, foule, saisonnalité, carry, momentum, modèles non validés) ; thèse en chaîne causale dans une carte, conviction au maillon le plus faible ; fin du solde de points et du seuil |score| ≥ 5 ; routine matinale et avis de Léo ; canon rédactionnel allégé (relecture en six points) ; stop 2,5 ATR marqué non prouvé ; annexe de correspondance |
+| 0.4 | 2026-12-07 | Réforme rédactionnelle institutionnelle (T-15, T-17, T-19, T-31 bis à 12 points) inspirée d'ING Think (*FX Daily* / *Rates Spark*) |
+| 0.3 | 2026-12-07 | Ajout de `§21` (T-63) : équipe des 10 agents spécialisés (`agents/`) et routage |
+| 0.2 | 2026-12-05 | Test sur le daily du 4 décembre et le weekly S49 : hiérarchie T-28 et T-31 bis, titre fixe de §12.1, limites de mots, taux de base absent, minimum d'une candidate, mesure disparue, changement de règle, chiffres non datés ; Desk aligné (filtres sans veto, seuil 70) |
+| 0.1 | 2026-12-05 | Fusion de la doctrine d'analyse macro (v0.8), du plan de trading (v0.3), du guide de lecture et des consignes du Hub ; décisions du questionnaire |

@@ -125,11 +125,11 @@ def test_levels_and_desk_theses(db):
     analyses.save({"kind": "these", "instrument": "EURCAD", "decision": "PAS_DE_THESE"})
     th = desk.analysis_theses()
     assert [t["ticker"] for t in th] == ["USDCAD"] and th[0]["target_price"] == 1.415 and th[0]["inval_potential"]
+    # doctrine de trading v0.5 (T-22) : plus de solde ni de veto ; PRENDRE et 80/100 suffisent
     cl = desk.add_analysis_case({"items": [], "ok": True}, th[0])
-    assert cl["ok"] is False and "solde +2.5" in cl["items"][0]["why"]  # PRENDRE et 80/100, mais solde < 3
-    good = desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "balance": 3.5})
-    assert good["ok"] and good["items"][0]["key"] == "analyse"
-    assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "balance": 4, "veto": True})["ok"]
+    assert cl["ok"] and cl["items"][0]["key"] == "analyse" and "solde" not in cl["items"][0]["why"]
+    assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "grade": 65})["ok"]
+    assert not desk.add_analysis_case({"items": [], "ok": True}, {**th[0], "decision": "ATTENDRE"})["ok"]
 
 
 def test_weekly_needs_no_instrument_and_feeds_macro(db):
