@@ -5,22 +5,23 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Horacle Orchestrator</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='3' width='10' height='10' fill='%23111'/%3E%3C/svg%3E">
-  <script>/* thème posé avant le premier rendu (Réglages › Général) */
-    try { var t = localStorage.getItem("horacle.theme") || "blanc";
-      if (t === "auto") t = matchMedia("(prefers-color-scheme: dark)").matches ? "noir" : "blanc";
+  <script>/* thème posé avant le premier rendu : blanc 8h–19h, sombre 19h–8h en mode auto (défaut) */
+    try { var t = localStorage.getItem("horacle.theme") || "auto";
+      if (t === "auto") { var h = new Date().getHours(); t = (h >= 8 && h < 19) ? "blanc" : "noir"; }
       if (t !== "blanc") document.documentElement.dataset.hoTheme = t; } catch (e) {}</script>
-  <link rel="stylesheet" href="/ui/horacle.css">
+  <link rel="stylesheet" href="/ui/horacle.css?v=20261209d">
   <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=20261209d">
 </head>
 <body>
   <div class="page">
+    <div id="app-banner" class="banner banner-anim" aria-hidden="true"></div>
     <main id="view"></main>
   </div>
   <div class="toast" id="toast"></div>
-  <script src="/ui/horacle.js" data-app="orchestrator"></script>
+  <script src="/ui/horacle.js?v=20261209d2" data-app="orchestrator"></script>
   <script defer src="/static/vendor/katex/katex.min.js"></script>
   <script defer src="/static/vendor/katex/auto-render.min.js"></script>
-  <script src="/static/app.js"></script>
+  <script src="/static/app.js?v=20261209d"></script>
 </body>
 </html>

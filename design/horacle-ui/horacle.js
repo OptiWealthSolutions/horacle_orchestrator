@@ -40,17 +40,20 @@
   window.__horacleEco = true;
   // Thème : orchestrateur seulement (les autres applications n'ont pas encore de palette sombre)
   var THEME_KEY = "horacle.theme";
-  var dark = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
-  function themeGet() { try { return localStorage.getItem(THEME_KEY) || "blanc"; } catch (e) { return "blanc"; } }
+  function themeGet() { try { return localStorage.getItem(THEME_KEY) || "auto"; } catch (e) { return "auto"; } }
   function themeApply() {
     var t = themeGet();
-    if (t === "auto") t = dark && dark.matches ? "noir" : "blanc";
+    if (t === "auto") {
+      var h = new Date().getHours();
+      t = (h >= 8 && h < 19) ? "blanc" : "noir";
+    }
     if (t === "blanc") delete document.documentElement.dataset.hoTheme;
     else document.documentElement.dataset.hoTheme = t;
   }
   window.HoracleTheme = {
     get: themeGet,
-    set: function (t) { try { if (t === "blanc") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* privé */ } themeApply(); },
+    apply: themeApply,
+    set: function (t) { try { if (t === "auto") localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, t); } catch (e) { /* privé */ } themeApply(); },
   };
   var ITEMS = [
     { id: "overview", label: "Dashboard", hash: "" },
@@ -115,7 +118,6 @@
   var inOrch = port === "8700" || me === "orchestrator";
   if (inOrch) {
     themeApply();
-    if (dark && dark.addEventListener) dark.addEventListener("change", themeApply);
   }
   function current() {
     if (inOrch) {

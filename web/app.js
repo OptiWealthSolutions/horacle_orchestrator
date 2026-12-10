@@ -5,13 +5,13 @@
 // Navigation : une section par fonction du desk (et non plus un onglet par projet).
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
-  { id: "overview", label: "Dashboard" },
+  { id: "overview", label: "Dashboard", scene: "overview" },
   { id: "macro", label: "Macro", parts: ["hub"], scene: "macro", sub: "desk du jour avec les zones, thèses, daily et weekly macro" },
   { id: "recherche", label: "Recherche", tabs: ["veille", "alertes", "research"], scene: "research", sub: "annonces et calendrier en temps réel, boîte d'alertes, Research Platform : articles, banques centrales, arXiv" },
   { id: "trading", label: "Trading", tabs: ["track", "trade_record", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "comptes live, trade record FTMO réels, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["agenda", "taches", "objectifs", "activity", "apply"], scene: "apply", sub: "agenda et révisions, tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
-  { id: "learning", label: "Learning", tabs: ["apprendre", "polyglot"], scene: "research", sub: "hub d'apprentissage d'une idée (plan, ressources, questions, cartes), PolyGlot FR→EN/ES" },
+  { id: "learning", label: "Learning", tabs: ["apprendre", "polyglot"], scene: "learning", sub: "hub d'apprentissage d'une idée (plan, ressources, questions, cartes), PolyGlot FR→EN/ES" },
   // Réglages : hors de la barre, ouvert par la roue crantée à droite
   { id: "reglages", label: "Réglages", tabs: ["general", "variables", "alert_rules", "surveillance", "code", "os"], scene: "proplab", sub: "apparence, variables de l'orchestrateur, règles d'alerte, surveillance des services, code et branches, Horacle OS", hidden: true },
 ];
@@ -252,6 +252,8 @@ function coreState(p) {
 // ── paysages des tuiles : SVG génératif, une scène par application ─────────────
 // Une photo déposée dans web/landscapes/<projet>.(jpg|jpeg|png|webp) remplace la scène (GET /api/landscapes).
 const SCENES = {
+  overview: { kind: "hills", sky: ["#d8ccf7", "#b8d4f4", "#e6eefc"], sun: "#ffffff", sunAt: [0.72, 0.32], layers: ["#a7cfa0", "#7eb47d", "#55915d", "#3a7146"] },
+  learning: { kind: "hills", sky: ["#c7d2fe", "#dbeafe", "#f3e8ff"], sun: "#fffdf7", sunAt: [0.34, 0.34], layers: ["#93c5bd", "#64a59b", "#3f8177", "#275e56"] },
   thanos:   { kind: "peaks", sky: ["#1d2b53", "#6b3f8f", "#f0875a"], sun: "#ffd58a", sunAt: [0.72, 0.55], layers: ["#7a4a86", "#56346e", "#3a2452", "#1f1433"] },
   proplab:  { kind: "dunes", sky: ["#f9d976", "#f39f86"], sun: "#fff4c9", sunAt: [0.25, 0.42], layers: ["#eab06a", "#d98e4f", "#bd6c3c", "#93502e"] },
   hub:      { kind: "lake", sky: ["#7fb2f0", "#cfe6fb"], sun: "#ffffff", sunAt: [0.8, 0.28], layers: ["#8fa9c7", "#5f7f9f", "#3d5c78"], water: ["#4f7ea6", "#9cc3e0"] },
@@ -267,12 +269,13 @@ const SCENES = {
 function rng(seed) { let a = seed >>> 0; return () => { a = (a + 0x6d2b79f5) >>> 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t ^= t + Math.imul(t ^ (t >>> 7), 61 | t); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
 const hashStr = (x) => [...x].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619), 2166136261);
 
-function ridge(r, W, H, base, amp, kind) {
+function ridge(r, W, H, base, amp, kind, pad = 0) {
   const k = 320 / Math.max(W, 320) * (W > 320 ? 2.2 : 1);  // bannière large : relief plus étiré
   const f = [(0.012 + r() * 0.01) * k, (0.03 + r() * 0.02) * k, (0.07 + r() * 0.04) * k], ph = [r() * 6, r() * 6, r() * 6];
-  let d = `M0 ${H}`;
-  const step = Math.max(4, W / 60);
-  for (let x = 0; x <= W + step; x += step) {
+  const x0 = -pad, x1 = W + pad;
+  let d = `M${x0} ${H}`;
+  const step = Math.max(6, Math.round(W / 68));
+  for (let x = x0; x <= x1 + step; x += step) {
     let y;
     if (kind === "peaks") y = base - amp * (Math.abs(Math.sin(x * f[0] + ph[0])) * 0.8 + Math.abs(Math.sin(x * f[1] + ph[1])) * 0.35 + Math.sin(x * f[2] + ph[2]) * 0.08);
     else if (kind === "dunes") y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.6 + Math.sin(x * f[1] * 0.6 + ph[1]) * 0.25);
@@ -280,48 +283,213 @@ function ridge(r, W, H, base, amp, kind) {
     else y = base - amp * (Math.sin(x * f[0] + ph[0]) * 0.55 + Math.sin(x * f[1] + ph[1]) * 0.2);
     d += ` L${x.toFixed(0)} ${y.toFixed(1)}`;
   }
-  return d + ` L${W + step} ${H} Z`;
+  return d + ` L${x1 + step} ${H} Z`;
 }
 
-// Scène dessinée pour une tuile (320 × 180) ou pour une bannière (large et basse) : les hauteurs suivent H.
+// Scène dessinée pour une tuile (320 × 180) ou pour une bannière animée GPU (1600 × 176).
 const LAND_CACHE = {};
-function landscape(pid, W = 320, H = 180) {
-  const key = `${pid}-${W}x${H}`;
+function landscape(pid, W = 320, H = 180, animated = false) {
+  const key = `${pid}-${W}x${H}${animated ? "-anim" : ""}`;
   if (LAND_CACHE[key]) return LAND_CACHE[key];
-  const r = rng(hashStr(pid)), k = H / 180, kx = W / 320;
+  const r = rng(hashStr(pid)), k = H / 180, kx = W / 320, pad = animated ? 80 : 0;
   const sc = SCENES[pid] || { kind: "hills", sky: [`hsl(${hashStr(pid) % 360} 60% 70%)`, "#f4efe6"], sun: "#fff", sunAt: [0.7, 0.3], layers: ["#9aa", "#788", "#566"] };
   const id = `ls-${key}`;
   const stops = sc.sky.map((c, i) => `<stop offset="${(i / (sc.sky.length - 1)).toFixed(2)}" stop-color="${c}"/>`).join("");
   let g = `<defs><linearGradient id="${id}-s" x1="0" y1="0" x2="0" y2="1">${stops}</linearGradient>
-    <radialGradient id="${id}-g"><stop offset="0" stop-color="${sc.sun}" stop-opacity=".55"/><stop offset="1" stop-color="${sc.sun}" stop-opacity="0"/></radialGradient>`;
+    <radialGradient id="${id}-g"><stop offset="0" stop-color="${sc.sun}" stop-opacity=".6"/><stop offset="1" stop-color="${sc.sun}" stop-opacity="0"/></radialGradient>`;
   if (sc.water) g += `<linearGradient id="${id}-w" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.water[1]}"/><stop offset="1" stop-color="${sc.water[0]}"/></linearGradient>`;
-  if (sc.aurora) g += `<linearGradient id="${id}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.aurora}" stop-opacity="0"/><stop offset=".6" stop-color="${sc.aurora}" stop-opacity=".45"/><stop offset="1" stop-color="${sc.aurora}" stop-opacity="0"/></linearGradient>`;
+  if (sc.aurora) g += `<linearGradient id="${id}-a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sc.aurora}" stop-opacity="0"/><stop offset=".6" stop-color="${sc.aurora}" stop-opacity=".48"/><stop offset="1" stop-color="${sc.aurora}" stop-opacity="0"/></linearGradient>`;
   g += `</defs><rect width="${W}" height="${H}" fill="url(#${id}-s)"/>`;
-  if (sc.stars) for (let i = 0; i < 46 * Math.max(1, kx / 2); i++) g += `<circle cx="${(r() * W).toFixed(1)}" cy="${(r() * H * 0.55).toFixed(1)}" r="${(0.3 + r() * 0.8).toFixed(2)}" fill="#fff" opacity="${(0.4 + r() * 0.6).toFixed(2)}"/>`;
-  if (sc.aurora) for (let i = 0; i < 3; i++) {
-    const X = (v) => (v * kx).toFixed(1), Y = (v) => (v * k).toFixed(1);
-    g += `<path d="M${X(-20 + i * 30)} ${Y(70 + i * 6)} C ${X(80 + i * 20)} ${Y(10 + i * 10)}, ${X(190 - i * 15)} ${Y(90 - i * 12)}, ${X(340)} ${Y(30 + i * 14)} L ${X(340)} ${Y(60 + i * 14)} C ${X(190 - i * 15)} ${Y(115 - i * 12)}, ${X(80 + i * 20)} ${Y(40 + i * 10)}, ${X(-20 + i * 30)} ${Y(95 + i * 6)} Z" fill="url(#${id}-a)" opacity="${0.8 - i * 0.2}"/>`;
+  if (sc.stars) {
+    let stSvg = "";
+    for (let i = 0; i < 42 * Math.max(1, kx / 2); i++) stSvg += `<circle cx="${(r() * W).toFixed(1)}" cy="${(r() * H * 0.55).toFixed(1)}" r="${(0.35 + r() * 0.85).toFixed(2)}" fill="#fff" opacity="${(0.45 + r() * 0.55).toFixed(2)}"/>`;
+    g += animated ? `<g class="bn-stars">${stSvg}</g>` : stSvg;
+  }
+  if (sc.aurora) {
+    let au = "";
+    for (let i = 0; i < 3; i++) {
+      const X = (v) => (v * kx).toFixed(1), Y = (v) => (v * k).toFixed(1);
+      au += `<path d="M${X(-30 + i * 30)} ${Y(70 + i * 6)} C ${X(80 + i * 20)} ${Y(10 + i * 10)}, ${X(190 - i * 15)} ${Y(90 - i * 12)}, ${X(360)} ${Y(30 + i * 14)} L ${X(360)} ${Y(60 + i * 14)} C ${X(190 - i * 15)} ${Y(115 - i * 12)}, ${X(80 + i * 20)} ${Y(40 + i * 10)}, ${X(-30 + i * 30)} ${Y(95 + i * 6)} Z" fill="url(#${id}-a)" opacity="${0.8 - i * 0.2}"/>`;
+    }
+    g += animated ? `<g class="bn-aurora">${au}</g>` : au;
   }
   const [sx, sy] = [sc.sunAt[0] * W, sc.sunAt[1] * H];
-  g += `<circle cx="${sx}" cy="${sy}" r="${46 * k}" fill="url(#${id}-g)"/><circle cx="${sx}" cy="${sy}" r="${(sc.kind === "night" ? 9 : 15) * k}" fill="${sc.sun}"/>`;
+  if (animated) {
+    g += `<g class="bn-glow"><circle cx="${sx}" cy="${sy}" r="${52 * k}" fill="url(#${id}-g)"/></g><circle cx="${sx}" cy="${sy}" r="${(sc.kind === "night" ? 9 : 15) * k}" fill="${sc.sun}"/>`;
+    if (sc.kind !== "night") {
+      g += `<g class="bn-cloud-a" fill="#fff" opacity=".16"><ellipse cx="${(W * 0.22).toFixed(0)}" cy="${(H * 0.24).toFixed(0)}" rx="${(115 * k).toFixed(0)}" ry="${(12 * k).toFixed(0)}"/><ellipse cx="${(W * 0.62).toFixed(0)}" cy="${(H * 0.2).toFixed(0)}" rx="${(140 * k).toFixed(0)}" ry="${(14 * k).toFixed(0)}"/></g>
+        <g class="bn-cloud-b" fill="#fff" opacity=".11"><ellipse cx="${(W * 0.42).toFixed(0)}" cy="${(H * 0.33).toFixed(0)}" rx="${(160 * k).toFixed(0)}" ry="${(11 * k).toFixed(0)}"/><ellipse cx="${(W * 0.85).toFixed(0)}" cy="${(H * 0.29).toFixed(0)}" rx="${(110 * k).toFixed(0)}" ry="${(10 * k).toFixed(0)}"/></g>`;
+    }
+  } else {
+    g += `<circle cx="${sx}" cy="${sy}" r="${46 * k}" fill="url(#${id}-g)"/><circle cx="${sx}" cy="${sy}" r="${(sc.kind === "night" ? 9 : 15) * k}" fill="${sc.sun}"/>`;
+  }
   const waterTop = sc.water ? (sc.kind === "sea" ? 112 : 128) * k : null;
   const n = sc.layers.length;
   sc.layers.forEach((c, i) => {
     const base = sc.water ? waterTop - 4 * k + i * 7 * k : (96 + i * 22) * k;
     const amp = (sc.kind === "sea" ? 6 : (sc.kind === "peaks" ? 58 : 30) * (1 - i / (n + 1.5))) * k;
-    g += `<path d="${ridge(r, W, H, base, amp, sc.kind)}" fill="${c}"/>`;
-    if (sc.fog && i < n - 1) g += `<rect y="${base - 10 * k}" width="${W}" height="${H}" fill="#fff" opacity=".13"/>`;
+    const path = `<path d="${ridge(r, W, H, base, amp, sc.kind, pad)}" fill="${c}"/>`;
+    const mist = sc.fog && i < n - 1 ? `<rect x="${-pad}" y="${base - 10 * k}" width="${W + pad * 2}" height="${H}" fill="#fff" opacity=".13"/>` : "";
+    g += animated ? `<g class="bn-layer bn-l${Math.min(i, 3)}">${path}${mist}</g>` : `${path}${mist}`;
   });
   if (sc.water) {
     g += `<rect y="${waterTop}" width="${W}" height="${H - waterTop}" fill="url(#${id}-w)"/>`;
-    for (let i = 0; i < 9; i++) { const y = waterTop + (6 + i * 6.5) * k, w = (16 + r() * 50) * k; g += `<rect x="${(sx - w / 2 + (r() - 0.5) * 30 * k).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0.6, 1.4 * k).toFixed(1)}" fill="${sc.sun}" opacity="${(0.55 - i * 0.05).toFixed(2)}"/>`; }
+    let gl = "";
+    for (let i = 0; i < 9; i++) { const y = waterTop + (6 + i * 6.5) * k, w = (16 + r() * 50) * k; gl += `<rect x="${(sx - w / 2 + (r() - 0.5) * 30 * k).toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(0.6, 1.4 * k).toFixed(1)}" fill="${sc.sun}" opacity="${(0.55 - i * 0.05).toFixed(2)}"/>`; }
+    g += animated ? `<g class="bn-glint">${gl}</g>` : gl;
   }
   return (LAND_CACHE[key] = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid slice" aria-hidden="true">${g}</svg>`);
 }
 
-function landArt(key, wide = false) {
+function svgUrl(inner, w = 480, h = 100) {
+  const enc = encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 ${w} ${h}' preserveAspectRatio='none'>${inner}</svg>`)
+    .replace(/'/g, "%27").replace(/\(/g, "%28").replace(/\)/g, "%29");
+  return `url(data:image/svg+xml,${enc})`;
+}
+
+const SOLAR_KEYFRAMES = [
+  { h: 0,  sky: ["#070716", "#13112d", "#261c47"], orb: "#e8e2ff", layers: ["#362c4a", "#28203a", "#1b152a", "#0f0b1a"], stars: 0.90, aurora: 0.24, cloud: 0.10 },
+  { h: 5,  sky: ["#12102c", "#2b214d", "#5c3f6b"], orb: "#e2dcff", layers: ["#48374d", "#35273c", "#24192b", "#140d1a"], stars: 0.50, aurora: 0.12, cloud: 0.14 },
+  { h: 6,  sky: ["#2d2452", "#6e4e7d", "#d89588"], orb: "#ffe0b5", layers: ["#b58b73", "#8e665c", "#644448", "#3d2833"], stars: 0.10, aurora: 0.00, cloud: 0.24 },
+  { h: 8,  sky: ["#4b538a", "#837eb5", "#dcbec7"], orb: "#fff5de", layers: ["#dfb992", "#be8e6f", "#916259", "#5c3b42"], stars: 0.00, aurora: 0.00, cloud: 0.30 },
+  { h: 10, sky: ["#445088", "#7976b0", "#d4b0bd"], orb: "#fff8e6", layers: ["#dcb58b", "#ba8869", "#8c5c54", "#57363e"], stars: 0.00, aurora: 0.00, cloud: 0.34 },
+  { h: 12, sky: ["#3f4b82", "#7270ab", "#cfaab8"], orb: "#fffcf0", layers: ["#d8b084", "#b58263", "#86564f", "#52323a"], stars: 0.00, aurora: 0.00, cloud: 0.34 },
+  { h: 15, sky: ["#322b63", "#6b4f8c", "#cc8f8d"], orb: "#ffe8c2", layers: ["#cfa077", "#a8705b", "#7a494b", "#492936"], stars: 0.00, aurora: 0.00, cloud: 0.30 },
+  { h: 17, sky: ["#24194a", "#6d3b75", "#de7f6c"], orb: "#ffcb8c", layers: ["#c48768", "#995854", "#6b3844", "#3c1e2e"], stars: 0.06, aurora: 0.00, cloud: 0.26 },
+  { h: 19, sky: ["#120e2e", "#392254", "#7b4062"], orb: "#f0b3c8", layers: ["#5c3d4e", "#432a3d", "#2c1b2c", "#180e1c"], stars: 0.48, aurora: 0.14, cloud: 0.15 },
+  { h: 20, sky: ["#09091c", "#171438", "#2d2354"], orb: "#e8e2ff", layers: ["#3b3052", "#2c2240", "#1e162f", "#100c1c"], stars: 0.88, aurora: 0.22, cloud: 0.10 },
+  { h: 23, sky: ["#070716", "#13112d", "#261c47"], orb: "#e8e2ff", layers: ["#362c4a", "#28203a", "#1b152a", "#0f0b1a"], stars: 0.90, aurora: 0.24, cloud: 0.10 },
+];
+
+function mixHex(a, b, t) {
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const c = (sh) => Math.round(((pa >> sh) & 255) * (1 - t) + ((pb >> sh) & 255) * t).toString(16).padStart(2, "0");
+  return `#${c(16)}${c(8)}${c(0)}`;
+}
+
+function solarProfile(hour) {
+  const h = ((Number(hour) % 24) + 24) % 24;
+  let k0 = SOLAR_KEYFRAMES[0], k1 = SOLAR_KEYFRAMES[SOLAR_KEYFRAMES.length - 1];
+  for (let i = 0; i < SOLAR_KEYFRAMES.length - 1; i++) {
+    if (h >= SOLAR_KEYFRAMES[i].h && h <= SOLAR_KEYFRAMES[i + 1].h) { k0 = SOLAR_KEYFRAMES[i]; k1 = SOLAR_KEYFRAMES[i + 1]; break; }
+  }
+  const span = Math.max(1, k1.h - k0.h);
+  const t = Math.max(0, Math.min(1, (h - k0.h) / span));
+  const lerp = (a, b) => a * (1 - t) + b * t;
+  const isDay = h >= 6 && h <= 19;
+  let sx, sy;
+  if (h >= 6 && h <= 18) {
+    const u = (h - 6) / 12; // 6h=Est(12%), 12h=Zénith(50%, 18%), 18h=Ouest(88%)
+    sx = 12 + u * 76;
+    sy = 68 - 50 * Math.sin(u * Math.PI);
+  } else if (h === 19) {
+    sx = 92; sy = 76;
+  } else {
+    const nh = h >= 20 ? h - 20 : h + 4;
+    const nu = nh / 9;
+    sx = 15 + nu * 72;
+    sy = 62 - 42 * Math.sin(nu * Math.PI);
+  }
+  return {
+    h,
+    isDay,
+    sx: Math.round(sx),
+    sy: Math.round(sy),
+    sky: k0.sky.map((c, i) => mixHex(c, k1.sky[i], t)),
+    orb: mixHex(k0.orb, k1.orb, t),
+    layers: k0.layers.map((c, i) => mixHex(c, k1.layers[i], t)),
+    stars: lerp(k0.stars, k1.stars),
+    aurora: lerp(k0.aurora, k1.aurora),
+    cloud: lerp(k0.cloud, k1.cloud),
+  };
+}
+
+function sculptedCloudCluster(cx, cy, scale, rimColor, op) {
+  const s = scale;
+  const d = `M ${(cx - 72 * s).toFixed(1)} ${(cy + 6 * s).toFixed(1)} `
+    + `C ${(cx - 76 * s).toFixed(1)} ${(cy - 2 * s).toFixed(1)}, ${(cx - 56 * s).toFixed(1)} ${(cy - 10 * s).toFixed(1)}, ${(cx - 38 * s).toFixed(1)} ${(cy - 7 * s).toFixed(1)} `
+    + `C ${(cx - 32 * s).toFixed(1)} ${(cy - 20 * s).toFixed(1)}, ${(cx - 6 * s).toFixed(1)} ${(cy - 22 * s).toFixed(1)}, ${(cx + 6 * s).toFixed(1)} ${(cy - 11 * s).toFixed(1)} `
+    + `C ${(cx + 22 * s).toFixed(1)} ${(cy - 20 * s).toFixed(1)}, ${(cx + 48 * s).toFixed(1)} ${(cy - 14 * s).toFixed(1)}, ${(cx + 54 * s).toFixed(1)} ${(cy - 3 * s).toFixed(1)} `
+    + `C ${(cx + 70 * s).toFixed(1)} ${(cy - 2 * s).toFixed(1)}, ${(cx + 74 * s).toFixed(1)} ${(cy + 6 * s).toFixed(1)}, ${(cx + 62 * s).toFixed(1)} ${(cy + 7 * s).toFixed(1)} Z`;
+  const under = `M ${(cx - 66 * s).toFixed(1)} ${(cy + 7 * s).toFixed(1)} Q ${cx.toFixed(1)} ${(cy + 12 * s).toFixed(1)} ${(cx + 60 * s).toFixed(1)} ${(cy + 7 * s).toFixed(1)} Q ${cx.toFixed(1)} ${(cy + 2 * s).toFixed(1)} ${(cx - 66 * s).toFixed(1)} ${(cy + 7 * s).toFixed(1)} Z`;
+  return `<path d="${d}" fill="${rimColor}" opacity="${op.toFixed(2)}"/><path d="${under}" fill="#0a1628" opacity="${(op * 0.25).toFixed(2)}"/>`;
+}
+
+function waveBanner(hour = new Date().getHours()) {
+  const p = solarProfile(hour);
+  const key = `dunes-h${p.h}`;
+  if (LAND_CACHE[key]) return LAND_CACHE[key];
+  const r = rng(0x501a200 + p.h);
+  const W = 480, H = 100;
+  const makeWave = (color, base, a1, a2, ph1, ph2, highlight = false) => {
+    const segs = 48;
+    let d = `M0 ${H}`, crest = "";
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs, x = (t * W).toFixed(1), th = t * Math.PI * 2;
+      const y = (base - a1 * Math.sin(th + ph1) - a2 * Math.sin(2 * th + ph2)).toFixed(1);
+      d += ` L${x} ${y}`;
+      crest += `${i === 0 ? "M" : "L"}${x} ${y}`;
+    }
+    const line = highlight ? `<path d="${crest}" fill="none" stroke="#f3e8ff" stroke-opacity=".2" stroke-width="1.3"/>` : "";
+    return svgUrl(`<path d="${d} L${W} ${H} Z" fill="${color}"/>${line}`, W, H);
+  };
+
+  const skyBg = `linear-gradient(180deg, ${p.sky.join(", ")})`;
+  const orbShadow = p.isDay
+    ? `0 0 26px 10px ${p.orb}aa, 0 0 58px 20px #e9d5ff55`
+    : `0 0 18px 6px ${p.orb}88, 0 0 42px 14px #a78bfa33`;
+  let html = `<div class="bw-scene" style="background:${skyBg}">`;
+
+  if (p.stars > 0.03) {
+    let stars = "";
+    for (let i = 0; i < 40; i++) stars += `<circle cx="${(r() * 480).toFixed(1)}" cy="${(r() * 74).toFixed(1)}" r="${(0.5 + r() * 1.1).toFixed(2)}" fill="#fff" opacity="${((0.35 + r() * 0.65) * p.stars).toFixed(2)}"/>`;
+    html += `<div class="bw-track bw-sky-track bw-stars" style="background-image:${svgUrl(stars, 480, 100)}"></div>`;
+  }
+  if (p.aurora > 0.02) {
+    const au = `<path d="M0 44 Q120 12 240 44 T480 44 L480 76 Q360 44 240 76 T0 76 Z" fill="#a78bfa" fill-opacity="${(p.aurora * 0.85).toFixed(2)}"/><path d="M0 28 Q120 56 240 28 T480 28 L480 54 Q360 78 240 54 T0 54 Z" fill="#818cf8" fill-opacity="${(p.aurora * 0.65).toFixed(2)}"/>`;
+    html += `<div class="bw-track bw-aurora" style="background-image:${svgUrl(au, 480, 100)}"></div>`;
+  }
+
+  // Soleil / Lune positionné sur la trajectoire réelle de l'heure
+  html += `<div class="bw-orb" style="left:${p.sx}%;top:${p.sy}%;background:${p.orb};box-shadow:${orbShadow}"></div>`;
+
+  // Nuages multi-volumes en 2 profondeurs aux reflets lavande/coucher de soleil
+  const rim = p.h >= 16 && p.h <= 19 ? "#ffe2d6" : (p.isDay ? "#f7efff" : "#c7bdf0");
+  const farClouds = sculptedCloudCluster(150, 26, 1.05, rim, p.cloud * 0.58)
+    + sculptedCloudCluster(430, 32, 0.92, rim, p.cloud * 0.50)
+    + sculptedCloudCluster(730, 22, 1.15, rim, p.cloud * 0.55);
+  const nearClouds = sculptedCloudCluster(210, 34, 1.12, rim, p.cloud)
+    + sculptedCloudCluster(560, 28, 1.24, rim, p.cloud * 0.92);
+  html += `<div class="bw-track bw-sky-track" style="background-image:${svgUrl(farClouds, 960, 100)}"></div>`
+    + `<div class="bw-track bw-cloud-near" style="background-image:${svgUrl(nearClouds, 760, 100)}"></div>`;
+
+  const presets = [
+    { h: 78, a1: 23, a2: 8, cls: "bw-w0", ph1: 0.4, ph2: 1.1 },
+    { h: 60, a1: 21, a2: 9, cls: "bw-w1", ph1: 2.1, ph2: 0.3 },
+    { h: 44, a1: 19, a2: 7, cls: "bw-w2", ph1: 4.0, ph2: 2.5 },
+    { h: 28, a1: 16, a2: 6, cls: "bw-w3", ph1: 1.3, ph2: 4.2 },
+  ];
+  p.layers.forEach((color, idx) => {
+    const pr = presets[idx];
+    html += `<div class="bw-track ${pr.cls}" style="height:${pr.h}%;background-image:${makeWave(color, 44, pr.a1, pr.a2, pr.ph1, pr.ph2, idx >= 2)}"></div>`;
+  });
+  html += `</div>`;
+  return (LAND_CACHE[key] = html);
+}
+
+function syncAppBanner(force = false) {
+  if (window.HoracleTheme && window.HoracleTheme.apply) window.HoracleTheme.apply();
+  const host = $("#app-banner");
+  if (!host) return;
+  const h = new Date().getHours();
+  if (!force && S.bannerHour === h && host.firstElementChild) return;
+  S.bannerHour = h;
+  host.innerHTML = waveBanner(h);
+}
+
+function landArt(key) {
   const photo = S.landscapes && S.landscapes[key];
-  return photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : wide ? landscape(key, 1600, 150) : landscape(key);
+  return photo ? `<img src="${esc(photo)}" alt="" loading="lazy">` : landscape(key);
 }
 function tileDest(p, up) {
   const url = appUrl(p.id);
@@ -6267,15 +6435,17 @@ VIEWS.code = async (el) => {
 };
 
 // ── Réglages (roue crantée de la barre) : apparence, variables, surveillance ─────────────────────────────────
-const THEMES = [["blanc", "Blanc", "noir sur blanc, la charte d'origine"], ["gris", "Gris", "gris anthracite, contraste doux"],
-  ["noir", "Noir", "fond noir, pour le soir"], ["auto", "Auto", "suit le réglage clair / sombre du Mac"]];
+const THEMES = [["auto", "Auto (8h–19h)", "blanc de 8h à 19h, sombre de 19h à 8h"],
+  ["blanc", "Blanc", "noir sur blanc, forcé jour et nuit"],
+  ["gris", "Gris", "gris anthracite, contraste doux"],
+  ["noir", "Noir", "fond noir, forcé jour et nuit"]];
 const START_PAGES = [["overview", "Dashboard"], ["perso/agenda", "Perso › Agenda"], ["macro/desk", "Macro › Desk"], ["macro/theses", "Macro › Thèses"], ["trading/track", "Trading › Comptes live"],
   ["investissement/capitalis", "Investissement › Capitalis"], ["perso/activity", "Perso › Productivité"]];
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch { return d; } };
 const lsSet = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* navigation privée */ } };
 
 VIEWS.general = async (el) => {
-  const theme = (window.HoracleTheme && window.HoracleTheme.get()) || "blanc";
+  const theme = (window.HoracleTheme && window.HoracleTheme.get()) || "auto";
   const start = lsGet("horacle.start", "overview");
   const ttl = +lsGet("horacle.cacheTtl", "30");
   el.innerHTML = `<div class="grid-2">
@@ -6603,7 +6773,7 @@ VIEWS.alertes = async (el) => {
   body.className = "";
   if (d.ok === false) { body.innerHTML = failed(d, "Boîte d'alertes"); return; }
   const c = d.counts || {};
-  setPageStatus([{ key: "al-rules", label: "Règles", value: "Réglages › Alertes", href: "#reglages/alertes" },
+  setPageStatus([{ key: "al-rules", label: "Règles", value: "Réglages › Alertes", href: "#reglages/alert_rules" },
     { key: "al-every", label: "Relevé", value: `toutes les ${int(d.every_s)} s` }]);
   setHtml(body, `${kpis([["Nouvelles", int(c.new), "14 derniers jours", c.new ? "warn" : ""], ["Lues", int(c.read), "à traiter ou à classer"],
       ["Traitées", int(c.done), "classées"]], "kpi-grid-3")}
@@ -6808,8 +6978,7 @@ async function render(opts = {}) {
     el.className = "";
     void el.offsetWidth;
     el.className = "view";
-    el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
-      <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p></div>
+    el.innerHTML = `<div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p></div>
       <div class="subtabs"><nav>${sec.tabs.map((x) => `<a href="#${sec.id}/${x}" class="${x === active ? "on" : ""}">${esc(PART_TITLE[x] || x)}</a>`).join("")}</nav></div>
       ${stSlot()}<div class="subtab-body" id="sec-tab-body"></div>`;
     paintStatus();
@@ -6837,8 +7006,7 @@ async function render(opts = {}) {
   el.className = "";
   void el.offsetWidth;
   el.className = "view";
-  el.innerHTML = `<div class="banner" aria-hidden="true">${landArt(sec.scene, true)}</div>
-    <div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p>
+  el.innerHTML = `<div class="page-head"><h2>${esc(sec.label)}</h2><p>${esc(sec.sub)}</p>
       ${many ? `<span class="page-jump">${sec.parts.map((x) => `<a href="#${sec.id}/${x}">${esc(PART_TITLE[x])}</a>`).join("")}</span>` : ""}</div>
     ${stSlot()}${sec.parts.map((x) => `<section class="part" id="part-${x}">${many ? `<h3 class="part-title">${esc(PART_TITLE[x])}</h3>` : ""}<div class="part-body"></div></section>`).join("")}`;
   paintStatus();
@@ -8960,6 +9128,12 @@ async function pollVpsPositions() {
 }
 
 (async () => {
+  document.addEventListener("visibilitychange", () => {
+    document.documentElement.classList.toggle("is-hidden", document.hidden);
+    if (!document.hidden) syncAppBanner();
+  });
+  syncAppBanner(true);
+  setInterval(() => syncAppBanner(), 60000);
   // horacle.js construit la barre au DOMContentLoaded (son écouteur passe avant celui-ci)
   if (document.readyState === "loading") await new Promise((r) => document.addEventListener("DOMContentLoaded", r));
   await pollEco();

@@ -46,9 +46,30 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .ho-eco .ho-status span { display: inline-flex; align-items: center; gap: 6px; }
 html[data-sec="overview"] .ho-eco .ho-status { display: none; }
 
-/* ---------- bannière et titre de page ---------- */
-.banner { height: 40px; margin: 0 -32px; overflow: hidden; border-bottom: 1px solid var(--line); }
-.banner svg, .banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+/* ---------- bannière vagues responsive (GPU compositor-only) ---------- */
+.banner { height: clamp(72px, 8.8vw, 148px); margin: 0 -32px; overflow: hidden; border-bottom: 1px solid var(--line); position: relative; contain: strict; background: var(--soft); }
+.banner img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.bw-scene { position: relative; width: 100%; height: 100%; overflow: hidden; transform: translateZ(0); }
+.bw-orb { position: absolute; width: clamp(16px, 1.8vw, 28px); height: clamp(16px, 1.8vw, 28px); border-radius: 50%; transform: translate(-50%, -50%); will-change: transform, opacity; animation: bw-orb 11s ease-in-out infinite alternate; pointer-events: none; }
+.bw-track { position: absolute; left: 0; bottom: 0; background-repeat: repeat-x; pointer-events: none; will-change: transform; }
+.bw-sky-track { bottom: auto; top: 0; height: 100%; width: calc(100% + 960px); background-size: 960px 100%; animation: bw-wave-0 74s linear infinite; }
+.bw-cloud-near { bottom: auto; top: 0; height: 100%; width: calc(100% + 760px); background-size: 760px 100%; animation: bw-wave-1-fwd 44s linear infinite; }
+.bw-stars { opacity: 0.82; animation: bw-wave-0 110s linear infinite, bw-twinkle 7s ease-in-out infinite alternate; }
+.bw-aurora { top: 0; bottom: auto; height: 85%; width: calc(100% + 760px); background-size: 760px 100%; animation: bw-wave-1 26s linear infinite; }
+.bw-w0 { width: calc(100% + 960px); background-size: 960px 100%; animation: bw-wave-0 42s linear infinite; }
+.bw-w1 { width: calc(100% + 760px); background-size: 760px 100%; animation: bw-wave-1 28s linear infinite; }
+.bw-w2 { width: calc(100% + 600px); background-size: 600px 100%; animation: bw-wave-2 19s linear infinite; }
+.bw-w3 { width: calc(100% + 480px); background-size: 480px 100%; animation: bw-wave-3 14s linear infinite; }
+.bw-glint { width: calc(100% + 600px); background-size: 600px 100%; animation: bw-wave-2 22s linear infinite; opacity: 0.7; }
+html.is-hidden .banner * { animation-play-state: paused !important; }
+@media (prefers-reduced-motion: reduce) { .banner * { animation: none !important; } }
+@keyframes bw-wave-0 { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-960px, 0, 0); } }
+@keyframes bw-wave-1 { from { transform: translate3d(-760px, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes bw-wave-1-fwd { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-760px, 0, 0); } }
+@keyframes bw-wave-2 { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(-600px, 0, 0); } }
+@keyframes bw-wave-3 { from { transform: translate3d(-480px, 0, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes bw-orb { from { transform: translate(-50%, -50%) scale(0.94); opacity: 0.85; } to { transform: translate(-50%, -50%) scale(1.06); opacity: 1; } }
+@keyframes bw-twinkle { from { opacity: 0.52; } to { opacity: 0.92; } }
 .page-head { display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; padding: 16px 0 14px; }
 .page-head h2 { font-size: 26px; font-weight: 700; margin: 0; letter-spacing: -0.02em; }
 .page-head p { margin: 0; color: var(--muted); font-size: 13px; }
@@ -543,7 +564,7 @@ a.ref:hover { border-color: var(--ink); color: var(--ink); text-decoration: none
 @media (max-width: 900px) {
   .dm-head { flex-direction: column; align-items: flex-start; } .kpi-grid-3 { grid-template-columns: 1fr; } }
 @media (max-width: 1000px) { .dg-grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; } }
-@media (max-width: 720px) { .bz-grid { grid-template-columns: 1fr; } .zc-grid, .th-grid { grid-template-columns: 1fr; } .subtabs-right { margin-left: 0; } .subtabs nav a { padding: 8px 12px; } .banner { height: 32px; } .dm-head { padding-left: 16px; padding-right: 16px; } }
+@media (max-width: 720px) { .bz-grid { grid-template-columns: 1fr; } .zc-grid, .th-grid { grid-template-columns: 1fr; } .subtabs-right { margin-left: 0; } .subtabs nav a { padding: 8px 12px; } .banner { height: 68px; } .dm-head { padding-left: 16px; padding-right: 16px; } }
 
 /* ── daily macro v2 : synthèse → marchés → taux → corrélations → lecture → agenda ───────────────────────── */
 .ho-tip { position: fixed; z-index: 9999; display: none; max-width: 340px; pointer-events: none; background: var(--ink); color: var(--on-ink);
@@ -1207,7 +1228,7 @@ html[data-ho-theme="gris"] img, html[data-ho-theme="noir"] img { opacity: 0.92; 
 .tp-fold[open] > summary::before { content: "−"; }
 .tp-fold-body { padding: 4px 0 18px; }
 @media (max-width: 1100px) { .tp-block { grid-template-columns: 1fr; } .tp-left { border-right: 0; border-bottom: 1px solid var(--rule2); } }
-html[data-ho-theme="gris"] .banner, html[data-ho-theme="noir"] .banner { filter: brightness(0.55) saturate(0.7); }
+html[data-ho-theme="gris"] .banner, html[data-ho-theme="noir"] .banner { filter: brightness(0.78) saturate(0.88); }
 html[data-ho-theme="gris"] .tile-shot.land, html[data-ho-theme="noir"] .tile-shot.land { filter: brightness(0.6) saturate(0.7); }
 
 /* ── Veille temps réel : fil d'annonces et calendrier ─────────────────────────────────────────────── */
