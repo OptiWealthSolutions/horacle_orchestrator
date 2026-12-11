@@ -6,14 +6,15 @@ marqués **(proposition)** sont une recommandation à confirmer.
 
 ## 1. Objet, autorité et périmètre
 
-### 1.1 Trois documents, et aucun autre
+### 1.1 Deux documents, et aucun autre
 
-La doctrine d'Horacle Capital tient en trois documents :
+La doctrine d'Horacle Capital tient en deux documents. La doctrine de trading a été supprimée le 11 décembre
+2026 (décision de Léo) : elle sera réécrite ; d'ici là, aucune règle de trading n'est en vigueur et le compte FX
+n'applique que les limites de risque du §5.
 
 | Document | Objet |
 |---|---|
 | Doctrine générale (ce document) | Périmètre, objectifs, règles de risque, gouvernance et discipline communes à tous les comptes |
-| Doctrine de trading | Comment nous analysons et interprétons la macroéconomie et les marchés, et comment une analyse devient un trade ; validation des stratégies systématiques |
 | Doctrine d'investissement | Les comptes IBKR : construction du portefeuille, sélection et valorisation des entreprises, taille, entrée, sortie, suivi |
 
 Règles d'autorité :
@@ -23,7 +24,7 @@ Règles d'autorité :
 - **G-3.** Aucun autre document ne contient de règle de décision. Les autres fichiers (runbooks, documentation
   d'API, fiches techniques) disent comment exécuter une procédure, jamais quoi décider. Un document qui contredit
   la doctrine est obsolète, quel que soit son dépôt.
-- **G-4.** Un agent (Claude, Gemini, Codex ou autre) lit les trois documents et ne cherche pas de règle ailleurs. Si
+- **G-4.** Un agent (Claude, Gemini, Codex ou autre) lit les deux documents et ne cherche pas de règle ailleurs. Si
   la doctrine ne tranche pas une question, il la pose à Léo et ne comble pas le vide par un autre fichier.
 
 ### 1.2 Comptes couverts
@@ -32,8 +33,8 @@ Règles d'autorité :
 |---|---|---|---|
 | IBKR M | Capital propre, long terme | environ 30 000 € sur deux comptes **(à confirmer)** | Investissement |
 | IBKR C | Capital propre, long terme, mêmes positions que M | environ 7 500 € **(à confirmer)** | Investissement |
-| Compte FX | Capital propre, macro discrétionnaire et stratégies systématiques | 8 200 € au 30 novembre 2026 | Trading |
-| Comptes prop firm | Capital de la firme ; frais de challenge et capital propre engagés | comptes de 100 000 et 200 000 $ | Trading (systématique) |
+| Compte FX | Capital propre, macro discrétionnaire et stratégies systématiques | 8 200 € au 30 novembre 2026 | Aucune (en réécriture) ; limites du §5 |
+| Comptes prop firm | Capital de la firme ; frais de challenge et capital propre engagés | comptes de 100 000 et 200 000 $ | Aucune (en réécriture) ; limites du §5 |
 
 Les comptes IBKR M et C portent les mêmes positions : ils sont gérés comme un seul portefeuille, en proportion de
 leur capital.
@@ -88,9 +89,9 @@ l'ambition ce qu'elle vise si tout fonctionne.
 
 | Compte | Limites | Source détaillée |
 |---|---|---|
-| Compte FX | 1 % du capital au stop par trade ; 3 % de risque ouvert au plus ; 3 positions au plus ; à −10 % du capital de départ du plan, taille divisée par deux ; arrêt complet à −20 % **(proposition)** | Doctrine de trading |
+| Compte FX | 1 % du capital au stop par trade ; 3 % de risque ouvert au plus ; 3 positions au plus ; à −10 % du capital de départ du plan, taille divisée par deux ; arrêt complet à −20 % **(proposition)** | §5.5 |
 | IBKR | Ligne plafonnée au plus petit de 5 % du portefeuille et de 2 % ÷ CVaR 95 % à un an ; secteur plafonné à 10 % des satellites ; pire chute tolérée −25 % dans le mauvais cas sur dix | Doctrine d'investissement |
-| Prop firm | Les règles de la firme, avec une marge interne plus stricte **(à fixer par compte)** ; après l'échec d'un challenge, pas de nouveau challenge avant 90 jours | Doctrine de trading |
+| Prop firm | Les règles de la firme, avec une marge interne plus stricte **(à fixer par compte)** ; après l'échec d'un challenge, pas de nouveau challenge avant 90 jours | §5.1 |
 
 ### 5.2 Seuil global
 
@@ -111,7 +112,25 @@ l'ambition ce qu'elle vise si tout fonctionne.
 
 - **G-10.** Une décision qui dépend d'une donnée périmée est bloquée tant que la garde de fraîcheur la signale.
 - **G-11.** Une stratégie systématique dont le moteur Edge signale l'usure (« érosion » ou « épuisé ») est revue
-  avant toute nouvelle allocation ; la conduite détaillée relève de la doctrine de trading.
+  avant toute nouvelle allocation.
+
+### 5.5 Paramètres du desk (compte FX)
+
+Le desk de l'orchestrateur lit ce bloc ; il porte les seules limites qui bloquent une position (la taille et le
+risque, jamais l'idée).
+
+```toml
+version = "general-0.3"
+capital_eur = 8200
+risque_par_trade_pct = 1.0
+risque_ouvert_max_pct = 3.0
+positions_max = 3
+tp1_part_pct = 50
+time_stop_j = 20
+disjoncteur_dd_pct = 10
+arret_dd_pct = 20
+fraicheur_max_h = 26
+```
 
 ## 6. Gouvernance
 
@@ -121,10 +140,11 @@ l'ambition ce qu'elle vise si tout fonctionne.
 |---|---|---|
 | Décideur | Léo | Décide seul de toute position, de tout transfert et de tout changement de règle |
 | Analyste | Un agent | Rédige l'analyse ou la note selon la doctrine spécialisée ; peut conclure « pas de thèse » |
-| Contradicteur | Un agent distinct de l'analyste | Vérifie chaque chiffre et dit quel maillon il croit faux ; en trading il ne note ni ne bloque (doctrine de trading T-29), en investissement il suit sa doctrine |
+| Contradicteur | Un agent distinct de l'analyste | Vérifie chaque chiffre et dit quel maillon il croit faux ; en trading il ne note ni ne bloque, en investissement il suit sa doctrine |
 | Contrôles automatiques | Garde de fraîcheur, moteur Edge | Bloquent ou signalent, sans décider |
 
-Le rôle d'Analyste est tenu par les agents de `agents/` (index `agents/README.md`) que nomme chaque doctrine spécialisée (`DOCTRINE_TRADING.md` §10, `DOCTRINE_INVESTISSEMENT.md` §19), sans jamais déroger aux règles `G-3` et `G-4`.
+Le rôle d'Analyste est tenu par les agents de `agents/` (tableau : `instructions.md` §2 ter), sans jamais déroger aux règles
+`G-3` et `G-4`.
 
 ### 6.2 Changer une règle
 
@@ -154,18 +174,19 @@ ceux gardés comme procédure technique, sans règle de décision :
 
 | Dépôt | Document | Sort |
 |---|---|---|
-| Horacle Hub | `read_me_before_thesis.md` | À supprimer (session dédiée au Hub) |
-| Horacle Hub | `prompts/macro_research_agent_system_prompt.md` | Fusionné dans la doctrine de trading ; à supprimer (session dédiée au Hub) |
-| Horacle Hub | `templates/reporting/DAILY_INSTRUCTIONS.md`, `WEEKLY_INSTRUCTIONS.md` | Fusionnés ; à supprimer (session dédiée au Hub) |
+| Horacle Hub | `read_me_before_thesis.md` | Supprimé le 2026-12-11 |
+| Horacle Hub | `prompts/macro_research_agent_system_prompt.md` | Supprimé le 2026-12-11 |
+| Horacle Hub | `templates/reporting/` (instructions et gabarits de rapports) | Supprimés le 2026-12-11 |
 | Orchestrateur | `docs/DOCTRINE_ANALYSE.md`, `docs/PLAN_TRADING.md`, `docs/GUIDE_LECTURE_MACRO.md` | Fusionnés dans la doctrine de trading, puis supprimés |
-| Orchestrateur | `docs/RUNBOOK_MACRO.md`, `docs/VEILLE_ENTREPRISES.md` | Gardés comme procédures, sans règle de décision |
+| Orchestrateur | `docs/DOCTRINE_TRADING.md`, `docs/RUNBOOK_MACRO.md` | Supprimés le 2026-12-11 : les règles de trading seront réécrites |
+| Orchestrateur | `docs/VEILLE_ENTREPRISES.md` | Gardé comme procédure, sans règle de décision |
 | Orchestrateur | `docs/DOCTRINE_INVEST.md` | Fusionné dans la doctrine d'investissement, puis supprimé |
 | Capitalis | `socle_regimes/STRATEGIE_SPEC.md`, `socle_regimes/WORKFLOW_STOCK_PICKING.md` | Règles fusionnées dans la doctrine d'investissement ; à retirer (session dédiée à Capitalis) |
 | Capitalis | `docs/GUIDE_ANALYSE_QUALITATIVE.md`, `docs/CONSIGNES_RECHERCHE_QUALI_2026-10-29.md`, `docs/POLITIQUE_CHANGE_2026-10-29.md` | Fusionnés ; à retirer (session dédiée à Capitalis) |
 | Capitalis | `docs/SCREENING_CRITERIA_RISK_PROFILES.md` | À retirer (session dédiée à Capitalis) |
 
 Les deux pages de l'orchestrateur qui lisaient des documents de cette liste sont repointées : le Desk lit ses
-paramètres dans le bloc toml de la doctrine de trading, la page Doctrine lit la doctrine d'investissement. Le code du Socle (Capitalis) lit ses seuils dans `config.yaml`, qui reste la source des
+paramètres dans le bloc toml du §5.5, la page Doctrine lit la doctrine d'investissement. Le code du Socle (Capitalis) lit ses seuils dans `config.yaml`, qui reste la source des
 paramètres chiffrés et doit concorder avec la doctrine d'investissement.
 
 ## 8. Points ouverts
@@ -175,13 +196,14 @@ paramètres chiffrés et doit concorder avec la doctrine d'investissement.
 3. Critères d'échec du compte FX et des comptes prop firm (G-16).
 4. Capital exact des comptes IBKR (§1.2).
 5. Confirmation des principes P2, P4, P6, P7 et P8 comme communs (§2).
-6. Études engagées, dont les résultats entreront dans les doctrines spécialisées : seuil de bruit de l'Edge Finder
-   (Hub), moment d'entrée après une baisse du Nasdaq (littérature), règle de couverture de change (étude du
-   29 octobre 2026).
+6. Réécriture de la doctrine de trading (semaine du 14 décembre 2026).
+7. Études engagées : moment d'entrée après une baisse du Nasdaq (littérature), règle de couverture de change (étude
+   du 29 octobre 2026).
 
 ## Historique
 
 | Version | Date | Changement |
 |---|---|---|
+| 0.3 | 2026-12-11 | Doctrine de trading supprimée (à réécrire) ; paramètres du desk déplacés au §5.5 |
 | 0.2 | 2026-12-07 | Précision en `§6.1` sur la répartition du rôle d'Analyste entre les agents spécialisés de `agents/` (routage `instructions.md`, `DOCTRINE_TRADING.md §21`, `DOCTRINE_INVESTISSEMENT.md §19`) |
 | 0.1 | 2026-12-05 | Projet tiré des deux tours du questionnaire et des documents existants |

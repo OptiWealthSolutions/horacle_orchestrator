@@ -127,7 +127,7 @@ _PROJECT_TEXT_RULES: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     ("orchestrator", "Orchestrator", ("horacle orchestrator", "horacle_orchestrator", "comptes live", "suivi brave")),
     ("proplab", "PropFirm Lab", ("propfirm", "proplab", "prop firm", "ftmo", "nq_algovibes")),
     ("thanos", "Thanos", ("thanos", "algovibes", "backtest", "vectorbt", "sharpe", "omega")),
-    ("hub", "Horacle Hub", ("horacle hub", "horacle-hub", "edge finder", "elsm", "models-macro")),
+    ("hub", "Horacle Hub", ("horacle hub", "horacle-hub", "tendance", "models-macro")),
     ("research", "Research Platform", ("research platform", "research-platform", "arxiv", "central bank", "fomc")),
     ("capitalis", "Capitalis", ("capitalis", "ibkr", "socle", "10-k", "annual report", "roic", "ebitda")),
     ("apply", "Apply Tracker", ("apply tracker", "apply_tracker", "candidature", "internship", "cover letter")),

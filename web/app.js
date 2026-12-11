@@ -1434,7 +1434,7 @@ VIEWS.fonds_propres = async (el, { refresh = false } = {}) => {
 };
 
 const BIAS_CLS = (b) => /bull|buy|long|hauss|achat/i.test(b || "") ? "pos" : /bear|sell|short|baiss|vente/i.test(b || "") ? "neg" : "";
-const HUB_NAMES = { edge_finder: "Edge Finder", elsm: "ELSM", monetary_zones: "Zones monétaires" };
+const HUB_NAMES = { monetary_zones: "Zones monétaires" };
 const signed = (v, d = 1) => (v == null ? "—" : `${v > 0 ? "+" : ""}${num(v, d)}`);
 
 // ── texte du daily macro : markdown léger du Hub (gras, italique, `chiffres`, [RP-…], listes) ──────────────
@@ -1575,12 +1575,12 @@ function zonesCompare(zones) {
 // ── vue Macro ──────────────────────────────────────────────────────────────────────────────────────────────
 function macroStamp(d) {
   const g = d.digest || {};
-  return JSON.stringify([g.date, (g.available_dates || [])[0], g.title, g.generated_utc, (d.zones || {}).as_of, (d.elsm || {}).asof,
+  return JSON.stringify([g.date, (g.available_dates || [])[0], g.title, g.generated_utc, (d.zones || {}).as_of, (d.trend || {}).asof,
     (d.models || []).map((m) => m.computed_at), ((d.theses || {}).theses || []).map((t) => `${t.id}:${t.status}:${t.updated_at || ""}`)]);
 }
 
-// Composantes du score Edge Finder (clés du Hub → libellés)
-const EF_DRIVER = { trend: "Tendance", seas: "Saisonnalité", cot: "COT", crowd: "Foule", gdp: "PIB", growth_surp: "Surprise croiss.",
+// Piliers de la Tendance du Hub (clés → libellés)
+const EF_DRIVER = { macro: "Macro", pos: "Positionnement", risk: "Régime de risque", flow: "Flux", trend: "Tendance", seas: "Saisonnalité", cot: "COT", crowd: "Foule", gdp: "PIB", growth_surp: "Surprise croiss.",
   cpi: "CPI", inf_surp: "Surprise infl.", jobs: "Emploi", m1_rev: "Révision M1", cb_signal: "Banque centrale", carry: "Carry",
   yield_slope: "Pente des taux", fx_factor: "Facteur FX", ml_signal: "ML", fair_value: "Juste valeur", decote_21j: "Décote 21 j",
   pos_cftc: "Position CFTC", mom: "Momentum", regime: "Régime", fincond: "Cond. financières", liquidite: "Liquidité",
@@ -1601,39 +1601,16 @@ const MACRO_HIDDEN = { hubdaily: "analyses", daily: "analyses", weekly: "analyse
 // anciennes adresses de l'onglet Recherche (#recherche/veille…) et du Desk, passé dans Trading
 const MACRO_LEGACY = { veille: "news", alertes: "news", scoreboard: "theses" };
 
-function efTable(ef) {
-  const head = ["Actif", "Biais", ">Score", ">Δ 1 j", ">Δ 1 sem.", "Moteurs du score", ">Mom. 20 j", ">Vol. an.", ">Carry", "Taille", ">HRP", "Prochain événement", ">Conv."];
-  return table(head, ef.board.map((x) => {
-    const ev = x.event || {};
-    const drv = (x.drivers || []).map(([k, v]) => `<span class="drv"><i>${esc(EF_DRIVER[k] || k)}</i>${sgn(v)}</span>`).join("");
-    const evTxt = ev.next_event ? `<span class="${EV_CLS[ev.level] || ""}">${esc(ev.next_event)}</span> <span class="muted">${esc(ev.next_zone || "")} · ${num(ev.next_hours, 0)} h</span>` : `<span class="faint">—</span>`;
-    return `<tr>
-      <td class="nowrap"><b>${esc(x.symbol)}</b>${x.validated ? ` <span class="badge ink" title="setup validé par le Hub">validé</span>` : ""}<div class="meta">${esc(EF_CLASS[x.asset_class] || x.asset_class || x.kind || "")}</div></td>
-      <td><span class="bias ${BIAS_CLS(x.bias)}">${esc(x.bias)}</span>${x.score_impulse && x.score_impulse !== "Stable" ? `<div class="meta">${esc(x.score_impulse)}</div>` : ""}</td>
-      <td class="r ${sign(x.score)}"><b>${int(x.score)}</b></td><td class="r">${delta(x.score_delta_1d)}</td><td class="r">${delta(x.score_delta_1w)}</td>
-      <td><div class="drvs">${drv || '<span class="faint">—</span>'}</div></td>
-      <td class="r nowrap ${sign(x.mom20)}">${num(x.mom20, 1)} %</td><td class="r nowrap">${x.vol_ann != null ? `${num(x.vol_ann, 1)} %` : "—"}</td>
-      <td class="r">${x.carry != null ? sgn(x.carry) : "—"}</td>
-      <td class="nowrap">${esc(x.size || "—")}<div class="meta">${esc(x.vol_regime || "")}</div></td>
-      <td class="r nowrap">${x.hrp_weight_pct ? `${num(x.hrp_weight_pct, 0)} %` : "—"}</td>
-      <td class="nowrap">${evTxt}</td><td class="r muted">${int(x.convergence)}/${int(x.conv_total)}</td></tr>`;
-  }));
-}
-
-function elsmRanks(el2) {
-  return table(["Rang", "Zone", ">Score", ...ELSM_PIL.map((p) => `>${p}`), ">Δ 5 j", ">Δ 1 mois", ">Δ rang 1 m."], el2.ranks.map((x) => `<tr>
-    <td class="r">${int(x.Rank)}</td><td><b>${esc(x.zone)}</b></td><td class="r ${sign(x.Score)}"><b>${num(x.Score)}</b></td>
-    ${ELSM_PIL.map((p) => `<td class="r">${x[p] == null ? "—" : sgn(x[p])}</td>`).join("")}
-    <td class="r">${sgn(x.d5)}</td><td class="r">${sgn(x.Score_d1m)}</td><td class="r">${x.Rank_d1m ? (x.Rank_d1m > 0 ? "+" : "") + int(x.Rank_d1m) : "—"}</td></tr>`));
-}
-
-function elsmPairs(el2) {
-  return table(["Paire", ">Score", ...ELSM_PIL.map((p) => `>${p}`), "Pilier dominant", ">Seuil q50", ">Score / seuil", ">Rang 1 an", "Signal", ">Δ 5 j", ">Δ 21 j", ">Précision 21 j"], el2.pairs.map((x) => `<tr>
-    <td class="nowrap"><b>${esc(x.pair)}</b>${x.wf_top5 ? ` <span class="badge ink">WF top 5</span>` : ""}</td><td class="r ${sign(x.score)}"><b>${num(x.score)}</b></td>
-    ${ELSM_PIL.map((p) => `<td class="r">${x[p] == null ? '<span class="faint">—</span>' : sgn(x[p])}</td>`).join("")}
-    <td>${esc(x.top_pillar || "—")}</td><td class="r">${num(x.q50)}</td><td class="r">${num(x.ratio_q50)}</td>
-    <td class="r">${num(x.pct_rank_252, 0)} %</td><td>${SIG(x.sig_now_q50)}</td><td class="r">${sgn(x.d5)}</td><td class="r">${sgn(x.d21)}</td>
-    <td class="r">${x.acc_21j != null ? `${num(x.acc_21j, 1)} %` : "—"}</td></tr>`), "Aucune paire validée.");
+const TR_CLASS = { fx: "FX", index: "Indice", indices: "Indice", commodity: "Matière", commodities: "Matière", rates: "Taux", crypto: "Crypto" };
+// Tendance du Hub : score global −100..+100 et ses quatre piliers, valeurs telles quelles (bande neutre ±20)
+function trendTable(tr) {
+  const pil = (tr.pillars || []).map((p) => [p.id, p.label]);
+  return table(["Actif", "Lecture", ">Global", ">Δ 5 j", ...pil.map(([, l]) => `>${l}`), "Quadrant", ">Accords"], (tr.rows || []).map((x) => `<tr>
+    <td class="nowrap"><b>${esc(x.symbol)}</b><div class="meta">${esc(x.name || "")} · ${esc(TR_CLASS[x.cls] || x.cls || "")}</div></td>
+    <td><span class="bias ${BIAS_CLS(x.verdict)}">${esc(x.verdict || "—")}</span></td>
+    <td class="r ${sign(x.global)}"><b>${signed(x.global, 0)}</b></td><td class="r">${sgn(x.d5, 1)}</td>
+    ${pil.map(([id]) => `<td class="r">${x.pillars?.[id] == null ? '<span class="faint">—</span>' : sgn(x.pillars[id], 0)}</td>`).join("")}
+    <td>${esc(x.quadrant || "—")}</td><td class="r muted">${x.n_agree == null ? "—" : `${int(x.n_agree)}/4`}</td></tr>`), "Tendance indisponible.");
 }
 
 // ── Daily macro : structure d'analyse (synthèse → marchés → taux → corrélations → lecture → agenda) ─────────
@@ -1935,7 +1912,7 @@ function bindDaily(root, g) {
   });
 }
 
-// ── Desk macro : la doctrine de trading (docs/DOCTRINE_TRADING.md, partie C) appliqué aux données du jour ────────────────────
+// ── Desk macro : les limites de risque (doctrine générale §5.5) appliquées aux données du jour ────────────────────
 // Six étapes : analyse → thèses → niveaux et checklist → exécution (journal) → suivi → clôture.
 const fmtH = (h) => (h == null ? "—" : h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : `${num(h, h < 10 ? 1 : 0)} h`);
 const ageTxt = (h) => (h == null ? "date absente" : h < 1 / 60 ? "à l'instant" : h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${num(h, h < 10 ? 1 : 0)} h` : `${Math.round(h / 24)} j`);
@@ -1979,7 +1956,7 @@ function candTable(d) {
       <td><div class="drvs">${(x.drivers || []).map(([k, v]) => `<span class="drv"><i>${esc(EF_DRIVER[k] || k)}</i>${sgn(v)}</span>`).join("") || '<span class="faint">—</span>'}</div></td>
       <td class="nowrap">${ev.next_event ? `<span class="${EV_CLS[ev.level] || ""}">${esc(ev.next_event)}</span> <span class="muted">${esc(ev.next_zone || "")} · ${fmtH(ev.next_hours)}</span>` : '<span class="faint">—</span>'}</td>
       <td class="nowrap">${x.is_open ? `<span class="badge ink">ouverte</span>` : x.has_thesis ? `<span class="badge">thèse</span>` : `<span class="faint">à analyser</span>`}</td></tr>`;
-  }), `Aucune paire FX à |score| ≥ ${num(d.plan.score_min, 0)} aujourd'hui.`);
+  }), "Aucune paire FX notée aujourd'hui.");
 }
 
 function agendaList(evs) {
@@ -2136,8 +2113,8 @@ function deskHtml(d) {
         ${d.theses.length ? `<div class="dk-th-grid">${d.theses.map((t) => thesisDesk(t, d)).join("")}</div>` : `<div class="empty">Aucune thèse : elles naissent des analyses ex ante (décision PRENDRE ou ATTENDRE avec niveaux, <a href="#macro/analyses">vue Analyses</a>).</div>`}
         <div class="dk-sec"><h3>Positions ouvertes</h3><span class="muted">${int(d.positions.length)}/${int(d.plan.positions_max)} · R sur le stop initial · stop au prix d'entrée après l'objectif 1</span></div>
         ${d.positions.length ? card("Positions", positionsTable(d)) : `<div class="empty">Aucune position ouverte.</div>`}
-        <div class="dk-sec"><h3>Candidats</h3><span class="muted">paires FX à |score Edge Finder| ≥ ${num(d.plan.score_min, 0)} · ${int(d.n_candidates)} aujourd'hui · régime ${esc(d.regime || "—")}</span></div>
-        ${card("Edge Finder", candTable(d), { tag: "tel quel" })}
+        <div class="dk-sec"><h3>Candidats</h3><span class="muted">paires FX classées par |Tendance| · ${int(d.n_candidates)} aujourd'hui · régime ${esc(d.regime || "—")}</span></div>
+        ${card("Tendance (Hub)", candTable(d), { tag: "−100..+100 · tel quel" })}
       </div>
       ${deskRailHtml()}
     </div>
@@ -2152,10 +2129,10 @@ function deskHtml(d) {
         <div class="tp-fold-body">${card("Trades clos", journalBlock(d))}${card("Mesure live", liveQuality(d), { tag: "thèses closes et journal de ce compte" })}</div></details>
       <details class="tp-fold"><summary><b>Modèles × Faits par zone (D4)</b><span class="muted">consensus Hub face aux derniers indicateurs Research (14 j)</span></summary>
         <div class="tp-fold-body" id="dk-unified"><div class="skeleton">Chargement de la vue unifiée…</div></div></details>
-      <details class="tp-fold"><summary><b>Modèles détaillés</b><span class="muted">scoreboard complet des zones, Edge Finder, ELSM</span></summary>
+      <details class="tp-fold"><summary><b>Modèles détaillés</b><span class="muted">scoreboard des zones, Tendance</span></summary>
         <div class="tp-fold-body"><a class="btn btn-ghost btn-sm" href="#macro/modeles">Ouvrir les modèles du Hub</a></div></details>
     </div>
-    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">docs/DOCTRINE_TRADING.md</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}
+    <div class="muted dk-plan">Plan v${esc(d.plan.version)} · <a href="/api/desk/plan" target="_blank" rel="noopener">doctrine générale §5.5</a> · modifié ${d.plan_mtime ? ago(d.plan_mtime) : "—"}
       · doctrine générale docs/DOCTRINE_GENERALE.md</div>`;
 }
 
@@ -2273,7 +2250,7 @@ async function deskView(el, nav) {
 }
 
 
-// ── mémoire des analyses (doctrine §11) : ce que les LLM ont conclu, jour après jour ─────────────────────────
+// ── mémoire des analyses : ce que les LLM ont conclu, jour après jour ─────────────────────────
 const AN_DEC = { PRENDRE: ["prendre", "pos"], ATTENDRE: ["attendre", "warn"], NE_PAS_PRENDRE: ["ne pas prendre", "neg"], PAS_DE_THESE: ["pas de thèse", ""],
   OUVERTE: ["ouverte", "ink"], CLOSE: ["close", ""] };
 const AN_KIND = { daily: "daily", weekly: "weekly", these: "thèse", revue: "revue", these_macro: "thèse macro" };
@@ -2349,7 +2326,7 @@ function anDetail(r) {
     <div class="th-levels dk-levels">
       <div><span>Solde</span><b class="${sign(a.balance)}">${a.balance == null ? "—" : signed(a.balance, 1)}</b><i>${a.veto ? "veto présent" : `${sum("POUR")} pour · ${sum("CONTRE")} contre`}</i></div>
       <div><span>Note</span><b>${a.grade == null ? "—" : `${int(a.grade)}/100`}</b><i>seuil 70</i></div>
-      <div><span>Edge Finder</span><b class="${sign(a.ef_score)}">${a.ef_score == null ? "—" : signed(a.ef_score, 0)}</b><i>à l'enregistrement</i></div>
+      <div><span>Tendance</span><b class="${sign(a.ef_score)}">${a.ef_score == null ? "—" : signed(a.ef_score, 0)}</b><i>à l'enregistrement</i></div>
       <div><span>Cours</span><b>${px(a.price)}</b><i>${esc(a.price_asof || "")}</i></div>
       <div><span>Depuis</span><b class="${sign(a.move_pct)}">${a.move_pct == null ? "—" : `${signed(a.move_pct, 2)} %`}</b><i>${a.price_now != null ? `cours ${px(a.price_now, a.price)}` : ""}</i></div>
       <div><span>Horizon</span><b>${esc(a.horizon_date || "—")}</b><i>${esc(a.regime || "")}</i></div>
@@ -2467,7 +2444,7 @@ async function macroNoteView(el, nav, kind, selId) {
   body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
 }
 
-// ── thèses macro (doctrine §15) : la macro avant le ticker ; une question, une mesure, une invalidation ──────
+// ── thèses macro : la macro avant le ticker ; une question, une mesure, une invalidation ──────
 const MT_STATUS = { ouverte: ["ouverte", "ink"], close: ["close", ""], "écartée": ["écartée", ""] };
 const MT_OUTCOME = { "gagnée": ["gagnée", "pos"], perdue: ["perdue", "neg"], "non concluante": ["non concluante", ""] };
 const mtStatus = (m) => (m.status === "close" && m.outcome
@@ -2544,7 +2521,7 @@ function mtDetail(d) {
     ${(d.linked || []).length ? `<h4 class="an-h an-h3">Analyses par ticker qui l'expriment</h4>${anList(d.linked, null)}` : ""}
     ${t.body_md ? `<h4 class="an-h an-h3">Dernière analyse complète</h4><div class="an-body">${mdDoc(t.body_md)}</div>` : ""}
     ${(t.sources || []).length ? `<h4 class="an-h an-h3">Sources</h4><ol class="an-src">${t.sources.map((x) => `<li>${link(x.url, mdInline(x.title || x.url || "—"))} <span class="muted">${esc([x.origin, x.date].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>` : ""}
-    <div class="dk-th-foot"><span class="muted">dernière entrée ${esc(anTime(t.created_at))} · ${esc([t.model, t.agent].filter(Boolean).join(" · ") || "modèle non précisé")} · doctrine §15</span></div>
+    <div class="dk-th-foot"><span class="muted">dernière entrée ${esc(anTime(t.created_at))} · ${esc([t.model, t.agent].filter(Boolean).join(" · ") || "modèle non précisé")}</span></div>
   </article>`;
 }
 
@@ -2556,7 +2533,7 @@ async function macroThesesView(el, nav, sel) {
   const rows = reg.theses || [], c = reg.counts || {};
   const open = rows.filter((t) => (t.macro || {}).status === "ouverte"), done = rows.filter((t) => !open.includes(t));
   const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
-  const right = `<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine §15</a>`;
+  const right = `<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine générale</a>`;
   const bind = () => {
     body.querySelectorAll(".mt-card, .an-row, .tp-row[data-href]").forEach((x) => x.addEventListener("click", (e) => {
       if (!e.target.closest("a, button") && x.dataset.href) location.hash = x.dataset.href; })); // un lien dans la ligne garde sa cible
@@ -2568,17 +2545,17 @@ async function macroThesesView(el, nav, sel) {
   return thesesBoard(body, nav, right, rows, bind);
 }
 
-// ── vue unique des thèses : macro → classes → tickers, classées (doctrine §16) ─────────────────────────────
+// ── vue unique des thèses : macro → classes → tickers, classées ─────────────────────────────
 const TB_STAGE = { PRENDRE: "pos", ATTENDRE: "warn", A_ANALYSER: "ink", A_REVOIR: "warn", ECARTEE: "" };
 const tbRead = (ok, label, title) => `<span class="rd ${ok === true ? "yes" : ok === false ? "no" : ""}" title="${esc(title)}">${label}</span>`;
 function tbReads(r, sig) {
   const macro = r.macro.length ? [...new Set(r.macro.map((m) => m.via))].join(", ") : "";
   return `<div class="rds">${tbRead(r.reads.macro, "macro", macro ? `thèse macro via ${macro}` : "aucune thèse macro ne l'exprime")}
-    ${tbRead(null, `EF ${r.ef_score == null ? "—" : signed(r.ef_score, 0)}`, `Edge Finder v2.1 (${sig.edge_finder_asof || "date inconnue"}) : biais relatif à 21 jours, seul modèle à l'edge mesuré (Sharpe 0,82, t ≈ 3 avec coûts). Information, ni veto ni seuil.`)}</div>`;
+    ${tbRead(null, `Tendance ${r.ef_score == null ? "—" : signed(r.ef_score, 0)}`, `Tendance du Hub (${sig.trend_asof || "date inconnue"}) : score global −100..+100, quatre piliers, bande neutre ±20. Information, ni veto ni seuil.`)}</div>`;
 }
 const tbHref = (r) => (r.analysis ? `#macro/analyses/${int(r.analysis.id)}` : r.macro.length ? `#macro/theses/${encodeURIComponent(r.macro[0].subject)}` : "");
 function tbTable(rows, sig) {
-  return table(["Rang", "Ticker", "Étape", "Lectures (macro · Edge Finder · foule)", ">Accords", ">Note", "Vient de", ">Depuis"], rows.map((r) => {
+  return table(["Rang", "Ticker", "Étape", "Lectures (macro · Tendance · foule)", ">Accords", ">Note", "Vient de", ">Depuis"], rows.map((r) => {
     const a = r.analysis || {}, h = tbHref(r);
     const from = [...new Set(r.macro.map((m) => m.subject))].map((x) => `<a href="#macro/theses/${encodeURIComponent(x)}">${esc(x)}</a>`);
     const via = [...new Set(r.macro.map((m) => m.via).filter((v) => v.includes("/")))];
@@ -2603,7 +2580,7 @@ function tbExpressions(t, rows) {
 const TB_HOWTO = [
   ["1", "La question", "Une thèse macro pose une question fermée et datée sur l'économie ou une banque centrale, avec une mesure suivie et ce qui l'invaliderait."],
   ["2", "Les expressions", "Chaque thèse macro dit par quels tickers elle passerait : un ticker, ou une classe (EUR/XXX = l'euro contre toutes les devises)."],
-  ["3", "Le classement", "Une ligne par ticker : étape d'abord, puis accords moins désaccords entre la thèse macro, l'Edge Finder et la foule."],
+  ["3", "Le classement", "Une ligne par ticker : étape d'abord, puis accords moins désaccords entre la thèse macro, la Tendance et la foule."],
   ["4", "Le desk", "Seule une analyse par ticker « prendre », notée 75 ou plus par le contradicteur, avec des niveaux, entre au desk."],
 ];
 
@@ -2684,7 +2661,7 @@ async function thesesBoard(body, nav, right, macroRows, bind) {
   const fold = (title, sub, inner) => `<details class="tp-fold"><summary><b>${esc(title)}</b><span class="muted">${sub}</span></summary><div class="tp-fold-body">${inner}</div></details>`;
   body.innerHTML = `${nav(`${right} <a class="muted" href="#macro/fil">fil des analyses</a>`)}<div class="subtab-body thx">
     ${b.ok === false ? failed(b, "Thèses") : ""}
-    ${Object.entries(err).filter(([k]) => k !== "retail").map(([k, v]) => `<div class="note note-warn">${esc({ edge_finder: "Edge Finder", hub_theses: "Thèses du Hub" }[k] || k)} indisponible : ${esc(v)}.</div>`).join("")}
+    ${Object.entries(err).filter(([k]) => k !== "retail").map(([k, v]) => `<div class="note note-warn">${esc({ trend: "Tendance", hub_theses: "Thèses du Hub" }[k] || k)} indisponible : ${esc(v)}.</div>`).join("")}
     ${due.length ? card("À trancher aujourd'hui", anWatchTable(due.slice(0, 5)) + (due.length > 5
         ? `<details class="tp-fold"><summary><b>${int(due.length - 5)} autres</b><span class="muted">les plus anciens d'abord</span></summary><div class="tp-fold-body">${anWatchTable(due.slice(5))}</div></details>` : ""), { tag: `${int(due.length)} point${due.length > 1 ? "s" : ""} arrivé${due.length > 1 ? "s" : ""} à échéance · confirmé, infirmé ou caduc` }) : ""}
     ${open.length ? open.map((t) => tbMacroBlock(t, rows, sig, maps)).join("") : `<div class="card"><div class="empty">Aucune thèse macro ouverte. Une idée tracée dans
@@ -2740,7 +2717,7 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
     if (!d.ok) { body.outerHTML = `<div id="v-body">${failed(d, "Horacle Hub")}${servicesCard("hub")}</div>`; paintServices(); return; }
     S.hubLast = d;
     S.refOrder = {};
-    const g = d.digest || {}, ef = d.edge_finder, el2 = d.elsm, z = d.zones;
+    const g = d.digest || {}, tr = d.trend, z = d.zones;
     const status = (m) => `<span class="badge ${m.status === "ready" ? "ink" : m.status === "computing" ? "warn" : "neg"}">${esc(HUB_NAMES[m.id] || m.id)} · ${esc({ ready: "prêt", computing: "calcul…", error: "erreur" }[m.status] || m.status || "?")}${m.cache_age_hours != null ? ` · ${num(m.cache_age_hours, 1)} h` : ""}</span>`;
     const count = {};
     const tabs = `<div class="subtabs">
@@ -2765,22 +2742,16 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
           ["Santé", esc(zk["Health Summary"] || "—")]])}
         <div class="zc-grid">${zones.map((x) => zoneCard(x, maxEr)).join("")}</div>
         ${card("Inflation, taux directeur et taux réel par zone", zonesCompare(zones), { tag: "dernière valeur · monetary_zones" })}` : `<div class="note note-bad">Zones monétaires non prêtes.</div>`;
-      const k = (ef && ef.kpis) || {};
-      const efCard = ef ? card("Edge Finder", `
-        ${kpis([["Régime", esc(ef.regime || "—"), ef.prob_crise != null ? `crise ${pct(ef.prob_crise, 0)}` : ""],
-          ["Meilleur achat", esc(k["Best Buy"] || "—"), "", "pos"], ["Meilleure vente", esc(k["Best Sell"] || "—"), "", "neg"],
-          ["Setups actifs", int(k["Active Setups"]), `${int(ef.n)} actifs notés · ${int(k["Events 72h"])} événements 72 h`],
-          ["Allocation", ef.allocation.map((a) => `<span class="${a.direction === "LONG" ? "pos" : "neg"}">${esc(a.symbol)} ${num(a.weight_pct, 0)} %</span>`).join(" · ") || "—"]], "kpi-grid-5")}
-        ${ef.degraded && ef.degraded.n_missing ? `<div class="note note-warn">${esc(ef.degraded.note || "sources manquantes")}</div>` : ""}
-        ${efTable(ef)}`, { tag: `${ef.board.length} plus forts |score| sur ${int(ef.n)} · tel quel` }) : `<div class="note note-bad">Edge Finder non prêt.</div>`;
-      const elCard = el2 ? card("ELSM — classement des zones", `${elsmRanks(el2)}
-        <div class="muted" style="margin-top:10px">WF top 5 : ${esc(el2.wf_top5.join(" · ") || "—")} · au ${esc(el2.asof || "—")}</div>`,
-        { tag: "valeur de chaque pilier" }) : `<div class="note note-bad">ELSM non prêt.</div>`;
-      const pairs = el2 ? card("ELSM — paires validées", elsmPairs(el2), { tag: "écart de piliers base − cotée" }) : "";
+      const sm = (tr && tr.summary) || {};
+      const trCard = tr ? card("Tendance", `
+        ${kpis([["Régime", esc(sm.regime || "—"), sm.regime_p != null ? `percentile ${num(sm.regime_p, 0)}` : ""],
+          ["Haussiers", int(sm.up), "", "pos"], ["Baissiers", int(sm.down), "", "neg"], ["Neutres", int(sm.neutral), `bande ±${int(sm.neutral_band || 20)}`],
+          ["Piliers alignés", int(sm.aligned), `${int(sm.renforce)} se renforcent · ${int(sm.aggrave)} s'aggravent`]], "kpi-grid-5")}
+        ${trendTable(tr)}`, { tag: `${(tr.rows || []).length} plus forts |score| sur ${int(tr.n)} · au ${esc(tr.asof || "—")}` }) : `<div class="note note-bad">Tendance du Hub indisponible.</div>`;
       content = `${zoneBlock}
         <div id="hub-unified"></div>
-        <div class="block-head"><h3>Modèles</h3><span class="muted">Edge Finder et ELSM, chiffres repris tels quels</span></div>
-        ${efCard}${elCard}${pairs}${servicesCard("hub")}`;
+        <div class="block-head"><h3>Tendance</h3><span class="muted">score global −100..+100 et quatre piliers, chiffres du Hub tels quels · <a href="http://127.0.0.1:8000/#tendance" target="_blank" rel="noopener">ouvrir dans le Hub</a></span></div>
+        ${trCard}${servicesCard("hub")}`;
     }
     body.outerHTML = `<div id="v-body">${tabs}<div class="subtab-body">${content}</div></div>`;
     paintServices();

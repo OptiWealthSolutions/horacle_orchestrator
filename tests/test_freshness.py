@@ -26,7 +26,7 @@ def env(tmp_path, monkeypatch):
     hub_sources = {"sources": [
         {"id": "cot:report", "label": "COT", "status": "périmé", "stale": True, "age_hours": 255, "threshold_hours": 192,
          "fix": "relancer le job COT"},
-        {"id": "model:edge_finder", "label": "Edge Finder", "status": "ok", "stale": False, "age_hours": 1},
+        {"id": "data:daily_bars", "label": "cours 1d", "status": "ok", "stale": False, "age_hours": 1},
         {"id": "ef2:inputs", "label": "Entrées EF", "status": "dégradé", "stale": False, "defects": ["COT périmé"]},
         {"id": "data:catalog", "label": "Catalogue", "status": "échec", "stale": True},
     ]}

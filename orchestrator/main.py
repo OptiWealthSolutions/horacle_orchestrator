@@ -526,8 +526,7 @@ def desk_plan():
 
 @app.get("/api/desk/guide", response_class=PlainTextResponse)
 def desk_guide():
-    """Comment lire le travail macro (Macro › Thèses › comment lire) : la doctrine de trading, seule source depuis le
-    2026-12-05 (l'ancien guide de lecture y est fusionné, partie B)."""
+    """La doctrine générale (la doctrine de trading est en réécriture depuis le 2026-12-11)."""
     try:
         return desk.DOCTRINE_PATH.read_text(encoding="utf-8")
     except OSError:

@@ -1,8 +1,8 @@
 """Horacle Hub : API FastAPI sur :8000. Modèles (`/api/models`, `/api/status/{id}`, `/api/refresh/{id}`)
 et daily macro (`/api/daily_digest`). Accès admin local via `HH_LOCAL_ADMIN=1` côté Hub (boucle locale).
 
-Le desk ne lit que quatre blocs du Hub : Edge Finder, ELSM, Zones monétaires, Daily Macro (`DESK_MODELS`),
-plus les thèses du Hub (`/api/theses`). Les chiffres sont repris tels quels ; seuls le tri, la coupe (top N),
+Le desk lit la Tendance du Hub (`/api/intel/trend`), les Zones monétaires (`DESK_MODELS`), le Daily Macro et les
+thèses du Hub (`/api/theses`). Les vues « intel » (Tendance, COT, graphiques, calendrier, news) passent par `intel()`. Les chiffres sont repris tels quels ; seuls le tri, la coupe (top N),
 l'échantillonnage hebdomadaire des séries et le passage fraction → % (CPI, taux réel) sont faits ici.
 Caches courts (30 s) servis périmés pendant le recalcul (stale-while-revalidate, 10 min) : une analyse régénérée
 côté Hub (Claude, Gemini) apparaît dans la vue Macro à l'affichage suivant, sans faire attendre celui-ci."""
@@ -16,7 +16,39 @@ from . import cached, safe
 
 BASE = "http://127.0.0.1:8000"
 TIMEOUT = 8.0
-DESK_MODELS = ("edge_finder", "elsm", "monetary_zones")
+DESK_MODELS = ("monetary_zones",)
+INTEL_TIMEOUT = 90.0  # Tendance et COT se recalculent à la première lecture après publication
+INTEL_PATHS = ("universe", "trend", "micro", "cot", "news", "news/related", "calendar", "theses", "chart", "quotes",
+               "bars", "markets", "fx", "macro")
+
+
+@safe
+@cached(60, swr=900)
+def intel(path: str, **params) -> dict:
+    """Lecture d'une vue « intel » du nouveau Hub (`/api/intel/<path>`), telle quelle. `path` est pris dans une liste
+    fermée (premier segment) : aucune URL construite librement à partir d'une requête."""
+    head = path.split("/")[0]
+    if head not in {x.split("/")[0] for x in INTEL_PATHS} or ".." in path:
+        return {"ok": False, "error": f"vue intel inconnue : {path}"}
+    r = httpx.get(f"{BASE}/api/intel/{path}", params={k: v for k, v in params.items() if v is not None},
+                  timeout=INTEL_TIMEOUT)
+    r.raise_for_status()
+    d = r.json()
+    return {"ok": True, **d} if isinstance(d, dict) else {"ok": True, "data": d}
+
+
+def trend_board(limit: int = 12) -> dict:
+    """Tendance : résumé du régime et les actifs au plus fort |score global|, valeurs du Hub."""
+    d = intel("trend")
+    if not d.get("ok"):
+        return d
+    rows = sorted(d.get("rows") or [], key=lambda r: -abs(r.get("global") or 0))
+    keep = ("symbol", "name", "cls", "global", "verdict", "d5", "quadrant", "n_agree")
+    return {"ok": True, "asof": d.get("asof"), "summary": d.get("summary"), "means": d.get("means"),
+            "pillars": d.get("pillars"), "n": len(rows),
+            "rows": [{**{k: r.get(k) for k in keep},
+                      "pillars": {k: (v or {}).get("v") for k, v in (r.get("pillars") or {}).items()}}
+                     for r in rows[:limit]]}
 
 
 def _get(path: str, **params):
@@ -293,6 +325,6 @@ def desk(date: str | None = None) -> dict:
         dig = ex.submit(digest, date)
         th = ex.submit(theses)
         got = {m: f.result() for m, f in futs.items()}
-    return {"ok": True, "models": [got[m][1] for m in DESK_MODELS],
-            "edge_finder": _edge(got["edge_finder"][0]), "elsm": _elsm(got["elsm"][0]),
+        tr = trend_board()
+    return {"ok": True, "models": [got[m][1] for m in DESK_MODELS], "trend": tr if tr.get("ok") else None,
             "zones": _zones(got["monetary_zones"][0]), "digest": dig.result(), "theses": th.result()}

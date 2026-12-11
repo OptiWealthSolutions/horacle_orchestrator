@@ -11,8 +11,7 @@
   jamais `launchctl` à la main).
 - **Ne jamais toucher** aux bases des autres projets (`research.db`, `horacle.db`, caches du Hub). Une
   réinitialisation de base dans un autre dépôt n'est **pas** du ressort de cette session.
-- **Agents** (`agents/`) : six agents, routage dans `agents/README.md` ; l'analyse macro suit l'entonnoir de
-  `docs/DOCTRINE_TRADING.md` §2. Avant de déléguer, lire `agents/<role>.md` ; `agents/contradicteur.md` tourne sur un
-  modèle distinct du coordinateur.
+- **Agents** (`agents/`) : six agents, tableau et routage dans `instructions.md` §2 ter. Pas de doctrine de trading
+  en vigueur (en réécriture).
 - **Audit** : Claude relit les modifications faites par Gemini. Écrire dans `docs/PLAN.md` (section Journal) ce qui
   a été changé et pourquoi.

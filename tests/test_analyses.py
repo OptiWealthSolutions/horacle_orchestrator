@@ -25,7 +25,7 @@ def db(tmp_path, monkeypatch):
     prices = {"USDCAD": 1.40}
     monkeypatch.setattr(analyses, "_price", lambda i: {"ok": True, "price": prices.get(i), "asof": "2026-11-30"}
                         if prices.get(i) else {})
-    monkeypatch.setattr(analyses.desk, "_edge_finder", lambda: ({"scoreboard": [{"symbol": "USDCAD", "score": 6}]}, {}))
+    monkeypatch.setattr(analyses.desk, "_trend", lambda: ({"scoreboard": [{"symbol": "USDCAD", "score": 6}]}, {}))
     return prices
 
 
@@ -245,7 +245,7 @@ def test_expression_classes():
 def test_theses_board(db, monkeypatch):
     sb = [{"symbol": "EURGBP", "score": -3}, {"symbol": "EURUSD", "score": 0}, {"symbol": "EURCAD", "score": 5},
           {"symbol": "USDCAD", "score": 6}]
-    monkeypatch.setattr(analyses.desk, "_edge_finder", lambda: ({"scoreboard": sb}, {"computed_at": "2026-12-02T06:08"}))
+    monkeypatch.setattr(analyses.desk, "_trend", lambda: ({"scoreboard": sb}, {"computed_at": "2026-12-02T06:08"}))
     monkeypatch.setattr(analyses.desk, "retail", lambda: {"ok": True, "asof": "2026-12-02T06:00", "source": "FXSSI",
                                                           "long_pct": {"EURGBP": 71.4, "EURUSD": 75.7, "EURCAD": 20.0}})
     monkeypatch.setattr(analyses.hub, "theses", lambda: {"ok": True, "theses": [], "kpis": {}})
@@ -256,10 +256,10 @@ def test_theses_board(db, monkeypatch):
     assert set(rows) == {"EURGBP", "EURUSD", "EURCAD", "USDCAD"}
     g = rows["EURGBP"]
     assert g["direction"] == "short" and g["stage"] == "A_ANALYSER" and g["classes"] == ["EUR/XXX"]
-    assert g["reads"] == {"macro": True, "edge_finder": True, "retail": True} and g["crowd_in_dir"] == 28.6
+    assert g["reads"] == {"macro": True, "trend": True, "retail": True} and g["crowd_in_dir"] == 28.6
     # EURCAD : la macro dit vendre, l'Edge Finder dit acheter, la foule (20 % longue = 80 % dans notre sens) bloque
     c = rows["EURCAD"]
-    assert c["reads"] == {"macro": True, "edge_finder": False, "retail": False} and c["crowd_block"]
+    assert c["reads"] == {"macro": True, "trend": False, "retail": False} and c["crowd_block"]
     assert [r["instrument"] for r in b["rows"]] == ["EURGBP", "EURUSD", "EURCAD", "USDCAD"]
     assert rows["USDCAD"]["stage"] == "ECARTEE" and b["counts"]["A_ANALYSER"] == 3
     # une analyse PRENDRE passe devant tout ce qui n'est pas analysé

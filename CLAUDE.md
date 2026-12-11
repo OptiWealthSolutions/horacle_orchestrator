@@ -14,6 +14,6 @@
   - `ecosystem-digest` : produire ou lire le digest quotidien.
 - **Prévisualisation** : `.claude/launch.json` (`orchestrator`, port 8700).
 - **Délégation** : collecte → sous-agents légers ; conception et décision → modèle principal.
-- **Agents** (`.claude/agents/` → `agents/`) : six agents, routage dans `agents/README.md` ; l'analyse macro suit
-  l'entonnoir de `docs/DOCTRINE_TRADING.md` §2 (`researcher` → `macro-researcher` → `contradicteur`, modèle distinct).
+- **Agents** (`.claude/agents/` → `agents/`) : six agents, tableau et routage dans `instructions.md` §2 ter. Pas de
+  doctrine de trading en vigueur (en réécriture).
 - **Ton** : court, direct, en français. Pas de flatterie.

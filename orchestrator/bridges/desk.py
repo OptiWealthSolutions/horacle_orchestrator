@@ -1,6 +1,6 @@
-"""Desk macro : la doctrine de trading (`docs/DOCTRINE_TRADING.md`, partie C) appliqué aux données du Hub et de Research Platform.
+"""Desk macro : les limites de risque de la doctrine générale (§5.5) appliquées aux données du Hub et de Research Platform.
 
-Six étapes, une carte chacune : analyse (candidats Edge Finder, consensus, agenda, publications), thèses du Hub avec
+Six étapes, une carte chacune : analyse (candidats Tendance, consensus, agenda, publications), thèses du Hub avec
 la checklist du plan, positions ouvertes (journal saisi à la main), journal clos. Les chiffres des projets sont repris
 tels quels ; seules les règles du plan (comparaisons à des seuils) et l'arithmétique du journal (R, P&L, drawdown
 du compte saisi) sont faites ici. Chaque source porte sa date : la fraîcheur s'affiche, une source périmée se voit.
@@ -19,8 +19,8 @@ from .. import freshness, store
 from .. import httpclient as httpx
 from . import cached, hub, research, safe
 
-# la doctrine de trading porte le bloc ```toml des paramètres du desk (§14) : un seul document, aucune copie
-PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "DOCTRINE_TRADING.md"
+# la doctrine générale porte le bloc ```toml des paramètres du desk (§5.5) ; la doctrine de trading est en réécriture
+PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "DOCTRINE_GENERALE.md"  # §5.5, bloc toml
 DOCTRINE_PATH = PLAN_PATH
 PLAN_DEFAULTS = {
     "version": "?", "capital_eur": 0.0, "risque_par_trade_pct": 1.0, "risque_ouvert_max_pct": 3.0, "positions_max": 3,
@@ -28,11 +28,11 @@ PLAN_DEFAULTS = {
     "disjoncteur_dd_pct": 10, "arret_dd_pct": 20, "fraicheur_max_h": 26, "contradicteur_min": 70,
     "cot_contexte_seuil": 1.0, "retail_foule_max_pct": 70, "saison_t_max": 1.5,
 }
-# périmètre où l'Edge Finder a été testé (doctrine de trading T-65) : le biais relatif des devises G8 ; ailleurs, contexte
+# devises G8 : les paires FX suivies par le desk
 G8 = frozenset({"USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "NZD"})
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
 # sources dont dépend l'exécution (doctrine de trading §16, case 5) : périmées, elles bloquent la checklist ; les
-# autres (Edge Finder, retail, saisonnalité, consensus des zones : valeurs affichées, T-21 et T-24) sont signalées
+# autres (Tendance, retail, saisonnalité, consensus des zones : valeurs affichées) sont signalées
 DESK_FRESH_CRITICAL = {"Cours (barre 1d LSE)"}  # v0.6 : plus de veto catalyseur, l'agenda informe
 EVENTS_WINDOW_H = 48
 FX = re.compile(r"^[A-Z]{6}$")
@@ -71,13 +71,24 @@ def _hub(path: str, timeout: float = 10.0, **params):
             time.sleep(0.4)
 
 
-@cached(30)
-def _edge_finder() -> tuple[dict | None, dict]:
-    d, meta = hub._data("edge_finder")
-    if d is None and meta.get("status") == "error":
-        time.sleep(0.4)
-        d, meta = hub._data("edge_finder")
-    return d, meta
+@cached(60, swr=600)
+def _trend() -> tuple[dict | None, dict]:
+    """Tendance du Hub (`/api/intel/trend`) : score global −100..+100 par actif et ses quatre piliers (macro,
+    positionnement, régime de risque, flux), mis à la forme d'un tableau de scores ; aucune valeur recalculée."""
+    try:
+        d = _hub("/api/intel/trend", timeout=90.0)
+    except Exception as e:  # un pont ne lève jamais
+        return None, {"status": "error", "error": str(e)}
+    board = []
+    for r in d.get("rows") or []:
+        pil = {k: (v or {}).get("v") for k, v in (r.get("pillars") or {}).items()}
+        board.append({"symbol": r.get("symbol"), "name": r.get("name"), "cls": r.get("cls"), "score": r.get("global"),
+                      "bias": r.get("verdict"), "score_delta_1w": r.get("d5"), "quadrant": r.get("quadrant"),
+                      "n_agree": r.get("n_agree"), "components": pil,
+                      "asset_class": "fx_major" if r.get("cls") == "fx" else r.get("cls")})
+    meta = {"status": "ready", "computed_at": d.get("asof"), "asof": d.get("asof")}
+    return {"scoreboard": board, "summary": d.get("summary") or {}, "means": d.get("means") or {},
+            "global_meta": {"regime": (d.get("summary") or {}).get("regime")}, "asof": d.get("asof")}, meta
 
 
 @safe
@@ -335,7 +346,7 @@ def journal_stats(closed: list[dict]) -> dict:
 # ── checklist du plan ──────────────────────────────────────────────────────────────────────────────
 
 def is_g8_pair(symbol: str | None) -> bool:
-    """Paire de deux devises G8 : le seul périmètre où la valeur de l'Edge Finder a été testée (T-65)."""
+    """Paire de deux devises G8."""
     sym = (symbol or "").replace("/", "").upper()
     return bool(FX.match(sym)) and sym[:3] in G8 and sym[3:] in G8
 
@@ -343,12 +354,12 @@ def is_g8_pair(symbol: str | None) -> bool:
 def checklist(plan: dict, *, direction: str, score: float | None, evs: list[dict], px: float | None, atr: float | None,
               entry: float | None, zone: tuple | None, acct: dict, new_risk: float | None,
               symbol: str | None = None) -> dict:
-    """Les cases du desk (doctrine de trading v0.6, T-32) : seule la limite de risque bloque ; elle protège le compte
-    et ne juge pas l'idée. Publications proches, écart à l'entrée et Edge Finder sont des lignes d'information
+    """Les cases du desk (doctrine générale §5) : seule la limite de risque bloque ; elle protège le compte
+    et ne juge pas l'idée. Publications proches, écart à l'entrée et Tendance sont des lignes d'information
     (ok None) : ni veto, ni timing, ni seuil (correction de Léo du 2026-12-10).
     """
     sgn = 1 if direction == "long" else -1
-    ef_item = _edge_finder_info(score, sgn, symbol)
+    ef_item = _trend_info(score, sgn, symbol)
     win = float(plan.get("veto_catalyseur_h") or 2)
     red = [e for e in evs if e["impact"] == "red" and e["hours"] <= win]
     gap_atr = round(abs(px - entry) / atr, 2) if None not in (px, entry, atr) and atr else None
@@ -383,16 +394,16 @@ def add_freshness(cl: dict, stale: list[str]) -> dict:
     return cl
 
 
-def _edge_finder_info(score: float | None, sgn: int, symbol: str | None) -> dict:
-    """Ligne d'information : la valeur testée de l'Edge Finder, citée sans jugement (T-24). Jamais bloquante."""
+def _trend_info(score: float | None, sgn: int, symbol: str | None) -> dict:
+    """Ligne d'information : le score de Tendance du Hub, cité sans jugement. Jamais bloquante."""
     if score is None:
         why = "score absent"
     else:
         rel = "dans le sens" if score * sgn > 0 else "contre le sens" if score * sgn < 0 else "neutre"
-        scope = "biais G8 à 21 j, testé" if symbol is None or is_g8_pair(symbol) else "hors G8 : non testé, contexte"
-        why = f"score {score:+g} · {rel} · {scope} · information, ne bloque pas"
+        band = "neutre (±20)" if abs(score) < 20 else "hors bande neutre"
+        why = f"Tendance {score:+.0f} · {rel} · {band} · information, ne bloque pas"
     return {"key": "signal", "info": True, "context": True, "filter": True, "ok": None,
-            "label": "Information · Edge Finder (valeur testée)", "why": why}
+            "label": "Information · Tendance (Hub)", "why": why}
 
 
 # ── vue ────────────────────────────────────────────────────────────────────────────────────────────
@@ -466,7 +477,7 @@ def overview(refresh: bool = False) -> dict:
     open_, closed = store.trades("open"), store.trades("closed")
     # Le Hub sert mal les rafales (connexions coupées au-delà de quelques requêtes simultanées) : 4 à la fois.
     with ThreadPoolExecutor(4) as ex:
-        f_ef = ex.submit(_edge_finder, refresh=refresh)
+        f_ef = ex.submit(_trend, refresh=refresh)
         f_th = ex.submit(hub.theses, refresh=refresh)
         f_ev = ex.submit(events, refresh=refresh)
         f_co = ex.submit(consensus, refresh=refresh)
@@ -485,7 +496,7 @@ def overview(refresh: bool = False) -> dict:
     from_analyses = analysis_theses()
     hub_live = [t for t in (th.get("theses") or []) if t.get("status") in LIVE_THESES] if th.get("ok") else []
     live = from_analyses + [t for t in hub_live if (t.get("ticker") or "").upper() not in {x["ticker"] for x in from_analyses}]
-    # candidats : les paires FX classées par |score| Edge Finder, pour information (T-24 : aucun seuil)
+    # candidats : les paires FX classées par |Tendance|, pour information (aucun seuil)
     cands = [x for x in scores.values() if x.get("asset_class") in ("fx_major", "fx_cross") and x.get("score")]
     cands.sort(key=lambda x: -abs(x.get("score") or 0))
     syms = {t["symbol"] for t in open_} | {(t.get("ticker") or "").upper() for t in live} | \
@@ -540,7 +551,7 @@ def overview(refresh: bool = False) -> dict:
         days = (time.time() - t["opened_at"]) / 86400
         flags = []
         if sc is not None and sc * sgn < 0 and is_g8_pair(t["symbol"]):
-            flags.append("Edge Finder contre la position (pour mémoire)")  # information, plus une sortie (T-47, T-24)
+            flags.append("Tendance contre la position (pour mémoire)")  # information, jamais une sortie
         if px is not None and (px - t["stop"]) * sgn <= 0:
             flags.append("stop atteint")
         if px is not None and t.get("tp1") is not None and (px - t["tp1"]) * sgn >= 0:
@@ -561,7 +572,7 @@ def overview(refresh: bool = False) -> dict:
     n_events = sum(len(v or []) for v in (evs or {}).values())
     price_asof = sorted({p.get("asof") for p in prices.values() if p.get("asof")})
     fresh = [
-        {"name": "Edge Finder (Hub)", "at": ef_meta.get("computed_at"), "model": "edge_finder",
+        {"name": "Tendance (Hub)", "at": ef_meta.get("computed_at"), "model": "intel_trend",
          "status": ef_meta.get("status"), "age_h": ef_meta.get("cache_age_hours")},
         {"name": "Consensus des zones (Hub)", "at": co.get("asof") if co.get("ok") else None},
         {"name": "Alertes des thèses (Hub)", "at": al.get("asof") if al.get("ok") else None},
@@ -588,7 +599,7 @@ def overview(refresh: bool = False) -> dict:
     errors = {k: _short(v.get("error")) for k, v in (("theses", th), ("events", ev), ("consensus", co), ("alerts", al),
                                              ("retail", rt), ("seasonality", se), ("research", rs), ("news", rl)) if v.get("ok") is False}
     if ef is None:
-        errors["edge_finder"] = _short(ef_meta.get("error") or ef_meta.get("status"))
+        errors["trend"] = _short(ef_meta.get("error") or ef_meta.get("status"))
     return {
         "ok": True, "read_at": time.time(), "plan": {k: v for k, v in plan.items() if not k.startswith("_")},
         "plan_error": plan.get("_error"), "plan_mtime": plan.get("_mtime"), "account": acct,

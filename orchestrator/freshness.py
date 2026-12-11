@@ -30,7 +30,7 @@ BAD = ("périmé", "échec", "erreur", "error", "stale", "failed")
 WARN = ("dégradé", "degraded", "warning")
 # Sources du Hub dont le desk dépend : périmées, elles bloquent la checklist (case « données fraîches »)
 DESK_CRITICAL = {
-    "model:edge_finder": "Edge Finder", "data:edge_finder_v2": "entrées de l'Edge Finder", "data:daily_bars": "cours 1d",
+    "data:daily_bars": "cours 1d",
     "data:calendar": "agenda", "cot:report": "COT", "data:positioning": "positionnement COT",
     "retail:sentiment": "retail", "model:seasonality": "saisonnalité", "desk:consensus": "consensus des zones",
 }

@@ -1,4 +1,4 @@
-"""Mémoire des analyses macro (doctrine de trading `docs/DOCTRINE_TRADING.md`, §13) et thèses macro sans ticker (§12.2).
+"""Mémoire des analyses macro (daily, weekly, analyses par instrument), reliée aux composants du Hub.
 
 Les LLM enregistrent chaque analyse (y compris « pas de thèse ») et lisent la mémoire avant la suivante : dernières
 analyses de l'instrument, de ses voisins de devise, dernier daily, points de suivi ouverts, mouvement du cours depuis.
@@ -512,10 +512,10 @@ def save(b: dict) -> dict:
     a["price"], a["price_asof"] = p.get("price"), p.get("asof")
     if a["instrument"] and a["ef_score"] is None:
         try:
-            ef, _ = desk._edge_finder()
+            ef, _ = desk._trend()
             a["ef_score"] = (desk._scores(ef).get(a["instrument"]) or {}).get("score")
         except Exception as e:  # le Hub absent ne bloque pas l'enregistrement
-            log.warning("score Edge Finder illisible pour %s : %s", a["instrument"], e)
+            log.warning("score de Tendance illisible pour %s : %s", a["instrument"], e)
     aid = store.add_analysis(a, watch, resolve)
     store.log_event(f"analysis:{a['instrument'] or a['subject'] or a['kind']}", "save", True,
                     f"{a['kind']} {a['decision']} {a['direction'] or ''}".strip())
@@ -706,15 +706,15 @@ def board(days: int | None = None) -> dict:
     ou classe EUR/XXX dépliée), dernière analyse de chaque ticker, thèses du Hub ; une ligne par ticker, classée.
 
     Le classement ne fabrique aucun chiffre : il ordonne par étape (prendre, attendre, à analyser, à revoir, écartée),
-    puis par nombre d'accords moins désaccords entre trois lectures prises telles quelles (thèse macro, score Edge
-    Finder du Hub, foule retail du Hub), puis par note du contradicteur, puis par |score Edge Finder|."""
+    puis par nombre d'accords moins désaccords entre trois lectures prises telles quelles (thèse macro, Tendance
+    du Hub, foule retail du Hub), puis par note du contradicteur, puis par |score de Tendance|."""
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     errors = {}
     try:
-        ef, ef_meta = desk._edge_finder()
+        ef, ef_meta = desk._trend()
         scores = desk._scores(ef)
     except Exception as e:  # le Hub absent : le tableau reste lisible, sans le score
-        scores, ef_meta, errors["edge_finder"] = {}, {}, str(e)
+        scores, ef_meta, errors["trend"] = {}, {}, str(e)
     rt = desk.retail()
     crowd = rt.get("long_pct") or {} if rt.get("ok") else {}
     if not rt.get("ok"):
@@ -769,7 +769,7 @@ def board(days: int | None = None) -> dict:
         reads = {
             "macro": (True if any(m["direction"] == direction for m in r["macro"]) else
                       False if any(m["direction"] == _flip(direction) for m in r["macro"]) else None) if direction else None,
-            "edge_finder": None if sc in (None, 0) or not direction else (sc > 0) == (direction == "long"),
+            "trend": None if sc in (None, 0) or not direction else (sc > 0) == (direction == "long"),
             "retail": None if in_dir is None else in_dir < 50,
         }
         agree, against = sum(v is True for v in reads.values()), sum(v is False for v in reads.values())
@@ -787,6 +787,6 @@ def board(days: int | None = None) -> dict:
     count = {k: sum(x["stage"] == k for x in out) for k in STAGES}
     return {"ok": True, "today": today, "days": days, "rows": out, "counts": count, "macro": macros,
             "hub": {"ok": ht.get("ok", False), "theses": ht.get("theses") or [], "kpis": ht.get("kpis") or {}},
-            "signals": {"edge_finder_asof": (ef_meta or {}).get("computed_at") or (ef_meta or {}).get("asof"),
+            "signals": {"trend_asof": (ef_meta or {}).get("computed_at") or (ef_meta or {}).get("asof"),
                         "retail_asof": rt.get("asof"), "retail_source": rt.get("source"), "retail_max_pct": rmax},
             "errors": errors, "watch_due": [w for w in store.watch_items() if w.get("due") and w["due"] <= today]}

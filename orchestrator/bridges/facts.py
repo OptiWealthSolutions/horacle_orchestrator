@@ -35,10 +35,12 @@ def _hub():
     if not d.get("ok"):
         return {"error": d.get("error")}
     ready = sum(m.get("status") == "ready" for m in d["models"])
-    ef = d.get("edge_finder") or {}
-    k = ef.get("kpis") or {}
-    return {"facts": [_f("Régime", ef.get("regime") or "—"),
-                      _f("Meilleur achat", k.get("Best Buy") or "—", f"vente : {k.get('Best Sell') or '—'}"),
+    tr = d.get("trend") or {}
+    sm, rows = tr.get("summary") or {}, tr.get("rows") or []
+    top = rows[0] if rows else {}
+    return {"facts": [_f("Régime", sm.get("regime") or "—"),
+                      _f("Plus forte tendance", top.get("symbol") or "—",
+                         f"{top['global']:+.0f}" if top.get("global") is not None else ""),
                       _f("Modèles du desk", f"{ready}/{len(d['models'])}")]}
 
 

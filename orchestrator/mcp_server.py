@@ -66,9 +66,8 @@ def hub_models() -> dict:
 
 @mcp.tool()
 def hub_desk() -> dict:
-    """Les quatre blocs du Hub lus par le desk : Edge Finder (régime, scoreboard trié par |score|, allocation),
-    ELSM (rang des zones, paires validées, portefeuille WF top 5), Zones monétaires (rang, biais, rendement attendu),
-    Daily Macro. Chiffres du Hub tels quels."""
+    """Les blocs du Hub lus par le desk : Tendance (régime de risque, actifs au plus fort |score| −100..+100 et leurs
+    quatre piliers), Zones monétaires (rang, biais, rendement attendu), Daily Macro. Chiffres du Hub tels quels."""
     return _get("/api/hub")
 
 
@@ -219,8 +218,8 @@ def freshness_status(refresh: bool = False) -> dict:
 
 @mcp.tool()
 def analysis_doctrine() -> str:
-    """La doctrine de trading (docs/DOCTRINE_TRADING.md) : à lire avant toute analyse, daily ou thèse ; elle est soumise
-    à la doctrine générale (docs/DOCTRINE_GENERALE.md)."""
+    """La doctrine générale (docs/DOCTRINE_GENERALE.md), dont les limites de risque du desk (§5.5). La doctrine de
+    trading est en réécriture : aucune règle de thèse n'est en vigueur."""
     r = httpx.get(f"{BASE}/api/desk/doctrine", timeout=30)
     r.raise_for_status()
     return r.text
@@ -250,8 +249,8 @@ def macro_theses(subject: str = "", status: str = "ouverte") -> dict:
 
 @mcp.tool()
 def theses_board(days: int = 30) -> dict:
-    """Vue unique des thèses (doctrine §16) : une ligne par ticker, classée. Étape (prendre, attendre, à analyser,
-    à revoir, écartée), trois lectures (thèse macro, score Edge Finder, foule retail), accords, analyse et thèse du
+    """Vue unique des thèses : une ligne par ticker, classée. Étape (prendre, attendre, à analyser,
+    à revoir, écartée), trois lectures (thèse macro, Tendance du Hub, foule retail), accords, analyse et thèse du
     Hub liées. Les lignes « à analyser » les mieux classées sont les prochaines thèses par ticker à écrire."""
     return _get("/api/theses/board", days=days)
 
@@ -285,7 +284,7 @@ def analysis_save(analysis: dict) -> dict:
     convergence | maintien, expected, zones, measure: {name, source, unit, entry, target, now, asof}, invalidation,
     risk: faible | moyen | élevé, confidence + confidence_basis, expressions: [{instrument, direction, note}],
     outcome: gagnée | perdue | non concluante, closure}). Une revue n'envoie que ce qui change (summary, measure.now,
-    preuves nouvelles, resolve). L'orchestrateur ajoute le cours du Hub, le score Edge Finder, le solde du tableau (§8), le lien avec
+    preuves nouvelles, resolve). L'orchestrateur ajoute le cours du Hub, le score de Tendance, le lien avec
     l'analyse précédente, et renvoie des avertissements si la décision contredit le tableau."""
     r = httpx.post(f"{BASE}/api/analyses", json=analysis, timeout=60)
     if r.status_code >= 400:

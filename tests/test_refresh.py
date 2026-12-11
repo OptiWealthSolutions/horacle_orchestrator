@@ -38,11 +38,11 @@ def test_hub_tiers_due_skips_fresh_and_weekly():
 
 
 def test_hub_models_due_keeps_desk_first():
-    models = [{"id": "seasonality", "cache_age_hours": 30}, {"id": "edge_finder", "cache_age_hours": 0.5},
+    models = [{"id": "seasonality", "cache_age_hours": 30}, {"id": "monetary_zones", "cache_age_hours": 0.5},
               {"id": "polymarket", "cache_age_hours": 1}, {"id": "nowcast", "status": "error", "cache_age_hours": 1}]
     due = refresh.hub_models_due(models)
-    assert set(due[:3]) == set(refresh.hub.DESK_MODELS)
-    assert set(due[3:]) == {"seasonality", "nowcast"}
+    assert set(due[:1]) == set(refresh.hub.DESK_MODELS)
+    assert set(due[1:]) == {"seasonality", "nowcast"}
 
 
 def test_hub_refresh_waits_and_reports(monkeypatch):

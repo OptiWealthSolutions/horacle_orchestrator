@@ -72,8 +72,8 @@ def test_checklist_cases():
     assert over["items"][0]["ok"] is False and not over["ok"]
 
 
-def test_edge_finder_is_information_only():
-    # correction de Léo (2026-12-10, T-24) : valeurs testées affichées, ni veto, ni seuil, ni sens exigé
+def test_trend_is_information_only():
+    # la Tendance du Hub est affichée, ni veto, ni seuil, ni sens exigé
     acct = desk.account(PLAN, [], [])
     base = {"evs": [], "px": 1.1, "atr": 0.005, "entry": 1.1, "zone": None, "acct": acct, "new_risk": 100}
 
@@ -85,7 +85,7 @@ def test_edge_finder_is_information_only():
         cl, item = ef(score=score, symbol="EURUSD")
         assert cl["ok"] and not cl["missing"] and item["ok"] is None and item["info"] and item["context"]
     assert "contre le sens" in ef(score=-7, symbol="EURUSD")[1]["why"]
-    assert "hors G8" in ef(score=3, symbol="XAUUSD")[1]["why"]
+    assert "neutre (±20)" in ef(score=3, symbol="XAUUSD")[1]["why"]
     assert desk.is_g8_pair("eur/jpy") and desk.is_g8_pair("AUDNZD")
     assert not desk.is_g8_pair("USDCNH") and not desk.is_g8_pair("XAUUSD") and not desk.is_g8_pair(None)
 
@@ -102,7 +102,7 @@ def test_analysis_case_is_leo_decision():
 
 def test_plan_has_no_blocking_score_threshold():
     plan = desk.load_plan()
-    assert plan["version"] == "0.6" and "cot_contre_max" not in plan and "_error" not in plan
+    assert plan["version"] == "general-0.3" and "cot_contre_max" not in plan and "_error" not in plan
     assert "score_min" not in plan and "score_min" not in desk.PLAN_DEFAULTS
     assert desk.DESK_FRESH_CRITICAL == {"Cours (barre 1d LSE)"}
 
@@ -159,4 +159,4 @@ def test_doctrine_served():
     from orchestrator.main import app
 
     r = TestClient(app).get("/api/desk/doctrine")
-    assert r.status_code == 200 and "entonnoir" in r.text and "```toml" in r.text
+    assert r.status_code == 200 and "§5.5" in r.text and "```toml" in r.text

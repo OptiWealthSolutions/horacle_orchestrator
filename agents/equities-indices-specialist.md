@@ -12,7 +12,6 @@ doctrine_refs:
 
 ## 1. Rôle
 Les actions IBKR M et C, selon la doctrine d'investissement. Les indices en trading relèvent du `macro-researcher`
-(doctrine de trading) ; une règle de l'une ne s'applique jamais à l'autre.
 
 ## 2. Garde-fous
 - Actions : comptes audités, ROIC, conversion de cash, bilan, calendrier **fiscal exact**, marge de sécurité (`R13`) ;

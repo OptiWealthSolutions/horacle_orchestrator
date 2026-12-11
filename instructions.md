@@ -46,25 +46,28 @@ code : `./start.sh` (redémarre le service) ou `scripts/orchestrator_service.sh 
    Prop Lab, API Hub/Research). Pas de recalcul, pas de requalification d'une stratégie.
 8. **Un pont ne lève jamais.** Il renvoie `{"ok": false, "error": ...}` et l'UI dit ce qui manque.
 
-## 2 bis. Doctrine d'Horacle Capital : trois documents, et aucun autre
+## 2 bis. Doctrine : deux documents, et aucun autre
 
-Toute règle de décision d'investissement ou de trading vit dans trois documents, et seulement là :
-`docs/DOCTRINE_GENERALE.md` (périmètre, objectifs, risque, gouvernance ; elle prime), `docs/DOCTRINE_TRADING.md`
-(analyse macro et des marchés, daily et weekly, thèses, desk, stratégies systématiques, prop firms) et
-`docs/DOCTRINE_INVESTISSEMENT.md` (comptes IBKR, Socle, notes actions). Un agent ne cherche pas de règle ailleurs
-(ni dans un autre dépôt, ni dans un prompt, ni dans un runbook) ; si la doctrine ne tranche pas, il demande à Léo.
-Les runbooks (`docs/RUNBOOK_MACRO.md`, `docs/VEILLE_ENTREPRISES.md`) sont des procédures sans règle de décision.
+Toute règle de décision vit dans `docs/DOCTRINE_GENERALE.md` (périmètre, risque, gouvernance ; son §5.5 porte les
+paramètres du desk) et `docs/DOCTRINE_INVESTISSEMENT.md` (comptes IBKR, Socle, notes actions). **La doctrine de trading
+est en réécriture** (décision de Léo du 11 décembre 2026) : d'ici là, aucune règle de thèse, de veto ou de note n'est en
+vigueur ; seules bloquent les limites de risque du §5. Un agent ne cherche pas de règle ailleurs (autre dépôt, prompt,
+runbook) ; si la doctrine ne tranche pas, il demande à Léo. Edge Finder n'existe plus : la mesure de référence est la
+Tendance du Hub (`/api/intel/trend`).
 
-## 2 ter. Agents (`agents/`)
+## 2 ter. Agents (`agents/`, liens `.claude/agents/*.md`)
 
-Six agents, définis dans `agents/<slug>.md` (index et routage : `agents/README.md` ; liens `.claude/agents/*.md` pour
-Claude Code). Ils appliquent les doctrines sans y ajouter de règle (**G-3**, **G-4**) et ne les répètent pas.
+| Agent | Rôle | Modèle |
+|---|---|---|
+| `researcher` | Relève les faits du jour (Hub, agenda, squawk, articles Research) en fiches datées, sans verdict | léger |
+| `macro-researcher` | Relie et interprète : lecture par zone et classe d'actif, cartes causales, daily et weekly | principal |
+| `contradicteur` | Relit une analyse et dit quel maillon est faux, sans noter ni bloquer | distinct |
+| `quant-systematic-analyst` | Audite Thanos et PropFirm (DSR, PBO, fuite), moteur Edge, features de Tendance | principal |
+| `risk-portfolio-analyst` | Exposition et distance aux limites (doctrine générale §5) des comptes FX, prop firm, IBKR | principal |
+| `equities-indices-specialist` | Investissement IBKR : dossiers Socle, notes actions (doctrine d'investissement) | principal |
 
-L'analyse macro suit l'entonnoir de la doctrine de trading (v0.6, §2) : lire (`researcher`), relier, interpréter et
-approfondir (`macro-researcher`), relire (`contradicteur`, modèle distinct, qui dit quel maillon est faux sans noter ni
-bloquer). Pas de veto, pas de timing, pas de note sur 100 qui décide : Léo décide. Les stratégies systématiques
-relèvent de `quant-systematic-analyst`, les limites de risque de `risk-portfolio-analyst`, l'investissement IBKR
-d'`equities-indices-specialist`.
+Routage : collecte → `researcher` ; analyse → `macro-researcher` puis `contradicteur` ; systématique → `quant-…` ;
+risque → `risk-…` ; actions IBKR → `equities-…`. Les agents appliquent la doctrine sans y ajouter de règle (G-3, G-4).
 
 ## 3. Architecture
 
