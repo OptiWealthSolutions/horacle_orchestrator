@@ -48,7 +48,8 @@ ALERT_TERMS: list[tuple[str, str]] = [
 # Règles réglables (Réglages › Alertes) : `data/alert_rules.json` remplace la liste ci-dessus, qui reste le défaut.
 RULES_PATH = DATA_DIR / "alert_rules.json"
 SOURCES = {"squawk": "Squawk (FinancialJuice, Walter Bloomberg)", "presse": "Presse du Hub",
-           "donnees": "Données publiées à fort impact (calendrier)"}
+           "donnees": "Données publiées à fort impact (calendrier)",
+           "cot": "COT : bascule net vendeur ↔ net acheteur (Hub)"}
 MAX_RULES, MAX_PATTERN = 40, 300
 _RULES_CACHE: dict = {"mtime": None, "rules": None, "rx": None, "sources": None}
 

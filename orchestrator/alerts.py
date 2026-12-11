@@ -1,8 +1,8 @@
 """Boîte d'alertes : ce que la veille temps réel a signalé, gardé avec un statut (nouvelle, lue, traitée).
 
 Les alertes ne naissent pas ici : ce sont les annonces du fil (squawk, presse du Hub) qui répondent à une règle de
-mots-clés (`bridges/live.py`, réglable dans Réglages › Alertes) et les données à fort impact publiées dans le
-calendrier économique. La boucle de l'orchestrateur relève le fil toutes les 30 s et range les nouvelles ; rien n'est
+mots-clés (`bridges/live.py`, réglable dans Réglages › Alertes), les données à fort impact publiées dans le
+calendrier économique et les bascules COT (net vendeur ↔ net acheteur au-delà d'un seuil, `cot_flips`). La boucle de l'orchestrateur relève le fil toutes les 30 s et range les nouvelles ; rien n'est
 noté ni recalculé, l'écart au consensus d'une donnée est une soustraction faite par le pont.
 """
 
@@ -10,12 +10,70 @@ from __future__ import annotations
 
 import time
 
+from datetime import UTC, datetime
+
 from . import store
-from .bridges import live
+from .bridges import hub, live
 
 EVERY_S = 30
 DATA_WINDOW_H = 3  # une donnée publiée depuis moins de 3 h devient une alerte
 KEEP_DAYS = 60
+COT_FLIP_PCT = 5  # bascule COT : |long − short| en % des positions non commerciales, réglable (Réglages › Variables)
+COT_EVERY_S = 3600  # le rapport COT est hebdomadaire : une lecture par heure suffit
+_cot_read = {"at": 0.0}
+
+
+def _side(v: float, seuil: float) -> int:
+    return 1 if v >= seuil else -1 if v <= -seuil else 0
+
+
+def _net(share: float) -> float:
+    """Part longue du Hub (`net_pct` = 100 × long / (long + short), 50 = à plat) → position nette en % du brut."""
+    return 2.0 * share - 100.0
+
+
+def cot_flips(rows: list[dict], seuil: float, published: str | None = None) -> list[dict]:
+    """Bascules COT → alertes. Une bascule : la position nette des non-commerciaux, (long − short) / (long + short)
+    tirée de la part longue publiée par le Hub, passe au-delà de +seuil alors que sa dernière position hors de la bande
+    ±seuil était sous −seuil (net vendeur → net acheteur), ou l'inverse. Une seule alerte par contrat et par rapport.
+    Pur : testable sans réseau."""
+    out = []
+    try:
+        ts = datetime.fromisoformat(published).replace(tzinfo=UTC).timestamp() if published else time.time()
+    except ValueError:
+        ts = time.time()
+    for r in rows:
+        share = r.get("net_pct")
+        hist = [_net(x) for x in (r.get("band") or [])[:-1] if isinstance(x, (int, float))]  # band[-1] = cette semaine
+        if not isinstance(share, (int, float)) or not hist or r.get("stale"):
+            continue
+        cur = _net(share)
+        now_side = _side(cur, seuil)
+        if now_side == 0 or _side(hist[-1], seuil) == now_side:
+            continue  # dans la bande, ou déjà de ce côté la semaine passée
+        before = next((s for s in (_side(x, seuil) for x in reversed(hist)) if s), 0)
+        if before != -now_side:
+            continue
+        way = "net vendeur → net acheteur" if now_side > 0 else "net acheteur → net vendeur"
+        asset = (r.get("asset") or {}).get("label") or r.get("name") or r.get("code")
+        out.append({"id": f"cot:{r.get('code')}:{r.get('date')}:{now_side}", "ts": ts, "source": "COT CFTC (Hub)",
+                    "kind": "cot", "title": f"COT {r.get('name') or r.get('code')} ({asset}) : {way}, "
+                                            f"net {cur:+.1f} % des positions spéculatives, {hist[-1]:+.1f} % la semaine "
+                                            f"précédente (seuil ±{seuil:g} %, rapport du {r.get('date')})",
+                    "tags": ["COT", "bascule"], "url": "http://127.0.0.1:8000/#cot",
+                    "data": {"net": round(cur, 2), "prev_net": round(hist[-1], 2), "long_share": share, "seuil": seuil, "chg1": r.get("chg1"),
+                             "chg4": r.get("chg4"), "code": r.get("code"), "asset": asset, "report": r.get("date")}})
+    return out
+
+
+def _cot(sources: dict) -> list[dict]:
+    if not sources.get("cot", True) or time.time() - _cot_read["at"] < COT_EVERY_S:
+        return []
+    d = hub.intel("cot")
+    if not d.get("ok"):
+        return []
+    _cot_read["at"] = time.time()
+    return cot_flips(d.get("rows") or [], float(COT_FLIP_PCT), d.get("published"))
 
 
 def from_feed(items: list[dict], sources: dict) -> list[dict]:
@@ -64,6 +122,7 @@ def collect() -> dict:
         cal = live.calendar(1, 1)
         if cal.get("ok"):
             rows += from_calendar(cal.get("events") or [], time.time(), src)
+        rows += _cot(src)
         n = store.add_alerts(rows)
         return {"ok": True, "seen": len(rows), "new": n}
     except Exception as e:  # un pont ne lève jamais

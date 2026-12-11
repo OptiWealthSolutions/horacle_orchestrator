@@ -5146,7 +5146,7 @@ const LV = {
   filter: "tout", q: "", seen: null, calImp: 0, calCcy: "", feed: null, cal: null,
   notify: (() => { try { return localStorage.getItem("horacle.lvNotify") === "1"; } catch { return false; } })(),
 };
-const LV_FILTERS = [["tout", "Tout"], ["alertes", "Alertes"], ["squawk", "Squawk"], ["donnees", "Chiffres publiés"], ["news", "Presse"]];
+const LV_FILTERS = [["tout", "Tout"], ["alertes", "Alertes"], ["squawk", "Squawk"], ["donnees", "Chiffres publiés"], ["cot", "COT"], ["news", "Presse"]];
 const LV_CCY = ["USD", "EUR", "GBP", "JPY", "CAD", "AUD", "NZD", "CHF", "CNY"];
 const lvTime = (ts) => (ts ? new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : "—");
 const lvDayKey = (ts) => new Date(ts * 1000).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" });
