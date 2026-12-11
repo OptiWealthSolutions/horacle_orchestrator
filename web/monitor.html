@@ -3,41 +3,65 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>World Monitor · Horacle</title>
+<title>World Monitor · UMAMI</title>
+<script>
+  // thème posé avant le premier rendu (pas d'éclair blanc) : choix de la page, sinon celui de l'orchestrateur
+  (function () {
+    var t = "auto";
+    try { t = localStorage.getItem("wm.theme") || localStorage.getItem("horacle.theme") || "auto"; } catch (e) { /* privé */ }
+    if (t === "auto") { var h = new Date().getHours(); t = (h >= 8 && h < 19) ? "blanc" : "noir"; }
+    if (t !== "blanc") document.documentElement.dataset.hoTheme = t;
+  })();
+</script>
 <link rel="stylesheet" href="/static/style.css">
 <link rel="stylesheet" href="/static/monitor.css">
-<!-- carte : d3-geo et world-atlas (Natural Earth 1:110m, ISC), chargés au moment de l'affichage -->
-<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js" defer></script>
-<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js" defer></script>
+<!-- carte : d3 7.9.0, topojson-client 3.1.0 et world-atlas 2.0.2 (Natural Earth 1:110m, ISC), servis en local -->
+<link rel="preload" href="/static/vendor/countries-110m.json" as="fetch" crossorigin>
+<script src="/static/vendor/d3.min.js" defer></script>
+<script src="/static/vendor/topojson-client.min.js" defer></script>
 <script src="/static/monitor.js" defer></script>
 </head>
 <body class="wm">
 <header class="wm-top">
-  <a class="wm-brand" href="/" title="Retour à l'orchestrateur"><span class="wm-sq"></span>HORACLE <b>WORLD MONITOR</b></a>
+  <a class="wm-brand" href="/" title="Retour à UMAMI"><span class="wm-sq"></span>UMAMI <b>WORLD MONITOR</b></a>
   <nav class="wm-layers" aria-label="Couches">
-    <button data-layer="heat" class="on">Chaleur</button>
-    <button data-layer="zones">Zones monétaires</button>
-    <button data-layer="trade" class="on">Commerce</button>
+    <button data-layer="heat" class="on" title="Chaleur : sujets repris par les médias et publications fortes (touche 1)">Chaleur</button>
+    <button data-layer="zones" title="Zones monétaires (touche 2)">Zones</button>
+    <button data-layer="trade" class="on" title="Flux commerciaux du pays choisi (touche 3)">Commerce</button>
   </nav>
-  <button class="wm-live-btn" id="wm-live-btn">Bloomberg live</button>
+  <input class="wm-find" id="wm-find" list="wm-names" placeholder="Pays…" aria-label="Chercher un pays">
+  <datalist id="wm-names"></datalist>
+  <span class="wm-sp"></span>
+  <button class="wm-btn" id="wm-theme" title="Thème clair ou sombre">Sombre</button>
+  <button class="wm-btn" id="wm-live-btn" title="Bloomberg Television en direct (touche B)">Bloomberg live</button>
   <span class="wm-clock" id="wm-clock"></span>
 </header>
 <section class="wm-strip">
   <div class="wm-strip-k">Situations<small>24 h · médias et publications</small></div>
-  <div class="wm-sit" id="wm-sit"></div>
+  <div class="wm-sit" id="wm-sit"><div class="wm-sit-i"><span>Lecture…</span></div></div>
   <div class="wm-strip-k">Programmé<small>72 h · impact fort</small></div>
   <div class="wm-up" id="wm-up"></div>
 </section>
 <main class="wm-main">
-  <aside class="wm-panel" id="wm-panel"><div class="wm-hint">Cliquer sur un pays : données macro, publications à venir, trois articles et ses échanges commerciaux.</div></aside>
-  <div class="wm-map" id="wm-map"><div class="wm-loading">Chargement de la carte…</div></div>
+  <aside class="wm-panel" id="wm-panel"><div class="wm-hint">Cliquer sur un pays (ou le chercher en haut) : données macro, publications à venir, trois articles et ses échanges commerciaux. Survoler une flèche pour le détail du flux, cliquer pour passer au partenaire.</div></aside>
+  <div class="wm-map" id="wm-map">
+    <div class="wm-loading">Chargement de la carte…</div>
+  </div>
 </main>
 <div class="wm-pip" id="wm-pip" hidden>
-  <div class="wm-pip-h" id="wm-pip-h"><span>Bloomberg Television · direct</span>
-    <input id="wm-pip-src" placeholder="autre vidéo YouTube (lien ou id)" aria-label="Autre vidéo YouTube">
-    <button id="wm-pip-x" title="Fermer">×</button></div>
-  <iframe id="wm-pip-f" title="Bloomberg Television en direct" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+  <div class="wm-pip-h" id="wm-pip-h">
+    <span class="wm-pip-t" id="wm-pip-t">Bloomberg · direct</span>
+    <input id="wm-pip-src" placeholder="autre vidéo YouTube" aria-label="Autre vidéo YouTube">
+    <button data-size="s" title="Petite">S</button><button data-size="m" title="Moyenne">M</button><button data-size="l" title="Grande">L</button>
+    <a id="wm-pip-out" target="_blank" rel="noopener" title="Ouvrir dans un onglet">↗</a>
+    <button id="wm-pip-x" title="Fermer">×</button>
+  </div>
+  <div class="wm-pip-b" id="wm-pip-b">
+    <iframe id="wm-pip-f" title="Bloomberg en direct" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+            referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+  </div>
+  <span class="wm-pip-rs nw" data-rs="nw" title="Redimensionner"></span>
+  <span class="wm-pip-rs se" data-rs="se" title="Redimensionner"></span>
 </div>
 </body>
 </html>

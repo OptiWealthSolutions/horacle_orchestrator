@@ -43,3 +43,22 @@ def test_heat_ranks_countries(monkeypatch):
     us = next(r for r in h["rows"] if r["iso"] == 840)
     assert us["news"] == 4 and us["events"] == 2  # CPI (−20 h) et PPI (+30 h)
     assert [u["title"] for u in h["upcoming"]] == ["Tankan", "PPI MoM"]
+
+
+class _Resp:
+    def __init__(self, text, code=200):
+        self.text, self.status_code = text, code
+
+
+def test_live_reads_current_video_and_falls_back(monkeypatch):
+    live_html = ('<link rel="canonical" href="https://www.youtube.com/watch?v=QB5BNdBFujE">'
+                 '<meta name="title" content="Bloomberg Business News Live">"isLive":true "playableInEmbed":true')
+    pages = {world.LIVE_CHANNELS[0][1]: _Resp("<html>channel page, no live</html>"),   # pas de direct : chaîne suivante
+             world.LIVE_CHANNELS[1][1]: _Resp(live_html)}
+    monkeypatch.setattr(world.httpx, "get", lambda url, **kw: pages.get(url, _Resp("", 404)))
+    d = world.live(refresh=True)
+    assert d["ok"] and d["video_id"] == "QB5BNdBFujE" and d["embed"].startswith("https://www.youtube.com/embed/QB5BNdBFujE")
+    assert d["source"] == world.LIVE_CHANNELS[1][1]
+    monkeypatch.setattr(world.httpx, "get", lambda url, **kw: _Resp("<html></html>"))
+    d = world.live(refresh=True)
+    assert not d["ok"] and d["fallback"] == world.LIVE_FALLBACK and len(d["tried"]) == len(world.LIVE_CHANNELS)

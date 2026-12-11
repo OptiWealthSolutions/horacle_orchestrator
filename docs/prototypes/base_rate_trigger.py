@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).parent))
-from base_rate_lib import ASSETS, H, bars, features, outcomes, wilson  # noqa: E402
+from base_rate_lib import ASSETS, bars, features, outcomes, wilson
 
 SPLIT = pd.Timestamp("2021-01-01")
 rows = []

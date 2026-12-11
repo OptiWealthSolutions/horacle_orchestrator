@@ -10,14 +10,13 @@ semaine ordinaire), pour que 2013 et 2026 soient comparables.
 Puis test hors échantillon : la probabilité conditionnelle, apprise sur le passé seul, prédit-elle mieux que la
 probabilité inconditionnelle ? (score de Brier, et réussite quand p >= 0,60).
 """
-import json
 import sys
 
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, "/Users/leolombardini/Projets/Horacle Hub")
-from src.intel import tv  # noqa: E402
+from src.intel import tv
 
 ASSETS = ["EURUSD", "GBPUSD", "USDJPY", "USDCHF", "USDCAD", "AUDUSD", "NZDUSD", "EURGBP", "GBPNZD", "XAUUSD",
           "XAGUSD", "WTIUSD", "SP500", "NAS100", "DAX40"]

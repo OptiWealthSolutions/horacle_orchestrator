@@ -366,7 +366,7 @@ async def lifespan(app: FastAPI):
         vps.stop_all_tunnels()
 
 
-app = FastAPI(title="Horacle Orchestrator", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
+app = FastAPI(title="UMAMI (Horacle Orchestrator)", lifespan=lifespan, docs_url="/api/docs", redoc_url=None)
 app.router.route_class = FastJSONRoute  # réponses sérialisées par orjson (voir fastjson.py)
 ALLOWED_ORIGINS = {f"http://127.0.0.1:{REG.port}", f"http://localhost:{REG.port}"}
 if PREVIEW and os.environ.get("PORT", "").isdigit():  # copie de prévisualisation : ses propres écritures passent
@@ -382,7 +382,9 @@ async def same_origin_writes(request: Request, call_next):
         if origin and origin not in ALLOWED_ORIGINS:
             return JSONResponse({"detail": "origine refusée"}, status_code=403)
     response = await call_next(request)
-    if request.url.path.startswith(("/static/", "/ui/")):
+    if request.url.path.startswith("/static/vendor/"):
+        response.headers["Cache-Control"] = "max-age=2592000"  # bibliothèques à version figée : 30 jours sans requête
+    elif request.url.path.startswith(("/static/", "/ui/")):
         response.headers["Cache-Control"] = "no-cache"  # revalidation (ETag) : une modif du front se voit tout de suite
     return response
 
@@ -1970,7 +1972,7 @@ async def vps_telegram_save(request: Request):
 async def vps_telegram_test():
     res = await asyncio.to_thread(
         vps_positions.send_telegram,
-        "✅ Horacle Orchestrator : notifications Telegram VPS MT5 opérationnelles.",
+        "✅ UMAMI : notifications Telegram VPS MT5 opérationnelles.",
         force=True,
     )
     if not res.get("ok"):
@@ -2414,6 +2416,12 @@ def world_country(iso: int):
     if not 0 < iso < 1000:
         raise HTTPException(400, "code pays iso numérique attendu")
     return world_bridge.country(iso)
+
+
+@app.get("/api/world/live")
+def world_live(refresh: bool = False):
+    """Direct Bloomberg du moment (identifiant YouTube relu sur la chaîne toutes les 10 min) ou lien de repli."""
+    return world_bridge.live(refresh=refresh)
 
 
 @app.get("/monitor")

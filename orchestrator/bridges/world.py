@@ -201,3 +201,53 @@ def country(iso: int) -> dict:
             "sources": "Calendrier TradingView et indice de surprise (Hub · Macro), Tendance (Hub), news (Hub, embeddings), "
                        "échanges (UN Comtrade)"}
 
+
+# ── direct Bloomberg : l'identifiant de la vidéo change à chaque diffusion, on le relit sur la chaîne ────────────────
+LIVE_CHANNELS = (  # (nom affiché, page /live de la chaîne) : la première qui diffuse en direct gagne
+    ("Bloomberg Television", "https://www.youtube.com/@markets/live"),
+    ("Bloomberg Television", "https://www.youtube.com/channel/UCIALMKvObZNtJ6AmdCLP7Lg/live"),
+    ("Bloomberg Originals", "https://www.youtube.com/@business/live"),
+)
+LIVE_FALLBACK = "https://www.bloomberg.com/live"
+_UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) "
+       "Chrome/131.0 Safari/537.36")
+_CANON = re.compile(r'<link rel="canonical" href="https://www\.youtube\.com/watch\?v=([\w-]{11})"')
+_TITLE = re.compile(r'<meta name="title" content="([^"]*)"')
+
+
+def _live_probe(url: str) -> dict | None:
+    # Cookie de consentement en en-tête (le client partagé refuse les cookies) : sans lui, page vide hors des US
+    r = httpx.get(url, timeout=12, follow_redirects=True,
+                  headers={"User-Agent": _UA, "Accept-Language": "en-US,en", "Cookie": "SOCS=CAI; CONSENT=YES+1"})
+    if r.status_code != 200:
+        return None
+    html = r.text
+    m = _CANON.search(html)
+    if not m or '"isLive":true' not in html:
+        return None                                   # page /live sans direct : YouTube renvoie vers la chaîne
+    t = _TITLE.search(html)
+    return {"video_id": m.group(1), "title": t.group(1) if t else None,
+            "embeddable": '"playableInEmbed":false' not in html}
+
+
+@safe
+@cached(600, swr=1800)
+def live() -> dict:
+    """Direct Bloomberg du moment, relu toutes les 10 min sur la page /live de la chaîne (la vidéo d'hier n'existe
+    plus le lendemain). Rien trouvé : lien vers bloomberg.com/live, jamais une vidéo morte."""
+    tried = []
+    for name, url in LIVE_CHANNELS:
+        try:
+            v = _live_probe(url)
+        except Exception as e:
+            tried.append(f"{url} : {type(e).__name__}")
+            continue
+        if v and v["embeddable"]:
+            vid = v["video_id"]
+            return {"ok": True, "channel": name, **v, "watch": f"https://www.youtube.com/watch?v={vid}",
+                    "embed": f"https://www.youtube.com/embed/{vid}?autoplay=1&mute=1",
+                    "checked_at": datetime.now(UTC).isoformat(timespec="seconds"), "source": url}
+        tried.append(f"{url} : pas de direct intégrable")
+    return {"ok": False, "error": "aucun direct Bloomberg trouvé", "tried": tried, "fallback": LIVE_FALLBACK,
+            "checked_at": datetime.now(UTC).isoformat(timespec="seconds")}
+

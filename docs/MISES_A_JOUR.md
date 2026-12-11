@@ -6,6 +6,26 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-11
 
+- **B** — **News à trois sources et sentiment par zone, COT par paires, Brief en lecture rapide, World Monitor
+  repensé, UMAMI** (orchestrateur · `refactor/doctrine-entonnoir` ; Hub · `new_window`, `feature/news-zones-cot-paires` ;
+  Research Platform · `main`). Agent : Claude Code.
+  - Hub › Infos : TradingView (news-mediator, économie + forex) en troisième fournisseur ; chaque dépêche porte le score
+    et le sentiment de Research Platform (embeddings), sinon le lexique du Hub ; bandeau « sentiment par zone »
+    (`/api/intel/news/zones`) qui croise le fil pondéré (récence, score, reprises) et l'indicateur calibré de RP
+    (percentile, σ), attention 2 j / 7 j, thèmes émergents, lecture convergente / divergente ; clic = filtre du fil.
+    RP : `/mcp/articles_catalog` expose le sentiment par article.
+  - Hub › COT : onglet Paires (28 paires : écart des deux jambes, poussée de chaque jambe sur 4 semaines, jambe
+    motrice). Bandeaux de chiffres d'une seule ligne dans toutes les vues (requêtes de conteneur). FX : palette lisible
+    dans les deux thèmes. Drapeaux devant zones, contrats de devises et paires.
+  - Hub › Brief : chaque axe = titre, accroche, surprises et mouvements en graphique ; texte complet replié.
+  - Fraîcheur : fournisseurs du fil (Hub, RP, TradingView) dans `/api/status` (6 h de marché ouvert) ; mémos COT liés
+    au fichier, le rapport du vendredi paraît dès sa publication. Le Hub revalide ses JS / CSS (`no-cache`).
+  - World Monitor : d3, topojson et l'atlas servis en local (plus de CDN) ; thème sombre ; direct Bloomberg relu sur
+    la chaîne YouTube toutes les 10 min (`/api/world/live`, repli bloomberg.com/live) ; fenêtre redimensionnable
+    (coins, tailles S / M / L, position gardée) ; flèches fines orientées, survol = détail du flux, clic = partenaire ;
+    légende par couche ; recherche de pays, zoom, raccourcis (1, 2, 3, B, Échap).
+  - L'orchestrateur s'appelle UMAMI dans l'interface (barre commune, titres) ; dépôt et services inchangés.
+
 - **B** — **Macro Research réduit à Thèses et Recherche macro ; World Monitor ; brief du matin par LLM**
   (orchestrateur · `refactor/doctrine-entonnoir` ; Hub · `new_window`, `feature/brief-llm`).
   - Vues Analyses, Daily, Weekly, Bilan et News & Calendrier retirées (anciennes adresses → Thèses). Thèses : cartes en

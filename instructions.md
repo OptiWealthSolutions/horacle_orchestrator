@@ -5,7 +5,9 @@ Antigravity, Codex) le lit en début de session. Éditer ici, pas dans les copie
 
 ## 1. Ce qu'est ce dépôt
 
-Le cockpit local de l'écosystème Horacle. Il **orchestre** sans rien posséder :
+Le cockpit local de l'écosystème Horacle, nommé **UMAMI** dans l'interface (décision de Léo du 11 décembre 2026 : la
+concentration des goûts, donc des projets). Dépôt, services launchd (`io.horacle.*`) et chemins gardent leur nom
+technique. Il **orchestre** sans rien posséder :
 
 | Projet | Dossier | Services | Pont |
 |---|---|---|---|

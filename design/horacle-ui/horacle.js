@@ -140,7 +140,7 @@
     bar.className = "ho-eco";
     bar.setAttribute("role", "navigation");
     bar.setAttribute("aria-label", "Écosystème Horacle");
-    var html = '<a class="ho-mark" href="' + (inOrch ? "#overview" : ORCH) + '" title="Horacle Orchestrator"><i></i>HORACLE</a><span class="ho-eco-sep"></span><nav class="ho-eco-nav">';
+    var html = '<a class="ho-mark" href="' + (inOrch ? "#overview" : ORCH) + '" title="UMAMI : orchestrateur de l\'écosystème Horacle"><i></i>UMAMI</a><span class="ho-eco-sep"></span><nav class="ho-eco-nav">';
     ITEMS.forEach(function (i) {
       if (i.children && i.children.length) {
         html += '<div class="ho-dd" data-ho-group="' + i.id + '">' +
