@@ -79,7 +79,7 @@ const day = (iso) => (iso ? new Date(Date.parse(iso)).toLocaleDateString("fr-FR"
 // route partagent une seule requête en vol. Toute écriture (POST, DELETE…) vide le cache : l'état affiché suit
 // toujours la dernière action. Les sondes (état des services, fraîcheur, positions) ne sont jamais mises en cache.
 const API = { ttl: (() => { try { const v = localStorage.getItem("horacle.cacheTtl"); return v == null ? 30000 : +v * 1000; } catch { return 30000; } })() };
-const API_NOCACHE = /^\/api\/(maps|morning|agenda|perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
+const API_NOCACHE = /^\/api\/(maps|cb\/|memory\/|morning|agenda|perso\/|learn\/|learn$|ecosystem|freshness|vps\/positions|events|alerts|today|scorecard|refresh(\/|$)|services\/[^/]+\/logs)/;
 const apiCache = new Map();
 const apiClear = () => apiCache.clear();
 async function apiFetch(path, opts) {
@@ -1591,7 +1591,7 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["theses", "Thèses"], ["recherche", "Analyse"]];
+const MACRO_TABS = [["theses", "Thèses"], ["recherche", "Analyse"], ["memoire", "Briefs et BC"]];
 // sous-pages de l'onglet Analyses (barre secondaire) : routine du matin, daily, weekly, fil des analyses, bilan
 const MR_SEG = [["analyses", "Ce matin"], ["daily", "Daily"], ["weekly", "Weekly"], ["fil", "Fil des analyses"], ["bilan", "Bilan"]];
 // rapport du Hub rangé sous Daily macro ; fil des analyses et guide de lecture rangés sous Thèses (vue unique)
@@ -2629,6 +2629,54 @@ function tcCard(t, d) {
       <a href="${HUB_UI}/#/theses?id=${int(t.id)}" target="_blank" rel="noopener">Ouvrir →</a></div>
   </article>`;
 }
+// Macro › Briefs et BC : historique des briefs du Hub, lectures des banques centrales, mémoire de l'analyse
+async function memoryView(el, nav) {
+  el.innerHTML = `${nav(`${btn("Relire les banques centrales", { act: "cb-scan" }, "btn-ghost btn-sm")}`)}<div class="subtab-body mem-grid">
+    <section id="mem-briefs" class="skeleton">Lecture des briefs…</section><section id="mem-cb" class="skeleton">Lecture des banques centrales…</section></div>
+    <div class="subtab-body">${card("Mémoire", `<form id="mem-q" class="mem-q"><input class="input" name="q" placeholder="ce que l'analyse cherche : « BNS franc fort inflation importée »"><button class="btn btn-sm">Chercher</button></form><div id="mem-hits" class="muted">Seuls les passages assez proches (similarité ≥ 0,5) remontent : une analyse ne relit pas tout.</div>`, { tag: "briefs, banques centrales, preuves · qwen3-embedding local" })}</div>`;
+  const [b, c] = await Promise.allSettled([api("/api/memory/briefs"), api("/api/cb/reads?limit=30")]);
+  const bx = $("#mem-briefs", el), cx = $("#mem-cb", el);
+  if (bx) {
+    bx.classList.remove("skeleton");
+    const L = b.status === "fulfilled" ? b.value.briefs || [] : [];
+    bx.innerHTML = card("Briefs du matin", b.status !== "fulfilled" ? `<p class="neg">${esc(b.reason.message)}</p>`
+      : `${L.length < 2 ? `<div class="note">L'historique se remplit chaque jour (week-end compris) : ${int(L.length)} brief${L.length > 1 ? "s" : ""} à ce jour, la comparaison commence au deuxième.</div>` : ""}
+        <ul class="mem-list">${L.map((x) => `<li><div class="mem-meta"><b>${esc(new Date(x.date + "T12:00:00").toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }))}</b><span class="muted">${esc(x.engine || "")}</span></div>
+          <a href="http://127.0.0.1:8000/#/desk?d=${esc(x.date)}" target="_blank" rel="noopener">${esc(x.title || "brief")}</a>
+          <ul class="mem-axes">${(x.axes || []).map((a) => `<li>${esc(a)}</li>`).join("")}</ul></li>`).join("")}</ul>`,
+      { tag: "Hub · un par jour · relu par la routine du week-end" });
+  }
+  if (cx) {
+    cx.classList.remove("skeleton");
+    const R = c.status === "fulfilled" ? c.value.reads || [] : [];
+    const tone = (t) => (t === "restrictif" ? "neg" : t === "accommodant" ? "pos" : "");
+    cx.innerHTML = card("Banques centrales", c.status !== "fulfilled" ? `<p class="neg">${esc(c.reason.message)}</p>`
+      : R.length ? `<ul class="mem-list">${R.map((r) => { const d = r.digest || {}; return `<li>
+          <div class="mem-meta"><b>${esc(r.zone || "")}</b><span>${esc(r.bank || "")}</span><span class="muted">${esc(String(r.published || "").slice(0, 16).replace("T", " "))}</span>
+            ${r.status === "lue" ? `<span class="${tone(d.tone)}">${esc(d.decision || "")}${d.rate ? ` · ${esc(d.rate)}` : ""} · ${esc(d.tone || "")} · ${esc(d.shift || "")}</span>` : `<span class="warn">${esc(r.status)}${r.error ? ` : ${esc(r.error)}` : ""}</span>`}</div>
+          <p><b>${esc(d.headline || r.title)}</b></p>
+          ${r.status === "lue" ? `<details><summary>Points clés, suite, lecture de marché</summary><ul>${(d.key_points || []).map((p) => `<li>${esc(p)}</li>`).join("")}</ul>
+            ${d.guidance ? `<p><span class="muted">Suite</span> ${esc(d.guidance)}</p>` : ""}${d.risks ? `<p><span class="muted">Risques</span> ${esc(d.risks)}</p>` : ""}
+            ${d.market_read ? `<p><span class="muted">Lecture</span> ${esc(d.market_read)}</p>` : ""}
+            ${(d.quotes || []).map((q) => `<blockquote>${esc(q)}</blockquote>`).join("")}</details>` : ""}
+          ${r.url ? `<a class="muted" href="${esc(safeUrl(r.url))}" target="_blank" rel="noopener">${esc(r.title)} ↗</a>` : ""}</li>`; }).join("")}</ul>`
+        : `<p class="muted">Aucune lecture encore. Les communiqués, évaluations, conférences et minutes sont lus dès que Research Platform les ingère (passage toutes les 10 min).</p>`,
+      { tag: "lus dès parution · texte intégral Research · LLM local" });
+  }
+  const f = $("#mem-q", el);
+  if (f) f.onsubmit = async (e) => {
+    e.preventDefault();
+    const q = f.q.value.trim(), out = $("#mem-hits", el);
+    if (!q) return;
+    out.textContent = "recherche…";
+    try {
+      const r = await api(`/api/memory/search?q=${encodeURIComponent(q)}&k=8`);
+      out.innerHTML = !r.ok ? `<p class="neg">${esc(r.error)}</p>` : r.hits.length ? `<ul class="mem-list">${r.hits.map((h) => `<li><div class="mem-meta"><b>${esc(h.kind === "cb" ? "Banque centrale" : h.kind === "brief" ? "Brief" : "Preuve")}</b><span>${esc(h.day)}</span><span class="muted">similarité ${num(h.similarity, 2)}</span></div><p><b>${esc(h.title)}</b></p><p class="muted mem-txt">${esc(h.text.slice(0, 600))}</p></li>`).join("")}</ul>`
+        : `<p class="muted">Rien d'assez proche dans ${int(r.searched)} passages.</p>`;
+    } catch (err) { out.innerHTML = `<p class="neg">${esc(err.message)}</p>`; }
+  };
+}
+
 async function thesesCardsView(el, nav) {
   const right = `<a class="muted" href="${HUB_UI}/#/theses" target="_blank" rel="noopener">Thèses du Hub ↗</a>`;
   el.innerHTML = `<div id="v-body">${nav(right)}<div class="subtab-body"><div class="skeleton">Lecture des thèses…</div></div></div>`;
@@ -2828,6 +2876,7 @@ VIEWS.hub = async (el, { refresh = false } = {}) => {
       <div class="subtabs-right">${rightHtml} <a class="muted" href="/monitor" target="_blank" rel="noopener">World Monitor ↗</a></div></div>${seg}`;
     if (tab === "theses") return thesesCardsView(el, nav);
     if (tab === "recherche") return researchMapView(el, nav, selId && decodeURIComponent(selId));
+    if (tab === "memoire") return memoryView(el, nav);
     if (tab === "research") { el.innerHTML = `${nav('<a class="muted" href="#macro/recherche">← Recherche macro</a>')}<div class="subtab-body" id="mr-rp"></div>`; return VIEWS.research($("#mr-rp", el), { refresh }); }
     return thesesCardsView(el, nav);
   }
@@ -7369,6 +7418,9 @@ async function onAction(t) {
       const r = await post(`/api/hub/refresh/${encodeURIComponent(t.dataset.model)}`);
       toast(r.ok ? `${t.dataset.model} : ${r.status}` : r.error, !r.ok);
       render();
+    } else if (a === "cb-scan") {
+      const r = await post("/api/cb/scan");
+      toast(r.started ? "Lecture des banques centrales lancée (une à deux minutes par document)" : "Lecture déjà en cours");
     } else if (a === "hub-refresh-all") {
       if (!confirm("Recalculer tous les modèles du Hub ? Le calcul tourne en tâche de fond côté Hub.")) return;
       const r = await post("/api/hub/refresh-all");

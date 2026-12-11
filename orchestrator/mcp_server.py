@@ -746,6 +746,59 @@ def analysis_to_thesis(map_id: str, domain: str, form: str = "maintien", expecte
     return r.json() if r.status_code < 400 else {"ok": False, "status": r.status_code, "detail": r.json().get("detail")}
 
 
+def _post_json(path: str, body: dict, timeout: float = 60) -> dict:
+    r = httpx.post(f"{BASE}{path}", json=body, timeout=timeout)
+    return r.json() if r.status_code < 400 else {"ok": False, "status": r.status_code, "detail": r.json().get("detail")}
+
+
+@mcp.tool()
+def analysis_score(map_id: str) -> dict:
+    """Indice de confiance (taux de base rétréci, déplacé par les maillons et les preuves retenues, plafonné si
+    l'invalidation est rompue) et risque (volatilité, événements avant l'échéance, positionnement, fragilité), avec
+    leur décomposition. Une mesure, pas une règle (docs/CONFIANCE_RISQUE.md)."""
+    return _get(f"/api/maps/{map_id}/score")
+
+
+@mcp.tool()
+def analysis_evidence(map_id: str, search: bool = False, items: list[dict] | None = None, evidence_id: int = 0,
+                      status: str = "", side: str = "", weight: int = 0, agent: str = "agent") -> dict:
+    """Preuves d'une analyse, façon registre public de Hawkline : fait daté et sourcé, puis interprétation.
+    Sans argument : la liste. `search` : lance la recherche (dépêches Research, briefs, banques centrales, lues par un
+    LLM ; 1 à 3 min, relire ensuite). `items` : pièces déjà lues par l'agent, retenues d'emblée, chacune
+    {side POUR|CONTRE, weight 1-3, kind news|publication|banque_centrale|brief|…, fact (avec date et chiffres de la
+    source), interpretation, source_title, source_url, source_origin, ts}. `evidence_id` + status
+    (proposée|retenue|écartée), side ou weight : modifie une pièce. Seules les pièces retenues entrent dans la thèse."""
+    if search:
+        return _post_json(f"/api/maps/{map_id}/evidence", {"search": True})
+    if items:
+        return _post_json(f"/api/maps/{map_id}/evidence", {"items": items, "agent": agent})
+    if evidence_id:
+        return _post_json(f"/api/maps/{map_id}/evidence", {"id": evidence_id, "status": status or None, "side": side or None,
+                                                       "weight": weight or None})
+    return _get(f"/api/maps/{map_id}/evidence")
+
+
+@mcp.tool()
+def memory_search(query: str, k: int = 6, kinds: str = "brief,cb,evidence", days: int = 0) -> dict:
+    """Mémoire de l'analyse : passages des briefs du matin passés et des lectures de banques centrales les plus proches
+    de la question (similarité ≥ 0,5). Ne relire que ce qui sort : une analyse ne relit pas tous les briefs."""
+    return _get("/api/memory/search", q=query, k=k, kinds=kinds, days=days)
+
+
+@mcp.tool()
+def briefs_week(end: str = "") -> dict:
+    """Les briefs des 7 jours finissant à `end` (AAAA-MM-JJ, défaut aujourd'hui), en texte avec leurs lignes sources :
+    matière de la routine hebdomadaire (docs/ROUTINE_HEBDO.md), qui en tire analyses et thèses."""
+    return _get("/api/memory/week", end=end)
+
+
+@mcp.tool()
+def cb_reads(zone: str = "", limit: int = 20) -> dict:
+    """Lectures des banques centrales faites dès parution (communiqués, évaluations, déclarations de conférence,
+    minutes) : décision, taux, ton et inflexion, points clés chiffrés, indications, risques, lecture de marché."""
+    return _get("/api/cb/reads", zone=zone, limit=limit)
+
+
 @mcp.tool()
 def morning_brief(day: str = "") -> dict:
     """Routine matinale de Léo (Macro Research › Analyses) : ING Think FX Daily et trois meilleurs articles du jour,

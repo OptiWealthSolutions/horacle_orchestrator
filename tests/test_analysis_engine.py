@@ -17,6 +17,9 @@ VIEWS = {"markets": MARKETS, "trend": TREND, "cot": COT, "macro": MACRO, "news/z
 def fake_hub(monkeypatch):
     E._cache.clear()
     monkeypatch.setattr(E.hub, "intel", lambda name, **p: VIEWS.get(name, {"ok": False, "error": "absent"}))
+    from orchestrator import evidence
+    monkeypatch.setattr(E, "_events", lambda doc, meta: (None, []))
+    monkeypatch.setattr(evidence, "rows", lambda mid, status=None: [])
 
 
 def node(nid, bind, state=None, expect=None, kind="variable"):

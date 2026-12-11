@@ -159,6 +159,54 @@ CREATE TABLE IF NOT EXISTS causal_map_versions (
     created_at TEXT NOT NULL,
     PRIMARY KEY (map_id, version)
 );
+-- mémoire de l'analyse (orchestrator/memory.py) : briefs du Hub et lectures des banques centrales, en passages
+-- vectorisés (Ollama, qwen3-embedding) ; relus par similarité quand une analyse en a besoin
+CREATE TABLE IF NOT EXISTS memory_chunks (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL,
+    day TEXT NOT NULL,
+    title TEXT,
+    text TEXT NOT NULL,
+    meta TEXT,
+    vec BLOB,
+    model TEXT,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS memory_chunks_kind ON memory_chunks(kind, day);
+-- preuves d'une analyse (orchestrator/evidence.py) : un fait daté et sourcé, puis ce qu'il veut dire pour la thèse
+CREATE TABLE IF NOT EXISTS analysis_evidence (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    map_id TEXT NOT NULL,
+    key TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    side TEXT NOT NULL,
+    weight INTEGER NOT NULL DEFAULT 1,
+    fact TEXT NOT NULL,
+    interpretation TEXT,
+    source_title TEXT,
+    source_url TEXT,
+    source_origin TEXT,
+    ts TEXT,
+    status TEXT NOT NULL DEFAULT 'proposée',
+    author TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (map_id, key)
+);
+-- lectures des banques centrales (orchestrator/cb_watch.py) : communiqué ou conférence lu et résumé dès parution
+CREATE TABLE IF NOT EXISTS cb_reads (
+    ref TEXT PRIMARY KEY,
+    zone TEXT,
+    bank TEXT,
+    title TEXT,
+    url TEXT,
+    published TEXT,
+    status TEXT NOT NULL,
+    digest TEXT,
+    chars INTEGER,
+    error TEXT,
+    created_at TEXT NOT NULL,
+    read_at TEXT
+);
 -- routine matinale (orchestrator/morning.py) : lectures obligatoires du jour et avis de Léo ; idées clés à trancher
 CREATE TABLE IF NOT EXISTS morning_reads (
     day TEXT NOT NULL,

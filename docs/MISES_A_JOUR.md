@@ -6,6 +6,37 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-11
 
+- **B** : **preuves des thèses, mémoire des briefs, lecture des banques centrales, confiance et risque**
+  (orchestrateur · `refactor/doctrine-entonnoir`). Agent : Claude Code.
+  - **Preuves** (`orchestrator/evidence.py`). Le registre POUR / CONTRE reprend le modèle public de Hawkline : chaque pièce est
+    un fait daté et sourcé (news, banque centrale, brief), suivi de son interprétation pour la thèse.
+    - La recherche lit les dépêches de Research Platform en texte intégral, la mémoire et un LLM local (CLI `claude -p`) range
+      chaque pièce.
+    - Une pièce n'entre dans la thèse qu'une fois retenue.
+    - Exposé par `/api/maps/{id}/evidence` et l'outil MCP `analysis_evidence`.
+  - **Mémoire** (`orchestrator/memory.py`). Les briefs du Hub sont découpés en passages, avec les lignes qu'ils citent, puis
+    vectorisés en local (Ollama, `qwen3-embedding:0.6b`).
+    - Une analyse ne relit que les passages proches de sa question (similarité ≥ 0,5).
+    - L'appel toutes les 30 min fait aussi rédiger le brief du jour, week-end compris.
+    - Exposé par `/api/memory/search|briefs|week` et les outils MCP `memory_search`, `briefs_week`.
+  - **Banques centrales** (`orchestrator/cb_watch.py`). Toutes les 10 min, les communiqués, évaluations, déclarations de
+    conférence et minutes ingérés par Research sont lus en texte intégral (PDF compris).
+    - Le LLM en tire la décision, le taux, le ton et son inflexion, les points clés chiffrés, la suite et la lecture de marché.
+    - Une décision publiée au calendrier dans les 3 dernières heures déclenche une ingestion de Research.
+    - Chaque lecture produit une alerte et entre en mémoire.
+    - Exposé par `/api/cb/reads|scan` et l'outil MCP `cb_reads`.
+  - **Confiance et risque** (`analysis_engine.assess`, `docs/CONFIANCE_RISQUE.md`). Ce sont des mesures, pas des règles.
+    - Confiance : taux de base rétréci, déplacé en log-cote par les maillons et les preuves retenues, plafonné quand
+      l'invalidation est rompue.
+    - Risque : volatilité, événements avant l'échéance, encombrement COT, fragilité.
+    - Repris dans la fiche de la thèse (`risk_basis`, `would_change`).
+    - Exposé par `/api/maps/{id}/score` et l'outil MCP `analysis_score`.
+  - **Interface.**
+    - Macro › Analyse : sections Confiance et risque, puis Preuves (Chercher, Retenir, Écarter).
+    - Nouvel onglet Macro › Briefs et BC : historique des briefs, lectures des banques centrales, recherche dans la mémoire.
+  - **Routine hebdomadaire** (`docs/ROUTINE_HEBDO.md`, tâche planifiée `weekly-theses`, le samedi à 9 h). Elle reprend les briefs
+    de la semaine, puis ouvre analyses, preuves, contradicteur et thèses.
+
 - **B** — **Moteur d'analyse et onglet Analyse ; World Monitor en direct** (orchestrateur · `refactor/doctrine-entonnoir` ;
   Hub · `new_window`). Agent : Claude Code.
   - `orchestrator/analysis_engine.py` : une carte causale devient une analyse vivante. Fiche (clé `analysis` :

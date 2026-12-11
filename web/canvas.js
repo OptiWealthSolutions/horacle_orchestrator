@@ -509,6 +509,8 @@
         <label>Invalidation<textarea class="input" data-a="invalidation" rows="2" placeholder="ce qui, observé, rend la thèse fausse">${esc(a.invalidation || "")}</textarea></label>
         ${bound.length ? `<div class="cm-inv"><span class="muted">Maillons qui portent l'invalidation</span>${bound.map((n) => `<label class="cm-chk"><input type="checkbox" data-inv="${esc(n.id)}" ${(a.invalidation_nodes || []).includes(n.id) ? "checked" : ""}> ${esc(nodeName(n))}</label>`).join("")}</div>` : ""}
         ${br && br.p != null ? `<p class="cm-br">Taux de base conditionnel <b>${Math.round(br.p * 100)} %</b> sur ${br.n || 0} cas (sans condition ${Math.round((br.p0 || 0) * 100)} %, ${Math.round((br.lo || 0) * 100)}–${Math.round((br.hi || 0) * 100)} %)<br><span class="muted">${esc(br.method || "")}</span></p>` : ""}
+        ${st.map && st.map.id ? `<h4>Confiance et risque</h4><div id="ca-score" class="muted">calcul…</div>` : ""}
+        ${st.map && st.map.id ? `<h4>Preuves</h4><div id="ca-ev" class="muted">lecture…</div>` : ""}
         <h4>Maillons vivants</h4>
         ${bound.length ? `<ul class="cm-lvl">${bound.map((n) => { const x = liveOf(n.id); return `<li class="${x ? x.status : ""}" data-cm-node="${esc(n.id)}"><b>${x ? ST_LABEL[x.status] : "…"}</b> ${esc(nodeName(n))}<br><span class="muted">${x ? `${esc(factTxt(x.fact))} · ${esc(x.why)}` : "lecture…"}</span></li>`; }).join("")}</ul>`
           : `<p class="muted cm-help">Aucun maillon vivant. Sélectionner une variable ou un instrument, puis « Maillon vivant » dans l'inspecteur : cours, Tendance, COT, surprise, sentiment des news ou publication.</p>`}
@@ -535,6 +537,55 @@
       box.querySelectorAll("[data-cm-node]").forEach((li) => {
         li.onclick = () => { st.panel = ""; st.sel = new Set([li.dataset.cmNode]); st.selEdge = null; bar(); draw(); insp(); };
       });
+      if (st.map && st.map.id) { paintScore(box); paintEvidence(box); }
+    }
+    // confiance et risque : une mesure décomposée (docs/CONFIANCE_RISQUE.md), pas une règle
+    async function paintScore(box) {
+      const el = box.querySelector("#ca-score");
+      if (!el) return;
+      try {
+        const r = await api("GET", `/api/maps/${encodeURIComponent(st.map.id)}/score`);
+        const c = r.confidence, k = r.risk;
+        const rc = k.level === "élevé" ? "neg" : k.level === "moyen" ? "warn" : "pos";
+        el.className = "cm-score";
+        el.innerHTML = `<div class="cm-sc-head"><span>Confiance <b>${c.pct} %</b></span><span>Risque <b class="${rc}">${esc(k.level)}</b> <span class="muted">${Math.round(k.score)}/100</span></span></div>
+          <p class="muted">${esc(c.basis)}</p>
+          <details><summary>Décomposition</summary>
+            <ul class="cm-sc-parts">${c.parts.map((p) => `<li><span>${esc(p.what)}</span><b>${p.value != null ? `${Math.round(p.value * 100)} %` : `${p.logit > 0 ? "+" : ""}${p.logit.toFixed(2)}`}</b></li>`).join("")}</ul>
+            <ul class="cm-sc-parts">${Object.entries(k.components).map(([n, v]) => `<li><span><b>${esc(n)}</b> · ${esc(v.why)}</span><b>${Math.round(v.score)}</b></li>`).join("")}</ul>
+          </details>`;
+      } catch (e) { el.textContent = `indisponible : ${e.message}`; }
+    }
+    let evTimer = null;
+    async function paintEvidence(box) {
+      const el = box.querySelector("#ca-ev");
+      if (!el) return;
+      clearTimeout(evTimer);
+      const mid = st.map.id;
+      let r;
+      try { r = await api("GET", `/api/maps/${encodeURIComponent(mid)}/evidence`); } catch (e) { el.textContent = `indisponible : ${e.message}`; return; }
+      const rows = (r.evidence || []).filter((e) => e.status !== "écartée");
+      const n = (s) => rows.filter((e) => e.status === "retenue" && e.side === s).length;
+      el.className = "cm-ev";
+      el.innerHTML = `<div class="cm-ev-head"><span><b class="pos">${n("POUR")}</b> soutiennent · <b class="neg">${n("CONTRE")}</b> vont à l'encontre</span>
+          <button class="btn btn-sm" data-ev="search" ${r.running ? "disabled" : ""}>${r.running ? "recherche…" : "Chercher des preuves"}</button></div>
+        ${r.last && !r.last.ok ? `<p class="neg">${esc(r.last.error || "échec")}</p>` : ""}
+        ${rows.length ? `<ul class="cm-ev-list">${rows.map((e) => `<li class="${e.side === "POUR" ? "pro" : "con"} ${e.status === "proposée" ? "prop" : ""}">
+            <div class="cm-ev-meta"><span class="cm-ev-kind">${esc(e.kind_label)}</span><span>${esc(String(e.ts || "").slice(0, 16).replace("T", " "))}</span><span class="${e.side === "POUR" ? "pos" : "neg"}">${e.side} · ${"●".repeat(e.weight)}</span></div>
+            <p>${esc(e.fact)}</p>${e.interpretation ? `<p class="cm-ev-int">${esc(e.interpretation)}</p>` : ""}
+            <div class="cm-ev-foot">${e.source_url ? `<a href="${esc(H.safeUrl(e.source_url) || "")}" target="_blank" rel="noopener">${esc(e.source_origin || "source")}</a>` : `<span class="muted">${esc(e.source_origin || "")}</span>`}
+              ${e.status === "proposée" ? `<button class="btn btn-sm" data-ev="retenue" data-id="${e.id}">Retenir</button><button class="btn btn-sm" data-ev="écartée" data-id="${e.id}">Écarter</button>` : `<span class="muted">retenue</span>`}</div></li>`).join("")}</ul>`
+          : `<p class="muted">Aucune preuve. La recherche lit les dépêches de Research Platform, les briefs et les banques centrales proches de la question, puis range chaque pièce POUR ou CONTRE avec son interprétation (1 à 3 min).</p>`}`;
+      el.querySelectorAll("[data-ev]").forEach((b) => {
+        b.onclick = async () => {
+          try {
+            if (b.dataset.ev === "search") await api("POST", `/api/maps/${encodeURIComponent(mid)}/evidence`, { search: true });
+            else await api("POST", `/api/maps/${encodeURIComponent(mid)}/evidence`, { id: Number(b.dataset.id), status: b.dataset.ev });
+            paintEvidence(box); paintScore(box);
+          } catch (e) { toast(e.message, true); }
+        };
+      });
+      if (r.running) evTimer = setTimeout(() => { if (document.body.contains(el)) paintEvidence(box); }, 8000);
     }
     const autoSubj = () => String((st.map && st.map.title) || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
     async function toThesis() {

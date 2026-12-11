@@ -26,16 +26,19 @@ from . import (
     apply_reminder,
     backups,
     causal_maps,
+    cb_watch,
     changes,
     control,
     digest,
     drift,
     edge,
+    evidence,
     freshness,
     github_tracker,
     health,
     learn_hub,
     learning,
+    memory,
     morning,
     perso,
     refresh,
@@ -345,6 +348,23 @@ async def _analysis_loop():
         await asyncio.sleep(analysis_engine.EVERY_S)
 
 
+async def _memory_loop():
+    """Mémoire : briefs du Hub indexés (le premier appel du matin fait aussi rédiger le brief du jour, week-end
+    compris) toutes les 30 min ; banques centrales lues dès parution, toutes les 10 min."""
+    await asyncio.sleep(120)
+    last_mem = 0.0
+    while True:
+        try:
+            if not PREVIEW:
+                if time.time() - last_mem >= memory.EVERY_S:
+                    await asyncio.to_thread(memory.index_briefs)
+                    last_mem = time.time()
+                await asyncio.to_thread(cb_watch.scan)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("memory / cb")
+        await asyncio.sleep(cb_watch.EVERY_S)
+
+
 async def _sentinel_loop():
     """Battement du Mac vers les veilles des VPS (30 s) : tant qu'il bat, c'est le Mac qui répond au bot Telegram."""
     while True:
@@ -370,6 +390,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_alerts_loop()),
         asyncio.create_task(_sentinel_loop()),
         asyncio.create_task(_analysis_loop()),
+        asyncio.create_task(_memory_loop()),
         asyncio.create_task(_prewarm_loop()),
     ]
     try:
@@ -977,6 +998,73 @@ async def maps_thesis(mid: str, request: Request):
     except causal_maps.Invalid as e:  # la thèse existe ; la carte garde son ancienne fiche
         log.warning("fiche de l'analyse %s non mise à jour : %s", mid, e)
     return {**r, "map": mid}
+
+
+@app.get("/api/maps/{mid}/score")
+def maps_score(mid: str):
+    """Indice de confiance et risque de l'analyse, avec leur décomposition (docs/CONFIANCE_RISQUE.md)."""
+    return analysis_engine.assess(_map_or_404(mid))
+
+
+@app.get("/api/maps/{mid}/evidence")
+def maps_evidence(mid: str):
+    """Preuves de l'analyse (news, banques centrales, briefs) : fait daté, interprétation, sens, statut."""
+    _map_or_404(mid)
+    return evidence.state(mid)
+
+
+@app.post("/api/maps/{mid}/evidence")
+async def maps_evidence_post(mid: str, request: Request):
+    """{"search": true} lance la recherche de preuves (LLM, 1 à 3 min) ; {"items": [...]} ajoute des pièces lues ;
+    {"id", "status"|"side"|"weight"|"interpretation"} en modifie une."""
+    m = _map_or_404(mid)
+    b = await _json(request)
+    if b.get("search"):
+        return {"ok": True, "started": evidence.start(m)}
+    if b.get("items"):
+        return evidence.add(mid, b["items"], b.get("agent") or "léo")
+    if b.get("id"):
+        return evidence.update(int(b["id"]), b.get("status"), b.get("side"), b.get("weight"), b.get("interpretation"))
+    raise HTTPException(400, "search, items ou id attendu")
+
+
+# ── mémoire : briefs du Hub et lectures des banques centrales, relus par similarité ─────────────────────
+
+@app.get("/api/memory/search")
+def memory_search(q: str, k: int = 6, kinds: str = "brief,cb,evidence", days: int = 0):
+    """Passages de mémoire proches de la question (similarité ≥ 0,5) ; rien quand tout est loin."""
+    ks = tuple(x for x in kinds.split(",") if x in memory.KINDS) or memory.KINDS
+    return memory.search(q, k=max(1, min(20, k)), kinds=ks, days=days or None)
+
+
+@app.get("/api/memory/briefs")
+def memory_briefs():
+    """Historique des briefs du Hub (une entrée par jour écrit)."""
+    return memory.briefs()
+
+
+@app.post("/api/memory/index")
+def memory_index():
+    """Indexe les briefs absents de la mémoire (sinon toutes les 30 min)."""
+    return memory.index_briefs()
+
+
+@app.get("/api/memory/week")
+def memory_week(end: str = ""):
+    """Les briefs des 7 jours finissant à `end` en texte : matière de la routine hebdomadaire."""
+    return memory.week(end or None)
+
+
+@app.get("/api/cb/reads")
+def cb_reads(limit: int = 40, zone: str = ""):
+    """Lectures des banques centrales : décision, ton, inflexion, points clés, lecture de marché."""
+    return cb_watch.reads(max(1, min(200, limit)), zone or None)
+
+
+@app.post("/api/cb/scan")
+def cb_scan():
+    """Relance la lecture des documents de politique monétaire nouveaux (sinon toutes les 10 min)."""
+    return {"ok": True, "started": cb_watch.start()}
 
 
 @app.delete("/api/maps/{mid}")

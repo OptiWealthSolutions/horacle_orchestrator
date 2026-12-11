@@ -365,9 +365,14 @@ def frame(v, prev: dict | None, decision: str, today: str) -> dict:
         raise Invalid("thèse close : elle est figée ; ouvrir un nouveau sujet")
     m = dict(old)
     for k, lim in (("question", 300), ("expected", 120), ("invalidation", 600), ("confidence_basis", 400),
-                   ("closure", 3000)):
+                   ("risk_basis", 600), ("closure", 3000)):
         if k in v:
             m[k] = _text(v.get(k), f"macro.{k}", lim)
+    if "would_change" in v:  # ce qui changerait cette vue : conditions numérotées, comme le registre de Hawkline
+        wc = v.get("would_change") or []
+        if not isinstance(wc, list) or len(wc) > 8:
+            raise Invalid("macro.would_change : liste de 8 conditions au plus")
+        m["would_change"] = [t for t in (_text(x, "macro.would_change", 300) for x in wc) if t]
     if "domain" in v:
         m["domain"] = _choice(v.get("domain"), DOMAINS, "macro.domain")
     if "form" in v:

@@ -121,6 +121,13 @@ orchestrator/
   analysis_engine.py     moteur d'analyse : carte causale + fiche (sans prix) ; maillons vivants liés aux faits du Hub,
                          tenu / rompu / inconnu, alerte quand un maillon casse (15 min) ; analyse → thèse macro ;
                          /api/maps/{id}/live|context|thesis, /api/analysis/*, MCP analysis_* ; onglet Macro › Analyse
+  evidence.py            preuves d'une analyse (fait daté + interprétation, façon Hawkline) : recherche Research + mémoire,
+                         rangement LLM, retenues → registre POUR / CONTRE ; /api/maps/{id}/evidence, MCP analysis_evidence ;
+                         confiance et risque : analysis_engine.assess (docs/CONFIANCE_RISQUE.md), MCP analysis_score
+  memory.py              mémoire : briefs du Hub et lectures BC en passages vectorisés (Ollama qwen3-embedding), relus par
+                         similarité ; semaine de briefs pour la routine du samedi (docs/ROUTINE_HEBDO.md) ; MCP memory_search, briefs_week
+  cb_watch.py            banques centrales lues dès parution (texte intégral Research, LLM local via llm.py) : décision, ton,
+                         inflexion, points clés ; alerte + mémoire ; /api/cb/*, MCP cb_reads ; onglet Macro › Briefs et BC
   analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md T-31) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
                          daily et weekly macro (doctrine de trading §7, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
