@@ -9,6 +9,7 @@ côté Hub (Claude, Gemini) apparaît dans la vue Macro à l'affichage suivant, 
 
 from __future__ import annotations
 
+import time
 from concurrent.futures import ThreadPoolExecutor
 
 from .. import httpclient as httpx
@@ -328,3 +329,125 @@ def desk(date: str | None = None) -> dict:
         tr = trend_board()
     return {"ok": True, "models": [got[m][1] for m in DESK_MODELS], "trend": tr if tr.get("ok") else None,
             "zones": _zones(got["monetary_zones"][0]), "digest": dig.result(), "theses": th.result()}
+
+
+# ── pont analyses ↔ Hub : les composants « intel » autour d'un actif (graphique, Tendance, COT, agenda, news) ────
+
+HUB_REF_TYPES = ("chart", "trend", "cot", "calendar", "news")
+
+
+def _ccys(sym: str | None) -> list[str]:
+    return [sym[:3], sym[3:]] if sym and len(sym) == 6 and sym.isalpha() else []
+
+
+# mots-clés anglais du moteur d'embeddings de Research Platform (les titres indexés sont surtout en anglais)
+TOPIC = {"USD": "dollar Fed US economy", "EUR": "euro ECB eurozone", "GBP": "sterling pound Bank of England UK",
+         "JPY": "yen Bank of Japan", "CHF": "Swiss franc SNB", "AUD": "Australian dollar RBA", "CAD": "Canadian dollar Bank of Canada",
+         "NZD": "New Zealand dollar RBNZ", "XAU": "gold bullion", "XAG": "silver", "MXN": "Mexican peso Banxico",
+         "ZAR": "South African rand", "CNH": "yuan China PBOC"}
+
+
+def _topic(sym: str | None) -> str | None:
+    if not sym:
+        return None
+    parts = _ccys(sym) or [sym[:3]]
+    words = [TOPIC[c] for c in parts if c in TOPIC and c != "USD"] or [TOPIC[c] for c in parts if c in TOPIC]
+    return " ".join(words) or None
+
+
+def _cot_net(share):
+    return None if share is None else round(2.0 * share - 100.0, 1)  # part longue → (long − short) / (long + short)
+
+
+def _cot_rows(rows: list[dict], sym: str | None) -> list[dict]:
+    """Contrats COT liés à l'actif : le sien d'abord, sinon ceux d'une de ses devises (FX)."""
+    own = [r for r in rows if ((r.get("asset") or {}).get("symbol") or "").upper() == sym]
+    ccy = set(_ccys(sym)) - {"USD"}  # le dollar est dans toutes les paires du COT : il ne relie rien
+    rel = [r for r in rows if r not in own and r.get("cls") == "fx" and ccy
+           and ccy & set(_ccys(((r.get("asset") or {}).get("symbol") or "").upper()))]
+    out = []
+    for r in (own + rel)[:2]:
+        band = [x for x in r.get("band") or [] if isinstance(x, (int, float))]
+        out.append({"code": r.get("code"), "name": r.get("name"), "asset": (r.get("asset") or {}).get("label"),
+                    "date": r.get("date"), "stale": r.get("stale"), "net": _cot_net(r.get("net_pct")),
+                    "pct": r.get("pct"), "chg1": r.get("chg1"), "chg4": r.get("chg4"), "sigma": r.get("sigma"),
+                    "streak": r.get("streak"), "extreme": r.get("extreme"), "against_price": r.get("against_price"),
+                    "net_series": [_cot_net(x) for x in band]})
+    return out
+
+
+def _ideas(sym: str | None, tr: dict | None, cot: list[dict], events: list[dict]) -> list[dict]:
+    """Idées tirées des chiffres du Hub, rédigées sans nouveau chiffre (seules soustractions : variation du cours)."""
+    out = []
+    row = (tr or {}).get("row") or {}
+    g = row.get("global")
+    if g is not None:
+        pil = sorted(((p.get("label"), p.get("v")) for p in (tr or {}).get("pillars") or [] if p.get("v") is not None),
+                     key=lambda x: -abs(x[1]))
+        lead = f" ; pilier le plus fort : {pil[0][0]} {pil[0][1]:+.0f}" if pil else ""
+        out.append({"kind": "tendance", "text": f"Tendance {g:+.0f} ({row.get('verdict')}), {row.get('quadrant') or ''}"
+                    f"{lead} ; {row.get('n_agree')}/4 piliers d'accord.", "source": "Hub · Tendance"})
+        ys = [y for y in ((tr or {}).get("price_series") or {}).get("y") or [] if y is not None]
+        if len(ys) > 21 and abs(g) >= 20:
+            move = ys[-1] / ys[-21] - 1
+            if move * g < 0:
+                out.append({"kind": "divergence", "text": f"Le cours a {'monté' if move > 0 else 'baissé'} de "
+                            f"{abs(move) * 100:.1f} % sur 20 séances contre une Tendance {g:+.0f} : divergence à examiner.",
+                            "source": "Hub · Tendance et cours"})
+    for c in cot:
+        bits = []
+        if c.get("extreme"):
+            bits.append(f"positionnement extrême ({c['extreme']})")
+        if c.get("against_price"):
+            bits.append("positionnement contre le cours sur 4 semaines")
+        if c.get("streak") and abs(c["streak"]) >= 4:
+            bits.append(f"{abs(c['streak'])} semaines de {'hausse' if c['streak'] > 0 else 'baisse'} de la part longue")
+        if bits:
+            out.append({"kind": "cot", "text": f"COT {c['name']} : net {c['net']:+.0f} %, percentile {c.get('pct')} ; "
+                        + ", ".join(bits) + ".", "source": f"Hub · COT ({c.get('date')})"})
+    nxt = [e for e in events if e.get("upcoming") and e.get("impact") == "red"]
+    if nxt:
+        e = nxt[0]
+        out.append({"kind": "agenda", "text": f"Prochaine publication à fort impact : {e.get('ccy')} {e.get('event')} "
+                    f"({e.get('date')}), consensus {e.get('forecast') if e.get('forecast') is not None else '—'}.",
+                    "source": "Hub · Calendrier"})
+    return out
+
+
+@safe
+@cached(120, swr=900)
+def context(symbol: str | None = None, q: str | None = None) -> dict:
+    """Composants du Hub autour d'un actif ou d'une question : Tendance et ses séries (cours, score global), COT lié,
+    publications des devises concernées, articles proches (moteur d'embeddings de Research Platform), idées."""
+    sym = (symbol or "").replace("/", "").upper().strip()[:12] or None
+    q = (q or "").strip()[:300] or None
+    with ThreadPoolExecutor(3) as ex:
+        f_tr = ex.submit(intel, f"trend/{sym}") if sym else None
+        f_cot = ex.submit(intel, "cot")
+        f_cal = ex.submit(intel, "calendar", back=3, fwd=7)
+        tr = f_tr.result() if f_tr else None
+        cot, cal = f_cot.result(), f_cal.result()
+    if tr is not None and not tr.get("ok", True):
+        tr = None
+    if tr is not None and "row" not in tr:
+        tr = None
+    name = ((tr or {}).get("row") or {}).get("name")
+    query = q or _topic(sym) or name or sym
+    news = intel("news/related", q=query, limit=6, hours=336) if query and len(query) >= 3 else {"ok": False}
+    ccy = _ccys(sym)
+    evs = [e for e in cal.get("events") or [] if not ccy or e.get("ccy") in ccy] if cal.get("ok") else []
+    evs = sorted((e for e in evs if e.get("upcoming")), key=lambda e: e.get("t") or "") + \
+        sorted((e for e in evs if not e.get("upcoming")), key=lambda e: e.get("t") or "", reverse=True)
+    cots = _cot_rows(cot.get("rows") or [], sym) if cot.get("ok") and sym else []
+    trend_out = None
+    if tr:
+        trend_out = {"row": {k: tr["row"].get(k) for k in ("symbol", "name", "cls", "global", "verdict", "d5",
+                                                              "quadrant", "n_agree")},
+                     "pillars": [{k: p.get(k) for k in ("id", "label", "v", "d5", "p")} for p in tr.get("pillars") or []],
+                     "global_series": tr.get("global_series"), "price_series": tr.get("price_series"),
+                     "price_meta": tr.get("price_meta"), "sources": tr.get("sources")}
+    return {"ok": True, "symbol": sym, "q": q, "query": query, "trend": trend_out, "cot": cots,
+            "events": evs[:10], "news": (news.get("results") or [])[:6] if news.get("ok") else [],
+            "news_error": None if news.get("ok") else news.get("error"),
+            "ideas": _ideas(sym, tr, cots, evs), "hub_url": f"{BASE}/#tendance/{sym}" if sym else f"{BASE}/#brief",
+            "read_at": time.time()}

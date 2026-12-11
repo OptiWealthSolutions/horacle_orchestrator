@@ -2343,7 +2343,61 @@ function anDetail(r) {
     ${a.body_md ? `<h4 class="an-h an-h3">Analyse complète</h4><div class="an-body">${mdDoc(a.body_md)}</div>` : '<div class="empty">Texte complet non enregistré.</div>'}
     ${(a.sources || []).length ? `<h4 class="an-h an-h3">Sources</h4><ol class="an-src">${a.sources.map((x) => `<li value="${esc(String(x.n || "").replace(/\D/g, "") || "")}">${link(x.url, esc(x.title || x.url || "—"))} <span class="muted">${esc([x.origin, x.date].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>` : ""}
     <div class="dk-th-foot"><span class="muted">enregistrée ${esc(anTime(a.created_at))} · ${esc([a.model, a.agent].filter(Boolean).join(" · ") || "modèle non précisé")}${a.thesis_id ? ` · thèse du Hub ${esc(a.thesis_id)}` : ""}</span></div>
+    <h4 class="an-h an-h3">Composants du Hub</h4>
+    <div id="an-hub" data-aid="${int(a.id)}"><div class="skeleton">Lecture du Hub (Tendance, COT, agenda, articles)…</div></div>
   </article>`;
+}
+
+// ── pont analyses ↔ Hub : graphiques, positionnement, agenda, articles et idées tirés du Hub ────────────────
+const HUB_WEB = "http://127.0.0.1:8000";
+function hubSeries(ser, label, unit = "") {
+  return { values: (ser && ser.y) || [], dates: (ser && ser.x) || [], label, unit };
+}
+function hubCtxHtml(c) {
+  if (!c || c.ok === false) return `<div class="note note-warn">Hub : ${esc((c && c.error) || "indisponible")}</div>`;
+  const t = c.trend, row = (t && t.row) || {};
+  const head = c.symbol
+    ? `<b>${esc(pairTxt(c.symbol))}</b> <span class="muted">${esc(row.name || "")}</span>${row.global != null ? ` <span class="badge ${sign(row.global)}">Tendance ${signed(row.global, 0)} · ${esc(row.verdict || "")}</span>` : ""}`
+    : `<b>« ${esc(c.q || c.query || "")} »</b>`;
+  const charts = t ? `<div class="hb-charts">
+      <div><div class="hb-cap">Cours · ${esc((t.price_meta || {}).source || "Hub")}</div>${lineChart(hubSeries(t.price_series, "Cours"), { h: 90 })}</div>
+      <div><div class="hb-cap">Tendance globale (−100..+100)</div>${lineChart(hubSeries(t.global_series, "Tendance"), { h: 90, color: "var(--pos)" })}</div>
+    </div>
+    ${table(["Pilier", ">Valeur", ">Δ 5 j", ">Percentile"], (t.pillars || []).map((p) => `<tr><td>${esc(p.label)}</td>
+      <td class="r">${sgn(p.v, 0)}</td><td class="r">${sgn(p.d5, 1)}</td><td class="r muted">${p.p == null ? "—" : int(p.p)}</td></tr>`))}` : "";
+  const cot = (c.cot || []).map((x) => `<div class="hb-cot"><div class="hb-cap">COT ${esc(x.name)} · net ${signed(x.net, 0)} % des positions spéculatives · percentile ${esc(x.pct ?? "—")} · rapport du ${esc(x.date || "—")}</div>
+      ${lineChart({ values: x.net_series || [], dates: [], label: `COT ${x.name}`, unit: "%" }, { h: 56, axis: false })}</div>`).join("");
+  const ideas = (c.ideas || []).length ? `<ul class="list hb-ideas">${c.ideas.map((i) => `<li><span class="badge">${esc(i.kind)}</span> ${esc(i.text)} <span class="muted">${esc(i.source)}</span></li>`).join("")}</ul>` : "";
+  const evs = (c.events || []).length ? `<ul class="list hb-evs">${c.events.map((e) => `<li><span class="mono">${esc(e.date || "")}</span> <b>${esc(e.ccy || "")}</b> ${esc(e.event || "")}
+      <span class="muted">${e.actual != null ? `publié ${esc(e.actual)}` : e.upcoming ? "à venir" : ""}${e.forecast != null ? ` · consensus ${esc(e.forecast)}` : ""}${e.z != null ? ` · surprise z ${num(e.z, 1)}` : ""}</span></li>`).join("")}</ul>` : `<div class="empty">Aucune publication des devises concernées sur la fenêtre.</div>`;
+  const news = (c.news || []).length ? `<ol class="an-src">${c.news.map((n) => `<li>${link(n.url, esc(n.title || n.url || "—"))} <span class="muted">${esc([n.source, (n.t || "").slice(0, 10), n.ref].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>`
+    : `<div class="empty">Aucun article proche${c.news_error ? ` (${esc(c.news_error)})` : ""}.</div>`;
+  return `<div class="hb-ctx">
+    <div class="hb-head">${head}<a class="muted" href="${esc(safeUrl(c.hub_url) || HUB_WEB)}" target="_blank" rel="noopener">ouvrir dans le Hub</a></div>
+    ${ideas ? `<div class="hb-cap">Idées tirées du Hub</div>${ideas}` : ""}
+    ${charts}${cot}
+    <div class="hb-cols"><div><div class="hb-cap">Agenda (Hub · calendrier)</div>${evs}</div>
+      <div><div class="hb-cap">Articles proches · Research Platform (embeddings) · « ${esc(c.query || "")} »</div>${news}</div></div>
+  </div>`;
+}
+async function paintAnHub(root) {
+  const box = root && root.querySelector("#an-hub");
+  if (!box) return;
+  try {
+    const d = await api(`/api/analyses/${int(box.dataset.aid)}/hub`);
+    box.innerHTML = d.contexts && d.contexts.length ? d.contexts.map(hubCtxHtml).join("")
+      : `<div class="empty">${esc(d.hint || "Aucun composant du Hub.")}</div>`;
+  } catch (e) { box.innerHTML = `<div class="note note-warn">Hub : ${esc(String(e))}</div>`; }
+}
+async function paintHubFree(root, q) {
+  const box = root && root.querySelector("#an-hub-free");
+  if (!box || !q) return;
+  box.innerHTML = `<div class="skeleton">Lecture du Hub…</div>`;
+  const isSym = /^[A-Za-z]{3}\/?[A-Za-z]{3}$|^[A-Za-z0-9]{2,8}$/.test(q.trim()) && !/\s/.test(q.trim());
+  try {
+    const d = await api(`/api/hub/context?${isSym ? "symbol" : "q"}=${encodeURIComponent(q.trim())}`);
+    box.innerHTML = card("Composants du Hub", hubCtxHtml(d), { tag: "à joindre à une analyse : champ hub [{type, symbol, q}]" });
+  } catch (e) { box.innerHTML = `<div class="note note-warn">Hub : ${esc(String(e))}</div>`; }
 }
 
 async function analysesView(el, nav, selId) {
@@ -2364,7 +2418,9 @@ async function analysesView(el, nav, selId) {
   if (!body) return;
   body.innerHTML = `${nav(`<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine d'analyse</a>`)}<div class="subtab-body thx">
     ${list.ok === false ? failed(list, "Analyses") : ""}
-    <div class="an-filter"><a class="${instr ? "" : "on"}" data-act="an-instr" data-instr="">tous</a>${instruments.map((i) => `<a class="${i === instr ? "on" : ""}" data-act="an-instr" data-instr="${esc(i)}">${esc(pairTxt(i))}</a>`).join("")}</div>
+    <div class="an-filter"><a class="${instr ? "" : "on"}" data-act="an-instr" data-instr="">tous</a>${instruments.map((i) => `<a class="${i === instr ? "on" : ""}" data-act="an-instr" data-instr="${esc(i)}">${esc(pairTxt(i))}</a>`).join("")}
+      <form id="an-hub-form" class="hb-form"><input name="q" placeholder="Hub : actif (EURUSD, XAUUSD) ou question" autocomplete="off"><button class="btn btn-ghost btn-sm">Composants du Hub</button></form></div>
+    <div id="an-hub-free"></div>
     ${rows.length || sel ? `<div class="an-grid">
       <div>${card("Fil des analyses", anList(rows, sel ? sel.analysis.id : null), { tag: "plus récentes d'abord · « depuis » = mouvement signé par le sens" })}
         ${due.length ? card("Échus, à trancher", anWatchTable(due)) : ""}</div>
@@ -2373,6 +2429,9 @@ async function analysesView(el, nav, selId) {
       <span class="mono">analysis_save</span> ou <span class="mono">POST /api/analyses</span>, après avoir lu <span class="mono">analysis_memory</span>.</div></div>`}
   </div>`;
   body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
+  const hf = $("#an-hub-form", body);
+  if (hf) hf.addEventListener("submit", (ev) => { ev.preventDefault(); paintHubFree(body, hf.q.value); });
+  if (sel) paintAnHub(body);
 }
 
 // ── daily et weekly macro de la doctrine : la note du jour (ou de la semaine) et ce qu'elle fait résonner ──────

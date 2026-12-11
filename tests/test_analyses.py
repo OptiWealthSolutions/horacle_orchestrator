@@ -282,3 +282,18 @@ def test_one_daily_per_day_one_weekly_per_week(db):
     assert [w["verdict"] for w in store.analyses(kind="weekly")] == ["s2"]
     assert store.period_bounds("weekly", "2026-12-10") == ("2026-12-07", "2026-12-13")
     assert store.period_bounds("these", "2026-12-10") is None
+
+
+def test_hub_components_bridge(db, monkeypatch):
+    c = TestClient(main.app)
+    seen = []
+    monkeypatch.setattr(main.hub, "context", lambda s, q, refresh=False: seen.append((s, q)) or {"ok": True, "symbol": s, "q": q})
+    r = c.post("/api/analyses", json={"kind": "daily", "decision": "PAS_DE_THESE", "summary": "s",
+                                      "hub": [{"type": "chart", "symbol": "eur/usd"}, {"type": "news", "q": "BCE hausse"}]})
+    assert r.status_code == 200, r.text
+    aid = r.json()["id"]
+    assert c.get(f"/api/analyses/{aid}").json()["analysis"]["hub"][0]["symbol"] == "EURUSD"
+    got = c.get(f"/api/analyses/{aid}/hub").json()
+    assert got["ok"] and seen == [("EURUSD", None), (None, "BCE hausse")] and len(got["contexts"]) == 2
+    bad = c.post("/api/analyses", json={"kind": "daily", "decision": "PAS_DE_THESE", "hub": [{"type": "x", "symbol": "A"}]})
+    assert bad.status_code == 400

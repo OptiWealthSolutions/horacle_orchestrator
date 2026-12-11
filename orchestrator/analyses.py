@@ -209,6 +209,24 @@ def levels(v, direction: str | None) -> dict | None:
     return out
 
 
+def _hub_refs(rows) -> list[dict]:
+    """Composants du Hub joints à l'analyse : {type: chart | trend | cot | calendar | news, symbol, q, note}."""
+    if rows in (None, ""):
+        return []
+    if not isinstance(rows, list) or len(rows) > 12:
+        raise Invalid("hub : liste de 12 composants au plus")
+    out = []
+    for i, r in enumerate(rows, 1):
+        if not isinstance(r, dict) or r.get("type") not in hub.HUB_REF_TYPES:
+            raise Invalid(f"hub {i} : type parmi {', '.join(hub.HUB_REF_TYPES)}")
+        sym = (_text(r.get("symbol"), "symbol", 12) or "").replace("/", "").upper() or None
+        q = _text(r.get("q"), "q", 300)
+        if not sym and not q:
+            raise Invalid(f"hub {i} : symbol ou q requis")
+        out.append({"type": r["type"], "symbol": sym, "q": q, "note": _text(r.get("note"), "note", 400)})
+    return out
+
+
 def _sources(rows) -> list[dict]:
     if rows in (None, ""):
         return []
@@ -430,7 +448,7 @@ def validate(b: dict) -> tuple[dict, list[dict], list[dict]]:
         "balance": bal["balance"] if bal else None, "veto": int(bal["veto"]) if bal else None,
         "grade": grade, "review": review, "regime": _text(b.get("regime"), "regime", 200),
         "verdict": _text(b.get("verdict"), "verdict", 600), "summary": _text(b.get("summary"), "summary", 2000),
-        "body_md": str(body) if body else None, "pros_cons": rows, "sources": _sources(b.get("sources")),
+        "body_md": str(body) if body else None, "pros_cons": rows, "sources": _sources(b.get("sources")), "hub": _hub_refs(b.get("hub")),
         "warnings": warnings, "ef_score": _num(b.get("ef_score"), "ef_score"),
         "model": _text(b.get("model"), "model", 80), "agent": _text(b.get("agent"), "agent", 80),
         "thesis_id": _text(b.get("thesis_id"), "thesis_id", 80), "horizon_date": horizon,
@@ -485,7 +503,7 @@ def validate_macro(b: dict) -> tuple[dict, list[dict], list[dict]]:
         "grade": grade, "review": _choice(b.get("review"), REVIEWS, "review"),
         "regime": _text(b.get("regime"), "regime", 200), "verdict": _text(b.get("verdict"), "verdict", 600)
         or (prev or {}).get("verdict"), "summary": _text(b.get("summary"), "summary", 2000),
-        "body_md": str(body) if body else None, "pros_cons": rows, "sources": _sources(b.get("sources")),
+        "body_md": str(body) if body else None, "pros_cons": rows, "sources": _sources(b.get("sources")), "hub": _hub_refs(b.get("hub")),
         "warnings": warnings, "ef_score": None, "model": _text(b.get("model"), "model", 80),
         "agent": _text(b.get("agent"), "agent", 80), "thesis_id": None, "horizon_date": horizon, "trade_id": None,
         "levels": None, "subject": subj, "macro": m, "parent_id": prev["id"] if prev else None,

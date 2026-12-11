@@ -226,6 +226,15 @@ def analysis_doctrine() -> str:
 
 
 @mcp.tool()
+def analysis_hub_context(symbol: str = "", query: str = "") -> dict:
+    """Composants du Hub à joindre à une analyse : Tendance de l'actif (score −100..+100, piliers, séries du cours et
+    du score), COT lié (position nette en % du brut, percentile, série), publications de ses devises, articles proches
+    (embeddings Research Platform) et idées tirées de ces chiffres. Pour qu'une analyse les affiche, ajouter au JSON
+    d'analysis_save : hub: [{type: chart | trend | cot | calendar | news, symbol, q, note}]."""
+    return _get("/api/hub/context", **{k: v for k, v in (("symbol", symbol), ("q", query)) if v})
+
+
+@mcp.tool()
 def analysis_memory(instrument: str = "", days: int = 30, subject: str = "") -> dict:
     """Mémoire des analyses (doctrine §11), à lire AVANT d'analyser un instrument : dernières analyses (décision,
     tableau POUR / CONTRE, phrase falsifiable, mouvement du cours depuis), dernière analyse complète, voisins de devise

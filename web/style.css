@@ -2060,3 +2060,13 @@ html[data-ho-theme="gris"] .ov-agenda, html[data-ho-theme="gris"] #ag-page-root 
 .mr-ev li { display: flex; gap: 10px; padding: 5px 0; border-bottom: 1px solid var(--line2); font-size: 12.5px; }
 .mr-ev li:last-child { border-bottom: 0; }
 .mr-ev .t { width: 44px; color: var(--muted); flex: 0 0 auto; }
+
+/* pont analyses ↔ Hub */
+.hb-ctx { border-top: 1px solid var(--line); padding: 12px 0 4px; }
+.hb-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 8px; }
+.hb-cap { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 10px 0 4px; }
+.hb-charts, .hb-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.hb-ideas li, .hb-evs li { padding: 4px 0; }
+.hb-form { display: inline-flex; gap: 6px; margin-left: auto; }
+.hb-form input { font: inherit; font-size: 12px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 0; min-width: 260px; background: transparent; color: inherit; }
+@media (max-width: 900px) { .hb-charts, .hb-cols { grid-template-columns: 1fr; } }

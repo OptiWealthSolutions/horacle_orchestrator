@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -478,6 +479,21 @@ def proplab_fonds_propres(refresh: bool = False):
     return proplab.fonds_propres(refresh=refresh)
 
 
+@app.get("/api/hub/context")
+def hub_context(symbol: str | None = None, q: str | None = None, refresh: bool = False):
+    """Composants du Hub autour d'un actif ou d'une question (pont analyses ↔ Hub)."""
+    if not symbol and not q:
+        return {"ok": False, "error": "symbol ou q requis"}
+    return hub.context(symbol, q, refresh=refresh)
+
+
+@app.get("/api/hub/intel/{path:path}")
+def hub_intel(path: str, request: Request):
+    """Relais en lecture d'une vue intel du Hub (liste fermée de vues, voir bridges/hub.INTEL_PATHS)."""
+    params = {k: v for k, v in request.query_params.items() if k in ("q", "limit", "hours", "back", "fwd", "tf", "n", "years")}
+    return hub.intel(path, **params)
+
+
 @app.get("/api/hub")
 def hub_view(refresh: bool = False, date: str | None = None):
     if date is not None and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
@@ -752,6 +768,27 @@ def analyses_one(aid: int):
         if a.get("instrument") else []
     return {"ok": True, "analysis": analyses.with_moves([a])[0], "chain": chain,
             "next": [{k: x.get(k) for k in ("id", "day", "decision")} for x in later]}
+
+
+@app.get("/api/analyses/{aid}/hub")
+def analyses_hub(aid: int, refresh: bool = False):
+    """Composants du Hub d'une analyse : son instrument, puis les actifs et questions joints (champ `hub`)."""
+    a = store.analysis(aid)
+    if not a:
+        raise HTTPException(404, "analyse introuvable")
+    refs = a.get("hub") or []
+    keys: list[tuple[str | None, str | None]] = []
+    if a.get("instrument"):
+        keys.append((a["instrument"], None))
+    for r in refs:
+        k = (r.get("symbol"), r.get("q") if not r.get("symbol") else None)
+        if k not in keys:
+            keys.append(k)
+    keys = keys[:4]
+    with ThreadPoolExecutor(4) as ex:
+        ctx = list(ex.map(lambda k: hub.context(k[0], k[1], refresh=refresh), keys))
+    return {"ok": True, "id": aid, "refs": refs, "contexts": ctx,
+            "hint": None if keys else "Aucun instrument ni composant du Hub joint (champ hub de l'analyse)."}
 
 
 @app.post("/api/analyses")

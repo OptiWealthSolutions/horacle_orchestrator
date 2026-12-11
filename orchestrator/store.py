@@ -389,6 +389,7 @@ def _connect(path: Path = DB_PATH) -> sqlite3.Connection:
 # colonnes ajoutées après la création d'une table : (table, colonne, type)
 # subject : thèse macro sans ticker (doctrine §15) ; macro : sa fiche (question, mesure, invalidation, clôture…)
 MIGRATIONS = (("analyses", "levels", "TEXT"), ("analyses", "subject", "TEXT"), ("analyses", "macro", "TEXT"),
+              ("analyses", "hub", "TEXT"),
               ("analysis_watch", "subject", "TEXT"))
 
 
@@ -576,8 +577,8 @@ def update_trade(tid: int, fields: dict) -> dict | None:
 ANALYSIS_FIELDS = ("day", "kind", "instrument", "direction", "decision", "conviction", "balance", "veto", "grade",
                    "review", "regime", "verdict", "summary", "body_md", "pros_cons", "sources", "warnings", "ef_score",
                    "price", "price_asof", "model", "agent", "parent_id", "thesis_id", "trade_id", "horizon_date",
-                   "levels", "subject", "macro")
-_JSON_COLS = ("pros_cons", "sources", "warnings", "levels", "macro")
+                   "levels", "subject", "macro", "hub")
+_JSON_COLS = ("pros_cons", "sources", "warnings", "levels", "macro", "hub")
 _NULL_JSON = ("levels", "macro")  # objets : null quand absents (les autres colonnes JSON sont des listes)
 WATCH_STATUS = ("open", "confirmed", "invalidated", "pending", "expired", "dropped")
 
