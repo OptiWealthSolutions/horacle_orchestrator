@@ -1,0 +1,97 @@
+/* World Monitor : charte Horacle (noir sur blanc, angles droits, couleur = signal), plein écran. */
+body.wm { margin: 0; height: 100vh; display: grid; grid-template-rows: auto auto 1fr; overflow: hidden; background: var(--bg, #fff); color: var(--ink); font-family: var(--font); }
+.wm-top { display: flex; align-items: center; gap: 18px; padding: 0 18px; height: 46px; border-bottom: 1px solid var(--line); }
+.wm-brand { display: flex; align-items: center; gap: 8px; font-size: 12px; letter-spacing: 0.18em; color: var(--ink); text-decoration: none; }
+.wm-brand b { font-weight: 600; }
+.wm-sq { width: 10px; height: 10px; background: var(--ink); display: inline-block; }
+.wm-layers { display: flex; gap: 0; margin-left: 12px; }
+.wm-layers button, .wm-live-btn { border: 1px solid var(--line); background: transparent; color: var(--ink); font: 500 11px var(--font); letter-spacing: 0.06em;
+  text-transform: uppercase; padding: 5px 10px; cursor: pointer; margin-left: -1px; transition: background 0.15s ease-out; }
+.wm-layers button.on, .wm-live-btn.on { background: var(--ink); color: #fff; border-color: var(--ink); }
+.wm-live-btn { margin-left: auto; }
+.wm-clock { font: 500 12px var(--mono, var(--font)); font-variant-numeric: tabular-nums; color: var(--muted); min-width: 150px; text-align: right; }
+
+.wm-strip { display: grid; grid-template-columns: 120px minmax(0, 1.3fr) 110px minmax(0, 1fr); border-bottom: 1px solid var(--line); min-height: 66px; }
+.wm-strip-k { padding: 10px 14px; font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; border-right: 1px solid var(--line); }
+.wm-strip-k small { display: block; font-weight: 400; letter-spacing: 0.02em; text-transform: none; color: var(--muted); margin-top: 3px; }
+.wm-sit { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-right: 1px solid var(--line); }
+.wm-sit-i { padding: 8px 12px; border-right: 1px solid var(--line); cursor: pointer; min-width: 0; }
+.wm-sit-i:hover { background: var(--soft); }
+.wm-sit-i b { display: flex; justify-content: space-between; font-size: 13px; font-weight: 600; }
+.wm-sit-i span { display: block; font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.wm-up { padding: 6px 12px; font-size: 11.5px; display: grid; gap: 2px; align-content: center; }
+.wm-up div { display: grid; grid-template-columns: 70px 34px minmax(0, 1fr); gap: 8px; white-space: nowrap; overflow: hidden; }
+.wm-up i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; }
+.wm-up span { overflow: hidden; text-overflow: ellipsis; }
+
+.wm-main { display: grid; grid-template-columns: 380px minmax(0, 1fr); min-height: 0; }
+.wm-panel { border-right: 1px solid var(--line); overflow-y: auto; min-height: 0; }
+.wm-hint { padding: 18px; color: var(--muted); font-size: 13px; line-height: 1.5; }
+.wm-map { position: relative; min-height: 0; overflow: hidden; background: #f6f7f8; }
+.wm-map svg { width: 100%; height: 100%; display: block; cursor: grab; }
+.wm-map svg:active { cursor: grabbing; }
+.wm-loading { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; }
+.wm-c { fill: #e7e9ec; stroke: #fff; stroke-width: 0.5; cursor: pointer; transition: fill 0.15s ease-out; }
+.wm-c:hover { fill: #cfd3d8; }
+.wm-c.sel { stroke: var(--ink); stroke-width: 1.4; }
+.wm-sphere { fill: #f6f7f8; }
+.wm-grat { fill: none; stroke: #e3e6ea; stroke-width: 0.5; }
+.wm-arc { fill: none; stroke-linecap: round; pointer-events: none; }
+.wm-arc.x { stroke: var(--pos); } .wm-arc.m { stroke: var(--neg); stroke-dasharray: 4 3; }
+.wm-dot { fill: var(--ink); pointer-events: none; }
+.wm-tip { position: absolute; pointer-events: none; background: var(--ink); color: #fff; font-size: 11px; padding: 4px 7px; white-space: nowrap; z-index: 3; }
+.wm-legend { position: absolute; left: 12px; bottom: 12px; background: rgba(255, 255, 255, 0.92); border: 1px solid var(--line); padding: 7px 10px; font-size: 11px; color: var(--muted); display: grid; gap: 3px; }
+.wm-legend i { display: inline-block; width: 18px; height: 2px; margin-right: 6px; vertical-align: middle; }
+
+/* volet du pays */
+.wm-h { padding: 14px 18px 10px; border-bottom: 1px solid var(--line); }
+.wm-h-k { font-size: 10.5px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.wm-h-t { font-size: 22px; font-weight: 600; margin-top: 2px; letter-spacing: -0.01em; }
+.wm-cells { display: grid; grid-template-columns: 1fr 1fr; border-bottom: 1px solid var(--line); }
+.wm-cell { padding: 10px 18px; border-right: 1px solid var(--line); }
+.wm-cell:last-child { border-right: 0; }
+.wm-cell-k { font-size: 10px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); }
+.wm-cell-v { font-size: 18px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.wm-cell-s { font-size: 11px; color: var(--muted); }
+.wm-sec { padding: 12px 18px; border-bottom: 1px solid var(--line); }
+.wm-sec-t { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; margin-bottom: 8px; }
+.wm-sec-t span { font-weight: 400; color: var(--muted); letter-spacing: 0.02em; text-transform: none; }
+.wm-ev { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; gap: 8px; font-size: 12px; padding: 4px 0; border-bottom: 1px dotted var(--line); }
+.wm-ev:last-child { border-bottom: 0; }
+.wm-ev i { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; font-size: 11px; }
+.wm-ev b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.wm-ev small { color: var(--muted); font-weight: 400; }
+.wm-imp { display: inline-block; width: 6px; height: 6px; margin-right: 5px; background: var(--line); vertical-align: middle; }
+.wm-imp.fort { background: var(--neg); } .wm-imp.moyen { background: var(--warn); }
+.wm-art { display: block; padding: 6px 0; color: var(--ink); text-decoration: none; font-size: 12.5px; line-height: 1.4; border-bottom: 1px dotted var(--line); }
+.wm-art:last-child { border-bottom: 0; }
+.wm-art:hover { text-decoration: underline; }
+.wm-art small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+.wm-tr { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.wm-tr-k { font-size: 10px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-bottom: 4px; }
+.wm-bar { display: grid; grid-template-columns: minmax(0, 1fr) 42px; gap: 6px; font-size: 11.5px; align-items: center; padding: 2px 0; cursor: pointer; }
+.wm-bar span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; position: relative; padding-left: 2px; }
+.wm-bar span::before { content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--w); background: currentColor; opacity: 0.35; }
+.wm-bar.x span { color: var(--pos); } .wm-bar.m span { color: var(--neg); }
+.wm-bar b { font-weight: 500; text-align: right; font-variant-numeric: tabular-nums; }
+.wm-src { padding: 10px 18px 18px; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.wm-err { color: var(--neg); font-size: 12px; }
+
+/* fenêtre Bloomberg mobile (écran dans l'écran) */
+.wm-pip { position: fixed; right: 20px; bottom: 20px; width: 440px; height: 280px; min-width: 260px; min-height: 170px; z-index: 20; background: #000;
+  border: 1px solid var(--ink); display: flex; flex-direction: column; resize: both; overflow: hidden; }
+.wm-pip[hidden] { display: none; }
+.wm-pip-h { display: flex; align-items: center; gap: 8px; padding: 4px 6px 4px 10px; background: var(--ink); color: #fff; font-size: 11px; letter-spacing: 0.06em;
+  text-transform: uppercase; cursor: move; user-select: none; }
+.wm-pip-h span { white-space: nowrap; }
+.wm-pip-h input { flex: 1; min-width: 0; background: transparent; border: 1px solid #444; color: #fff; font: 11px var(--font); padding: 2px 5px; }
+.wm-pip-h button { background: none; border: 0; color: #fff; font-size: 16px; cursor: pointer; padding: 0 4px; }
+.wm-pip iframe { flex: 1; width: 100%; border: 0; }
+.wm-pip.drag iframe { pointer-events: none; }
+
+@media (max-width: 900px) {
+  .wm-main { grid-template-columns: 1fr; grid-template-rows: 45vh 1fr; }
+  .wm-panel { order: 2; border-right: 0; border-top: 1px solid var(--line); }
+  .wm-strip { grid-template-columns: 1fr; }
+  .wm-sit { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

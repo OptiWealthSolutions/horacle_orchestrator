@@ -6,7 +6,7 @@
 // `parts` = vues empilées dans la section ; `scene` = paysage de la bannière.
 const SECTIONS = [
   { id: "overview", label: "Dashboard", scene: "overview" },
-  { id: "macro", label: "Macro Research", parts: ["hub"], scene: "macro", sub: "thèses, analyses et routine du matin, cartes causales de recherche, news et calendrier" },
+  { id: "macro", label: "Macro Research", parts: ["hub"], scene: "macro", sub: "thèses à venir en un coup d'œil, cartes causales de recherche ; le reste vit dans le Hub" },
   { id: "trading", label: "Trading", tabs: ["desk", "track", "trade_record", "fonds_propres", "edge", "thanos", "proplab", "vps"], scene: "track", sub: "desk d'exécution, comptes live, trade record FTMO réels, paniers Fonds propres, usure de l'alpha, backtests Thanos et PropFirm, VPS MetaTrader 5" },
   { id: "investissement", label: "Investissement", tabs: ["portefeuille", "capitalis", "equity", "doctrine_invest"], scene: "capitalis", sub: "plan du portefeuille face au détenu, propositions Capitalis, notes de recherche actions, doctrine" },
   { id: "perso", label: "Perso", tabs: ["agenda", "taches", "objectifs", "activity", "apply"], scene: "apply", sub: "agenda et révisions, tâches et capture, objectifs et habitudes, productivité (temps, écran, livrables), candidatures" },
@@ -724,7 +724,7 @@ const dgBias = (b) => {
 };
 
 const dgAnalysis = (a) => {
-  if (!a || !a.ok) return dgCard("Analyses & thèses macro", failed(a || {}, "Doctrine macro"), { footHref: "#macro/daily", footLabel: "Daily macro →" });
+  if (!a || !a.ok) return dgCard("Analyses & thèses macro", failed(a || {}, "Doctrine macro"), { footHref: "#macro/theses", footLabel: "Thèses →" });
   const n = a.note;
   const noteHtml = n
     ? `<div class="dg-daily">
@@ -765,13 +765,13 @@ const dgAnalysis = (a) => {
   return dgCard("Analyses & thèses macro", `${noteHtml}${thesesHtml}${watchHtml}`, {
     meta: metaTxt,
     footLeft: `${int(act.length)} active(s) · ${int(mts.length)} thèse(s) macro${a.n_due ? ` · ${int(a.n_due)} suivi(s) échu(s)` : ""}`,
-    footHref: "#macro/daily",
+    footHref: "#macro/theses",
     footLabel: "Daily & thèses →",
   });
 };
 
 const dgNews = (n) => {
-  if (!n || !n.ok) return dgCard("Publications clés · macro", failed(n || {}, "Research Platform"), { footHref: "#macro/analyses", footLabel: "Ce matin →" });
+  if (!n || !n.ok) return dgCard("Publications clés · macro", failed(n || {}, "Research Platform"), { footHref: "#macro/theses", footLabel: "Thèses →" });
   const papers = (n.papers || []).slice(0, 5);
   const body = papers.length
     ? `<ol class="news dg-news">${papers.map((p) => `<li>
@@ -784,13 +784,13 @@ const dgNews = (n) => {
   return dgCard("Publications clés · macro", body, {
     meta: `<span>${n.mode === "impact" ? "top impact · 24 h" : "dernières 48 h"}</span>`,
     footLeft: `${int(papers.length)} publication(s) sélectionnée(s)`,
-    footHref: "#macro/analyses",
+    footHref: "#macro/theses",
     footLabel: "Ce matin →",
   });
 };
 
 const dgCalendar = (c) => {
-  if (!c || !c.ok) return dgCard("Agenda macro · fort impact", failed(c || {}, "Calendrier économique"), { footHref: "#macro/news", footLabel: "News →" });
+  if (!c || !c.ok) return dgCard("Agenda macro · fort impact", failed(c || {}, "Calendrier économique"), { footHref: "http://127.0.0.1:8000/#/calendrier", footLabel: "Calendrier du Hub →" });
   const now = Date.now() / 1000;
   const evs = (c.events || []).slice(0, 6);
   const when = (e) => {
@@ -818,7 +818,7 @@ const dgCalendar = (c) => {
   return dgCard("Agenda macro · fort impact", body, {
     meta: `<span>${int(c.n_upcoming ?? evs.length)} à venir</span>`,
     footLeft: "Catalyseurs TradingView (impact fort)",
-    footHref: "#macro/news",
+    footHref: "http://127.0.0.1:8000/#/calendrier",
     footLabel: "Calendrier →",
   });
 };
@@ -1591,15 +1591,16 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["theses", "Thèses"], ["analyses", "Analyses"], ["recherche", "Recherche macro"], ["news", "News & Calendrier"]];
+const MACRO_TABS = [["theses", "Thèses"], ["recherche", "Recherche macro"]];
 // sous-pages de l'onglet Analyses (barre secondaire) : routine du matin, daily, weekly, fil des analyses, bilan
 const MR_SEG = [["analyses", "Ce matin"], ["daily", "Daily"], ["weekly", "Weekly"], ["fil", "Fil des analyses"], ["bilan", "Bilan"]];
 // rapport du Hub rangé sous Daily macro ; fil des analyses et guide de lecture rangés sous Thèses (vue unique)
 // le scoreboard vit dans le desk (rail « Zones monétaires ») ; le détail des modèles reste sous #macro/modeles
-const MACRO_HIDDEN = { hubdaily: "analyses", daily: "analyses", weekly: "analyses", fil: "analyses", bilan: "analyses",
-  guide: "theses", modeles: "theses", research: "recherche" };
+const MACRO_HIDDEN = { research: "recherche" };
 // anciennes adresses de l'onglet Recherche (#recherche/veille…) et du Desk, passé dans Trading
-const MACRO_LEGACY = { veille: "news", alertes: "news", scoreboard: "theses" };
+// vues retirées le 2026-12-11 (analyses, daily, weekly, news et calendrier : le Hub les porte) → Thèses
+const MACRO_LEGACY = { veille: "theses", alertes: "theses", scoreboard: "theses", analyses: "theses", daily: "theses", weekly: "theses",
+  fil: "theses", bilan: "theses", news: "theses", hubdaily: "theses", guide: "theses", modeles: "theses" };
 
 const TR_CLASS = { fx: "FX", index: "Indice", indices: "Indice", commodity: "Matière", commodities: "Matière", rates: "Taux", crypto: "Crypto" };
 // Tendance du Hub : score global −100..+100 et ses quatre piliers, valeurs telles quelles (bande neutre ±20)
@@ -2584,6 +2585,73 @@ function mtDetail(d) {
   </article>`;
 }
 
+// ── Thèses : cartes en un coup d'œil (comme un track record), « Ouvrir » mène au dossier dans le Hub ───────────
+const HUB_UI = "http://127.0.0.1:8000";
+const TC_STATUS = { "en attente": ["à venir", "warn"], ouverte: ["ouverte", "pos"], close: ["close", ""], "écartée": ["écartée", ""], "sans thèse": ["écartée", ""] };
+function tcSpark(ch, entry, dir) {
+  const ys = (ch && ch.y) || [];
+  const pts = ys.map((v, i) => [i, v]).filter(([, v]) => v != null);
+  if (pts.length < 2) return `<div class="tc-spark empty">pas de cours</div>`;
+  const vals = pts.map(([, v]) => v).concat(entry != null ? [entry] : []);
+  const lo = Math.min(...vals), hi = Math.max(...vals), W = 300, Hh = 46, n = ys.length - 1 || 1;
+  const X = (i) => (i / n) * W, Y = (v) => Hh - 3 - ((v - lo) / (hi - lo || 1)) * (Hh - 6);
+  const last = pts[pts.length - 1][1];
+  const good = entry == null ? null : (dir === "short" ? last <= entry : last >= entry);
+  const col = good == null ? "var(--ink)" : good ? "var(--pos)" : "var(--neg)";
+  return `<svg class="tc-spark" viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none">${entry != null ? `<line x1="0" x2="${W}" y1="${Y(entry).toFixed(1)}" y2="${Y(entry).toFixed(1)}" class="tc-entry"/>` : ""}
+    <polyline fill="none" stroke="${col}" stroke-width="1.4" points="${pts.map(([i, v]) => `${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join(" ")}"/></svg>`;
+}
+function tcCard(t, d) {
+  const st = TC_STATUS[(t.status || "").toLowerCase()] || [t.status || "—", ""];
+  const inst = (t.instruments || [])[0] || { symbol: t.instrument, direction: t.direction };
+  const ch = ((d && d.charts) || [])[0] || {};
+  const lv = (d && d.levels) || t.levels || {};
+  const entry = ch.entry != null ? ch.entry : lv.entry;
+  const mv = ch.move_pct != null ? ch.move_pct : t.move_pct;
+  const signedMv = mv == null ? null : (inst.direction === "short" ? -mv : mv);
+  const ev = (d && d.evidence) || {};
+  const nPro = (ev.support || []).length, nCon = (ev.against || []).length;
+  const nWatch = ((d && d.watch) || []).filter((w) => w.status !== "confirmed" && w.status !== "invalidated").length;
+  const nLog = 1 + ((d && d.chain) || []).length;
+  const q = (t.question || t.verdict || "").replace(/^ESSAI · /, "");
+  const essai = /^ESSAI/.test(t.verdict || "");
+  return `<article class="tc-card">
+    <div class="tc-top"><span class="tc-dot ${st[1]}"></span><b>${esc(st[0])}</b><span>thèse</span>${essai ? '<span class="badge warn">essai</span>' : ""}${t.conviction ? `<span>conviction ${esc(t.conviction)}</span>` : ""}
+      <span class="tc-when">${t.horizon ? `échéance ${esc(t.horizon)}` : esc(t.day || "")}</span></div>
+    <p class="tc-q">${esc(q)}</p>
+    <div class="tc-px"><div><div class="tc-inst">${esc(pairTxt(inst.symbol || "—"))} <b>${esc((inst.direction || "").toUpperCase())}</b></div>
+      <div class="tc-lv"><span>${entry != null ? num(entry, entry > 100 ? 2 : 4) : "—"}<small>entrée</small></span><i>→</i><span>${ch.last != null ? num(ch.last, ch.last > 100 ? 2 : 4) : "—"}<small>dernier</small></span></div></div>
+      <div class="tc-mv ${signedMv == null ? "" : sign(signedMv)}">${signedMv == null ? "—" : `${signedMv > 0 ? "▲ +" : signedMv < 0 ? "▼ " : ""}${num(signedMv, 2)} %`}<small>${signedMv == null ? "" : "dans le sens de la thèse"}</small></div></div>
+    ${tcSpark(ch, entry, inst.direction)}
+    <div class="tc-meta">${lv.stop != null ? `stop <b>${num(lv.stop, lv.stop > 100 ? 2 : 4)}</b>` : ""}${lv.tp1 != null ? ` · objectif <b>${num(lv.tp1, lv.tp1 > 100 ? 2 : 4)}</b>` : ""}${lv.tp2 != null ? ` · <b>${num(lv.tp2, lv.tp2 > 100 ? 2 : 4)}</b>` : ""}${t.days_left != null ? ` · ${int(t.days_left)} j restants` : ""}</div>
+    ${d && d.summary ? `<div class="tc-note"><span>Note</span><p>${esc(d.summary)}</p></div>` : ""}
+    <div class="tc-foot"><span><b class="pos">${int(nPro)}+</b> / <b class="neg">${int(nCon)}−</b> preuves</span><span>${int(nWatch)} à surveiller</span><span>${int(nLog)} journal</span>
+      <a href="${HUB_UI}/#/theses?id=${int(t.id)}" target="_blank" rel="noopener">Ouvrir →</a></div>
+  </article>`;
+}
+async function thesesCardsView(el, nav) {
+  const right = `<a class="muted" href="${HUB_UI}/#/theses" target="_blank" rel="noopener">Thèses du Hub ↗</a>`;
+  el.innerHTML = `<div id="v-body">${nav(right)}<div class="subtab-body"><div class="skeleton">Lecture des thèses…</div></div></div>`;
+  const lst = await api("/api/hub/intel/theses?days=365").catch((e) => ({ ok: false, error: e.message }));
+  const body = $(".subtab-body", el);
+  if (!body) return;
+  if (!lst || lst.ok === false) { body.innerHTML = failed(lst || {}, "Thèses du Hub"); return; }
+  const rows = lst.theses || [];
+  const future = rows.filter((t) => (t.status || "").toLowerCase() === "en attente"), open = rows.filter((t) => (t.status || "").toLowerCase() === "ouverte");
+  const closed = rows.filter((t) => !future.includes(t) && !open.includes(t));
+  const dets = await Promise.all(rows.map((t) => api(`/api/hub/intel/theses/${int(t.id)}`).catch(() => null)));
+  const det = Object.fromEntries(rows.map((t, i) => [t.id, dets[i]]));
+  const grid = (title, list, empty) => `<div class="block-head"><h3>${esc(title)}</h3><span class="muted">${int(list.length)}</span></div>
+    ${list.length ? `<div class="tc-grid">${list.map((t) => tcCard(t, det[t.id])).join("")}</div>` : `<div class="empty">${esc(empty)}</div>`}`;
+  body.innerHTML = `${kpis([["À venir", int(future.length), "thèses préparées, pas encore ouvertes"], ["Ouvertes", int(open.length), "en cours"],
+      ["Closes", int(closed.length), "gagnées, perdues ou écartées"], ["Total", int(rows.length), "sur 365 jours"]], "kpi-grid-4")}
+    ${grid("Thèses à venir", future, "Aucune thèse à venir pour l'instant.")}
+    ${open.length ? grid("Thèses ouvertes", open, "") : ""}
+    ${closed.length ? grid("Thèses closes", closed, "") : ""}
+    <p class="muted small">Chaque carte reprend la thèse telle qu'écrite (Hub, à partir des analyses de l'orchestrateur) et le cours de son instrument ;
+    « Ouvrir » affiche le dossier complet dans le Hub, dans une nouvelle fenêtre.</p>`;
+}
+
 async function macroThesesView(el, nav, sel) {
   el.innerHTML = `<div id="v-body">${nav("")}<div class="subtab-body"><div class="skeleton">Lecture des thèses macro…</div></div></div>`;
   const [reg, one] = await Promise.all([api("/api/theses_macro?status=all"), sel ? api(`/api/theses_macro/${encodeURIComponent(sel)}`) : Promise.resolve(null)]);
@@ -2745,28 +2813,23 @@ async function macroGuideView(el, nav) {
 VIEWS.hub = async (el, { refresh = false } = {}) => {
   const raw = location.hash.slice(1).split("/");
   let sub = raw[1] || "";
-  if (raw[0] === "recherche") sub = MACRO_LEGACY[sub] || (sub === "research" ? "research" : "news");
+  if (raw[0] === "recherche") sub = sub === "research" ? "research" : "recherche";
   sub = MACRO_LEGACY[sub] || sub;
   if (sub === "desk") { location.replace("#trading/desk"); return; }
   // #macro/analyses/<id> = une analyse du fil ; #macro/analyses seul = la routine du matin
-  const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] || sub === "hubdaily" ? sub : (S.macroTab || "theses");
+  const tab = MACRO_TABS.some(([k]) => k === sub) || MACRO_HIDDEN[sub] ? sub : (S.macroTab || "theses");
   S.macroTab = MACRO_TABS.some(([k]) => k === tab) ? tab : MACRO_HIDDEN[tab] || "theses";
   const onTab = MACRO_HIDDEN[tab] || tab;
   const selId = raw[2];
   const anSel = tab === "analyses" && selId ? "fil" : tab;
   if (tab !== "modeles" && tab !== "hubdaily") {
-    const seg = onTab === "analyses" ? `<nav class="mr-seg">${MR_SEG.map(([k, label]) => `<a href="#macro/${k}" class="${k === anSel ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>` : "";
+    const seg = "";
     const nav = (rightHtml) => `<div class="subtabs"><nav>${MACRO_TABS.map(([k, label]) => `<a href="#macro/${k}" class="${k === onTab ? "on" : ""}">${esc(label)}</a>`).join("")}</nav>
-      <div class="subtabs-right">${rightHtml}</div></div>${seg}`;
-    if (tab === "daily" || tab === "weekly") return macroNoteView(el, nav, tab, selId);
-    if (tab === "theses") return macroThesesView(el, nav, selId && decodeURIComponent(selId));
-    if (tab === "guide") return macroGuideView(el, nav);
-    if (tab === "bilan") return scorecardView(el, nav);
+      <div class="subtabs-right">${rightHtml} <a class="muted" href="/monitor" target="_blank" rel="noopener">World Monitor ↗</a></div></div>${seg}`;
+    if (tab === "theses") return thesesCardsView(el, nav);
     if (tab === "recherche") return researchMapView(el, nav, selId && decodeURIComponent(selId));
-    if (tab === "news") return newsView(el, nav);
     if (tab === "research") { el.innerHTML = `${nav('<a class="muted" href="#macro/recherche">← Recherche macro</a>')}<div class="subtab-body" id="mr-rp"></div>`; return VIEWS.research($("#mr-rp", el), { refresh }); }
-    if (tab === "analyses" && !selId) return morningView(el, nav);
-    return analysesView(el, nav, selId);
+    return thesesCardsView(el, nav);
   }
   el.innerHTML = `<div id="v-body" class="skeleton">Lecture du Hub…</div>`;
   const load = () => api(`/api/hub?${refresh ? "refresh=1&" : ""}${S.macroDate ? `date=${encodeURIComponent(S.macroDate)}` : ""}`);
@@ -2924,10 +2987,10 @@ async function morningView(el, nav) {
         { tag: `${int(id)}/${int(inn)} tranchées` })}</div>
       <div>${card("Publications fortes", evs.length ? `<ul class="mr-ev">${evs.map((e) => `<li><span class="t">${lvTime(e.ts)}</span><b class="mono">${esc(e.ccy || e.country || "")}</b>
           <span>${esc(e.title)}${e.released ? ` · <b>${lvVal(e.actual, e.unit)}</b> ${lvSurp(e.surprise, e.unit)}` : e.forecast != null ? ` <span class="faint">attendu ${lvVal(e.forecast, e.unit)}</span>` : ""}</span></li>`).join("")}</ul>`
-          : '<div class="empty">Aucune publication forte dans les 30 h.</div>', { tag: "dernières 6 h et 30 h à venir", actions: '<a class="muted" href="#macro/news">calendrier →</a>' })}
+          : '<div class="empty">Aucune publication forte dans les 30 h.</div>', { tag: "dernières 6 h et 30 h à venir", actions: '<a class="muted" href="http://127.0.0.1:8000/#/calendrier" target="_blank" rel="noopener">calendrier du Hub →</a>' })}
         ${card("Alertes nouvelles", (al.items || []).length ? `<ul class="mr-ev">${al.items.map((x) => `<li><span class="t">${lvTime(x.ts)}</span><span>${link(x.url, esc(x.title))}</span></li>`).join("")}</ul>`
-          : '<div class="empty">Rien de nouveau.</div>', { tag: `${int((al.counts || {}).new || 0)} à lire`, actions: '<a class="muted" href="#macro/news">news →</a>' })}
-        ${card("Dernier daily", n ? `<p><b>${esc(longDay(n.day))}</b> ${anDec(n.decision)}</p>${n.verdict ? `<p>${mdInline(n.verdict)}</p>` : ""}<a class="muted" href="#macro/daily">lire le daily →</a>`
+          : '<div class="empty">Rien de nouveau.</div>', { tag: `${int((al.counts || {}).new || 0)} à lire`, actions: '<a class="muted" href="http://127.0.0.1:8000/#/infos" target="_blank" rel="noopener">infos du Hub →</a>' })}
+        ${card("Dernier daily", n ? `<p><b>${esc(longDay(n.day))}</b> ${anDec(n.decision)}</p>${n.verdict ? `<p>${mdInline(n.verdict)}</p>` : ""}<a class="muted" href="http://127.0.0.1:8000/#/brief" target="_blank" rel="noopener">Brief du Hub →</a>`
           : '<div class="empty">Aucun daily enregistré.</div>')}
         ${sc && sc.ok !== false ? card("Bilan", `<p>${int(sc.n_judged)} analyse${sc.n_judged > 1 ? "s" : ""} jugée${sc.n_judged > 1 ? "s" : ""} sur ${int(sc.n)}${sc.hit_rate != null ? ` · réussite ${pct(sc.hit_rate, 0)}` : ""}.</p><a class="muted" href="#macro/bilan">détail →</a>`) : ""}</div>
     </div>`;

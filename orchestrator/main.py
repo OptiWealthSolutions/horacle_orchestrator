@@ -66,6 +66,7 @@ from .bridges import (
     track,
 )
 from .bridges import vps as vps_bridge
+from .bridges import world as world_bridge
 from .fastjson import FastJSONRoute
 
 log = logging.getLogger("orchestrator")
@@ -490,7 +491,7 @@ def hub_context(symbol: str | None = None, q: str | None = None, refresh: bool =
 @app.get("/api/hub/intel/{path:path}")
 def hub_intel(path: str, request: Request):
     """Relais en lecture d'une vue intel du Hub (liste fermée de vues, voir bridges/hub.INTEL_PATHS)."""
-    params = {k: v for k, v in request.query_params.items() if k in ("q", "limit", "hours", "back", "fwd", "tf", "n", "years")}
+    params = {k: v for k, v in request.query_params.items() if k in ("q", "limit", "hours", "back", "fwd", "tf", "n", "years", "days")}
     return hub.intel(path, **params)
 
 
@@ -2397,6 +2398,27 @@ def get_digest(day: str | None = None, refresh: bool = False):
 @app.get("/api/digest/days")
 def digest_days():
     return store.digest_days()
+
+
+# ── World Monitor (page /monitor, nouvel onglet) ──────────────────────────────
+
+@app.get("/api/world/heat")
+def world_heat():
+    """Chaleur par pays : sujets repris par les médias (24 h) et publications fortes (−24 h à +72 h)."""
+    return world_bridge.heat()
+
+
+@app.get("/api/world/country/{iso}")
+def world_country(iso: int):
+    """Fiche d'un pays : publications passées et à venir, surprise, Tendance, 3 articles, échanges commerciaux."""
+    if not 0 < iso < 1000:
+        raise HTTPException(400, "code pays iso numérique attendu")
+    return world_bridge.country(iso)
+
+
+@app.get("/monitor")
+def monitor_page():
+    return FileResponse(WEB / "monitor.html", headers={"Cache-Control": "no-cache"})
 
 
 # ── UI ─────────────────────────────────────────────────────────────────────

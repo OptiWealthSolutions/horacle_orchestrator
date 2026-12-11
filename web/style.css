@@ -2070,3 +2070,31 @@ html[data-ho-theme="gris"] .ov-agenda, html[data-ho-theme="gris"] #ag-page-root 
 .hb-form { display: inline-flex; gap: 6px; margin-left: auto; }
 .hb-form input { font: inherit; font-size: 12px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 0; min-width: 260px; background: transparent; color: inherit; }
 @media (max-width: 900px) { .hb-charts, .hb-cols { grid-template-columns: 1fr; } }
+
+/* Macro › Thèses : cartes en un coup d'œil */
+.tc-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(330px, 1fr)); border-top: 1px solid var(--line); border-left: 1px solid var(--line); margin-bottom: 20px; }
+.tc-card { border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); padding: 14px 16px 10px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.tc-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.tc-top b { color: var(--ink); font-weight: 600; }
+.tc-when { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.tc-dot { width: 6px; height: 6px; background: var(--muted); display: inline-block; }
+.tc-dot.pos { background: var(--pos); } .tc-dot.warn { background: var(--warn); }
+.tc-q { font-size: 14px; line-height: 1.4; margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tc-px { display: flex; justify-content: space-between; align-items: flex-end; gap: 10px; }
+.tc-inst { font-size: 11px; letter-spacing: 0.04em; color: var(--muted); }
+.tc-inst b { color: var(--ink); margin-left: 4px; }
+.tc-lv { display: flex; align-items: flex-start; gap: 10px; font-size: 18px; font-variant-numeric: tabular-nums; margin-top: 2px; }
+.tc-lv small, .tc-mv small { display: block; font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+.tc-lv i { color: var(--muted); font-style: normal; }
+.tc-mv { text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; }
+.tc-spark { width: 100%; height: 46px; display: block; border-bottom: 1px solid var(--line); }
+.tc-spark.empty { font-size: 11px; color: var(--muted); display: flex; align-items: center; }
+.tc-spark .tc-entry { stroke: var(--muted); stroke-dasharray: 3 3; stroke-width: 1; }
+.tc-meta { font-size: 11.5px; color: var(--muted); }
+.tc-meta b { color: var(--ink); font-weight: 500; }
+.tc-note { border: 1px solid var(--line); padding: 7px 9px; display: grid; grid-template-columns: 44px 1fr; gap: 8px; font-size: 12px; }
+.tc-note span { font-size: 9.5px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); padding-top: 2px; }
+.tc-note p { margin: 0; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.tc-foot { display: flex; gap: 12px; align-items: center; font-size: 10.5px; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); margin-top: auto; padding-top: 4px; }
+.tc-foot a { margin-left: auto; color: var(--ink); font-weight: 600; text-decoration: none; }
+.tc-foot a:hover { text-decoration: underline; }

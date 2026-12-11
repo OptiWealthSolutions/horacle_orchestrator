@@ -6,6 +6,20 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-11
 
+- **B** — **Macro Research réduit à Thèses et Recherche macro ; World Monitor ; brief du matin par LLM**
+  (orchestrateur · `refactor/doctrine-entonnoir` ; Hub · `new_window`, `feature/brief-llm`).
+  - Vues Analyses, Daily, Weekly, Bilan et News & Calendrier retirées (anciennes adresses → Thèses). Thèses : cartes en
+    un coup d'œil (à venir, ouvertes, closes), lues dans le Hub ; « Ouvrir » mène au dossier du Hub. Thèse d'essai
+    BRENT short (analyse 28, ATTENDRE).
+  - World Monitor (`/monitor`, nouvel onglet ; `orchestrator/bridges/world.py`, `/api/world/*`) : carte d3-geo et
+    world-atlas, chaleur par pays (news et publications du Hub), zones monétaires, liens commerciaux (UN Comtrade,
+    aperçu public, cache `data/world/`), volet du pays (macro, publications, trois articles), Bloomberg en direct dans
+    une fenêtre mobile. Le dépôt koala73/worldmonitor (AGPL, TypeScript avec build) a servi de modèle, pas de code.
+  - Hub : brief du matin rédigé par Claude (Gemini en relais) selon un mode d'emploi fixe, lignes numérotées citées ;
+    l'actualisation de 07:00 le déclenche. Ancienne partie « Rapport du jour » retirée du Brief. Calendriers du plus
+    récent au plus ancien.
+  - Tâches planifiées `horacle-daily-macro` et `horacle-weekly-macro` supprimées.
+
 - **B** — **Doctrine de trading et thèses supprimées, Tendance remplace Edge Finder** (orchestrateur ·
   `refactor/doctrine-entonnoir` ; Hub · `new_window`). Demande de Léo : repartir de zéro sur les règles de trading la
   semaine prochaine, construire d'abord les outils d'analyse.

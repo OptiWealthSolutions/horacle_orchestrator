@@ -114,6 +114,16 @@ def data_tiers() -> dict:
 
 
 @safe
+def morning_brief() -> dict:
+    """Brief du matin rédigé par LLM côté Hub : sa lecture le lance s'il manque celui du jour (après 05:00 UTC)."""
+    r = httpx.get(f"{BASE}/api/intel/brief/llm", timeout=30)
+    r.raise_for_status()
+    d = r.json()
+    state = "en rédaction" if d.get("running") else f"du {d.get('date')} prêt" if d.get("ok") else "pas encore dû"
+    return {"ok": True, "detail": f"brief du matin {state}"}
+
+
+@safe
 def refresh_tier(tier_id: str) -> dict:
     """Relance une famille de données du Hub (tâche de fond côté Hub : la réponse revient tout de suite)."""
     r = httpx.post(f"{BASE}/api/admin/data/refresh/{tier_id}", timeout=TIMEOUT)

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>World Monitor · Horacle</title>
+<link rel="stylesheet" href="/static/style.css">
+<link rel="stylesheet" href="/static/monitor.css">
+<!-- carte : d3-geo et world-atlas (Natural Earth 1:110m, ISC), chargés au moment de l'affichage -->
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js" defer></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js" defer></script>
+<script src="/static/monitor.js" defer></script>
+</head>
+<body class="wm">
+<header class="wm-top">
+  <a class="wm-brand" href="/" title="Retour à l'orchestrateur"><span class="wm-sq"></span>HORACLE <b>WORLD MONITOR</b></a>
+  <nav class="wm-layers" aria-label="Couches">
+    <button data-layer="heat" class="on">Chaleur</button>
+    <button data-layer="zones">Zones monétaires</button>
+    <button data-layer="trade" class="on">Commerce</button>
+  </nav>
+  <button class="wm-live-btn" id="wm-live-btn">Bloomberg live</button>
+  <span class="wm-clock" id="wm-clock"></span>
+</header>
+<section class="wm-strip">
+  <div class="wm-strip-k">Situations<small>24 h · médias et publications</small></div>
+  <div class="wm-sit" id="wm-sit"></div>
+  <div class="wm-strip-k">Programmé<small>72 h · impact fort</small></div>
+  <div class="wm-up" id="wm-up"></div>
+</section>
+<main class="wm-main">
+  <aside class="wm-panel" id="wm-panel"><div class="wm-hint">Cliquer sur un pays : données macro, publications à venir, trois articles et ses échanges commerciaux.</div></aside>
+  <div class="wm-map" id="wm-map"><div class="wm-loading">Chargement de la carte…</div></div>
+</main>
+<div class="wm-pip" id="wm-pip" hidden>
+  <div class="wm-pip-h" id="wm-pip-h"><span>Bloomberg Television · direct</span>
+    <input id="wm-pip-src" placeholder="autre vidéo YouTube (lien ou id)" aria-label="Autre vidéo YouTube">
+    <button id="wm-pip-x" title="Fermer">×</button></div>
+  <iframe id="wm-pip-f" title="Bloomberg Television en direct" allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+</div>
+</body>
+</html>

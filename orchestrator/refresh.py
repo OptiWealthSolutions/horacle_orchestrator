@@ -106,6 +106,7 @@ LABEL = "io.horacle.refresh"  # agent launchd installé par scripts/refresh_job.
 # (projet, ce qui est actualisé, action)
 ACTIONS: tuple[tuple[str, str, Callable[[], dict]], ...] = (
     ("hub", "données périmées et modèles du Hub", _hub),
+    ("hub", "brief du matin (LLM)", hub.morning_brief),
     ("research", "ingestion des sources", research.ingest),
     ("track", "relevés MT5 du VPS", track.ingest),
     ("apply", "relève des offres", applytracker.sync),
