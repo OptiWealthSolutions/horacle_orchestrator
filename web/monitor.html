@@ -28,6 +28,7 @@
     <button data-layer="heat" class="on" title="Chaleur : sujets repris par les médias et publications fortes (touche 1)">Chaleur</button>
     <button data-layer="zones" title="Zones monétaires (touche 2)">Zones</button>
     <button data-layer="trade" class="on" title="Flux commerciaux du pays choisi (touche 3)">Commerce</button>
+    <button data-layer="live" class="on" title="Dépêches et publications en direct sur la carte (touche 4)">Direct</button>
   </nav>
   <input class="wm-find" id="wm-find" list="wm-names" placeholder="Pays…" aria-label="Chercher un pays">
   <datalist id="wm-names"></datalist>
@@ -47,6 +48,14 @@
   <div class="wm-map" id="wm-map">
     <div class="wm-loading">Chargement de la carte…</div>
   </div>
+  <aside class="wm-feed" id="wm-feed">
+    <div class="wm-feed-h"><b><i class="wm-dot-live"></i>Fil en direct</b>
+      <button class="wm-btn" id="wm-feed-scope" title="Tout le fil, ou le pays choisi">Tout</button>
+      <button class="wm-btn" id="wm-notify" title="Notifications des dépêches importantes et des publications">Notifications</button></div>
+    <div class="wm-feed-l" id="wm-feed-l"><div class="wm-hint">Lecture du fil…</div></div>
+    <div class="wm-feed-f" id="wm-feed-f"></div>
+  </aside>
+  <div class="wm-toasts" id="wm-toasts" aria-live="polite"></div>
 </main>
 <div class="wm-pip" id="wm-pip" hidden>
   <div class="wm-pip-h" id="wm-pip-h">

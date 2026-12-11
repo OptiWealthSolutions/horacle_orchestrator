@@ -62,3 +62,11 @@ def test_live_reads_current_video_and_falls_back(monkeypatch):
     monkeypatch.setattr(world.httpx, "get", lambda url, **kw: _Resp("<html></html>"))
     d = world.live(refresh=True)
     assert not d["ok"] and d["fallback"] == world.LIVE_FALLBACK and len(d["tried"]) == len(world.LIVE_CHANNELS)
+
+
+def test_pulse_tags_countries():
+    from orchestrator.bridges import world as W
+    assert W._tag("ECB Lagarde says euro area growth") == [276]
+    assert W._tag("US CPI beats; Fed seen holding") == [840]
+    assert W._tag("Le Japon relève ses taux") == [392]
+    assert W._tag("Sales rise in usual pattern") == []

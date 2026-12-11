@@ -1591,7 +1591,7 @@ const ELSM_PIL = ["Inflation", "Croissance", "Emploi", "Taux", "Confiance"];
 const sgn = (v, d = 2) => (v == null ? "—" : `<span class="${sign(v)}">${v > 0 ? "+" : ""}${num(v, d)}</span>`);
 const delta = (v) => (v == null || v === 0 ? `<span class="faint">0</span>` : sgn(v, 0));
 const SIG = (v) => (v > 0 ? `<span class="badge pos">long</span>` : v < 0 ? `<span class="badge neg">short</span>` : `<span class="faint">—</span>`);
-const MACRO_TABS = [["theses", "Thèses"], ["recherche", "Recherche macro"]];
+const MACRO_TABS = [["theses", "Thèses"], ["recherche", "Analyse"]];
 // sous-pages de l'onglet Analyses (barre secondaire) : routine du matin, daily, weekly, fil des analyses, bilan
 const MR_SEG = [["analyses", "Ce matin"], ["daily", "Daily"], ["weekly", "Weekly"], ["fil", "Fil des analyses"], ["bilan", "Bilan"]];
 // rapport du Hub rangé sous Daily macro ; fil des analyses et guide de lecture rangés sous Thèses (vue unique)

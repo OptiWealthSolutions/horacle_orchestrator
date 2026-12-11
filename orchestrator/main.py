@@ -22,6 +22,7 @@ from . import (
     agenda,
     alerts,
     analyses,
+    analysis_engine,
     apply_reminder,
     backups,
     causal_maps,
@@ -332,6 +333,18 @@ async def _alerts_loop():
         await asyncio.sleep(alerts.EVERY_S)
 
 
+async def _analysis_loop():
+    """Veille des analyses : maillons vivants réévalués toutes les 15 min, une rupture devient une alerte."""
+    await asyncio.sleep(90)
+    while True:
+        try:
+            if not PREVIEW:
+                await asyncio.to_thread(analysis_engine.watch)
+        except Exception:  # la boucle ne doit jamais mourir
+            log.exception("analysis watch")
+        await asyncio.sleep(analysis_engine.EVERY_S)
+
+
 async def _sentinel_loop():
     """Battement du Mac vers les veilles des VPS (30 s) : tant qu'il bat, c'est le Mac qui répond au bot Telegram."""
     while True:
@@ -356,6 +369,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(_edge_loop()),
         asyncio.create_task(_alerts_loop()),
         asyncio.create_task(_sentinel_loop()),
+        asyncio.create_task(_analysis_loop()),
         asyncio.create_task(_prewarm_loop()),
     ]
     try:
@@ -903,6 +917,66 @@ async def maps_propagate(mid: str, request: Request):
     if not shocks:
         raise HTTPException(400, "shocks : {nœud: up|down}")
     return {"ok": True, **causal_maps.propagate(m["doc"], shocks)}
+
+
+# ── moteur d'analyse : maillons vivants, contexte LLM, analyse → thèse, liens retour du Hub ─────────────────
+
+@app.get("/api/analysis/facts")
+def analysis_facts():
+    """Ce qu'un maillon peut lire dans le Hub : types de faits, sens de « up », symboles, contrats COT, zones."""
+    return analysis_engine.catalog()
+
+
+@app.get("/api/analysis/board")
+def analysis_board():
+    """Analyses (cartes avec fiche ou maillons vivants) et leur verdict : tenue, à revoir, invalidée."""
+    return analysis_engine.board()
+
+
+@app.get("/api/analysis/cites")
+def analysis_cites(key: str, kind: str = ""):
+    """Analyses dont un maillon lit ce fait (symbole, contrat COT, zone) : liens retour des vues du Hub."""
+    if kind and kind not in analysis_engine.FACTS:
+        raise HTTPException(400, f"kind parmi {', '.join(analysis_engine.FACTS)}")
+    return {"ok": True, "key": key, "analyses": analysis_engine.cites(kind, key)}
+
+
+@app.post("/api/analysis/watch")
+def analysis_watch_now():
+    """Relance la veille des maillons (sinon toutes les 15 min) : un maillon qui casse dépose une alerte."""
+    return analysis_engine.watch()
+
+
+@app.get("/api/maps/{mid}/live")
+def maps_live(mid: str):
+    """Maillons vivants de la carte : fait du Hub du moment, état affirmé, tenu / rompu / inconnu."""
+    return analysis_engine.evaluate(_map_or_404(mid)["doc"])
+
+
+@app.get("/api/maps/{mid}/context")
+def maps_context(mid: str):
+    """L'analyse rendue pour un LLM : fiche, maillons L1… avec valeurs, carte, sources. Texte brut."""
+    return PlainTextResponse(analysis_engine.context(_map_or_404(mid)))
+
+
+@app.post("/api/maps/{mid}/thesis")
+async def maps_thesis(mid: str, request: Request):
+    """Crée (ou complète) la thèse macro née de l'analyse : question, invalidation, expressions, échéance, registre
+    POUR / CONTRE tiré des maillons vivants. Pas de prix : la prise de position viendra plus tard."""
+    m = _map_or_404(mid)
+    b = await _json(request)
+    try:
+        r = analyses.save(analysis_engine.thesis_payload(m, b))
+    except analyses.Invalid as e:
+        raise HTTPException(400, str(e))
+    meta = dict(m["doc"].get("analysis") or {})
+    meta.update(status="these", thesis_subject=r["subject"])
+    try:
+        causal_maps.save_map({"doc": {**m["doc"], "analysis": meta}, "thesis": r["subject"], "author": b.get("agent") or "léo",
+                              "note": f"thèse {r['subject']} ouverte"}, mid)
+    except causal_maps.Invalid as e:  # la thèse existe ; la carte garde son ancienne fiche
+        log.warning("fiche de l'analyse %s non mise à jour : %s", mid, e)
+    return {**r, "map": mid}
 
 
 @app.delete("/api/maps/{mid}")
@@ -2416,6 +2490,12 @@ def world_country(iso: int):
     if not 0 < iso < 1000:
         raise HTTPException(400, "code pays iso numérique attendu")
     return world_bridge.country(iso)
+
+
+@app.get("/api/world/pulse")
+def world_pulse(hours: float = 6.0):
+    """World Monitor en direct : dépêches, squawk et publications des dernières heures, rattachées aux pays."""
+    return world_bridge.pulse(max(0.5, min(float(hours), 24.0)))
 
 
 @app.get("/api/world/live")

@@ -6,6 +6,23 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-11
 
+- **B** — **Moteur d'analyse et onglet Analyse ; World Monitor en direct** (orchestrateur · `refactor/doctrine-entonnoir` ;
+  Hub · `new_window`). Agent : Claude Code.
+  - `orchestrator/analysis_engine.py` : une carte causale devient une analyse vivante. Fiche (clé `analysis` :
+    question, expressions sans prix, échéance, invalidation et maillons qui la portent, taux de base) ; maillons
+    vivants (`horacle.bind`) liés à un fait du Hub (cours, Tendance, COT, surprise, sentiment des news par zone,
+    dernière publication), confrontés à l'état affirmé ou à un seuil : tenu, rompu, inconnu. Veille toutes les
+    15 min : un maillon qui casse (ou se rétablit) dépose une alerte. Routes `/api/maps/{id}/live|context|thesis`,
+    `/api/analysis/facts|board|cites|watch` ; MCP `analysis_context`, `analysis_board`, `analysis_facts`,
+    `analysis_to_thesis` ; opérations `bind`, `expect`, `set_analysis` dans `causal_map_edit`.
+  - Macro Research › Analyse (ex-Recherche macro) : badge vivant sur chaque nœud lié, panneau Analyse (fiche,
+    maillons, verdict), « Créer la thèse » : thèse macro sans niveaux, registre POUR (maillons tenus) / CONTRE
+    (rompus), sources et renvois au Hub. Lecture LLM = contexte complet de l'analyse.
+  - Hub : volet de droite (Tendance, COT, Marchés, FX, Infos) « Analyses UMAMI qui lisent ce fait » (`/api/intel/cites`).
+  - World Monitor : chaleur en bleu (médias) et rouge (publications fortes), teinte selon l'intensité ; couche Direct
+    (`/api/world/pulse`, 20 s) : point par pays qui clignote à chaque nouvelle dépêche, squawk ou publication,
+    fil en direct filtrable par pays, notifications (coupables).
+
 - **B** — **News à trois sources et sentiment par zone, COT par paires, Brief en lecture rapide, World Monitor
   repensé, UMAMI** (orchestrateur · `refactor/doctrine-entonnoir` ; Hub · `new_window`, `feature/news-zones-cot-paires` ;
   Research Platform · `main`). Agent : Claude Code.

@@ -251,3 +251,69 @@ def live() -> dict:
     return {"ok": False, "error": "aucun direct Bloomberg trouvé", "tried": tried, "fallback": LIVE_FALLBACK,
             "checked_at": datetime.now(UTC).isoformat(timespec="seconds")}
 
+
+# ── en direct : dépêches, squawk et publications, rattachées à un pays ──────────────────────────────────────────
+# Rattachement par mots du titre (pays, adjectif, banque centrale, dirigeant, devise) : un repère, pas une analyse.
+_EN = {"US": r"U\.S\.|US|USA|United States|America|American|Fed|FOMC|Powell|Treasury|White House|Trump|Wall Street|Nasdaq|S&P ?500|Dow",
+       "CA": r"Canada|Canadian|BoC|Bank of Canada|Ottawa|loonie", "MX": r"Mexico|Mexican|Banxico",
+       "BR": r"Brazil|Brazilian|Lula", "AR": r"Argentina|Argentine|Milei",
+       "GB": r"U\.K\.|UK|Britain|British|BoE|Bank of England|Bailey|Reeves|sterling|gilts?",
+       "DE": r"ECB|Lagarde|euro ?zone|euro area|Germany|German|Bundesbank|Bunds?|Merz|Frankfurt",
+       "FR": r"France|French|Macron|OATs?", "IT": r"Italy|Italian|BTPs?|Meloni", "ES": r"Spain|Spanish",
+       "BE": r"European Union|EU|European Commission|Brussels|von der Leyen", "NL": r"Netherlands|Dutch",
+       "CH": r"Swiss|Switzerland|SNB", "NO": r"Norway|Norwegian|Norges", "SE": r"Sweden|Swedish|Riksbank",
+       "PL": r"Poland|Polish", "TR": r"Turkey|Turkish|Erdogan|lira", "RU": r"Russia|Russian|Kremlin|Putin|Moscow|ruble",
+       "UA": r"Ukraine|Ukrainian|Zelensky|Kyiv", "SA": r"Saudi|Riyadh|OPEC\+?|Aramco", "AE": r"UAE|Emirates|Dubai|Abu Dhabi",
+       "IL": r"Israel|Israeli|Netanyahu|Gaza|Hamas|Hezbollah", "IR": r"Iran|Iranian|Tehran|Hormuz", "EG": r"Egypt|Egyptian|Suez",
+       "ZA": r"South Africa|SARB", "NG": r"Nigeria", "IN": r"India|Indian|RBI|Modi|rupee",
+       "CN": r"China|Chinese|PBOC|PBoC|Beijing|Xi Jinping|yuan|renminbi", "HK": r"Hong Kong|Hang Seng", "TW": r"Taiwan|TSMC",
+       "JP": r"Japan|Japanese|BoJ|BOJ|Ueda|Takaichi|Tokyo|yen|JGBs?|Nikkei", "KR": r"Korea|Korean|Seoul",
+       "SG": r"Singapore", "ID": r"Indonesia", "AU": r"Australia|Australian|RBA|Bullock|Aussie",
+       "NZ": r"New Zealand|RBNZ", "VE": r"Venezuela|Maduro", "QA": r"Qatar|Doha", "IQ": r"Iraq|Iraqi", "PK": r"Pakistan"}
+_TAG = [(BY_ISO2[k], re.compile(rf"(?<![A-Za-z])(?:{v})(?![A-Za-z])")) for k, v in _EN.items() if k in BY_ISO2]
+_FR = [(k, re.compile(rf"(?<![A-Za-zÀ-ÿ]){re.escape(v[1])}(?![A-Za-zÀ-ÿ])", re.IGNORECASE)) for k, v in COUNTRIES.items()]
+
+
+def _tag(text: str) -> list[int]:
+    out = []
+    for iso, rx in _TAG + _FR:
+        if iso not in out and rx.search(text or ""):
+            out.append(iso)
+    return out[:3]
+
+
+@safe
+@cached(15, swr=30)
+def pulse(hours: float = 6.0) -> dict:
+    """Dernières dépêches, squawk et publications des `hours` dernières heures, chacune rattachée à 0 à 3 pays.
+    Niveau : 3 = alerte ou publication forte, 2 = squawk ou publication moyenne, 1 = presse."""
+    from . import live as live_bridge
+    now = time.time()
+    since = now - hours * 3600
+    items = []
+    f = live_bridge.feed(limit=150)
+    for it in (f.get("items") or []) if f.get("ok") else []:
+        ts = float(it.get("ts") or 0)
+        if ts < since:
+            continue
+        level = 3 if it.get("alert") else 2 if it.get("kind") == "squawk" else 1
+        items.append({"id": it["id"], "ts": ts, "kind": it.get("kind") or "news", "source": it.get("source"),
+                      "title": it.get("title"), "url": it.get("url"), "level": level, "alert": bool(it.get("alert")),
+                      "isos": _tag(f"{it.get('title') or ''} {it.get('summary') or ''}")})
+    cal = live_bridge.calendar(days_back=1, days_ahead=0)
+    for e in (cal.get("events") or []) if cal.get("ok") else []:
+        ts = float(e.get("ts") or 0)
+        imp = e.get("importance_label")
+        if (not e.get("released") or ts < since or ts > now or e.get("actual") is None or imp == "faible"
+                or NOISE.search(e.get("title") or "")):
+            continue
+        unit = e.get("unit") or ""
+        det = f"{e.get('actual')}{unit}" + (f" contre {e.get('forecast')}{unit} attendu" if e.get("forecast") is not None else "")
+        items.append({"id": f"cal:{e['id']}", "ts": ts, "kind": "macro", "source": "calendrier", "ccy": e.get("ccy"),
+                      "title": f"{e.get('country')} · {e.get('title')}" + (f" ({e['period']})" if e.get("period") else ""),
+                      "detail": det, "surprise": e.get("surprise"), "level": 3 if imp == "fort" else 2, "alert": False, "url": None,
+                      "isos": _iso_of(e.get("country"))[:1] if e.get("country") != "EU" else [BY_ISO2["DE"]]})
+    items.sort(key=lambda x: -x["ts"])
+    return {"ok": True, "asof": datetime.now(UTC).isoformat(timespec="seconds"), "hours": hours, "items": items[:120],
+            "method": "presse et squawk (Veille temps réel) + publications moyennes et fortes du calendrier ; pays tirés du titre"}
+

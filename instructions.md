@@ -118,6 +118,9 @@ orchestrator/
                          à chaud depuis l'UI, écrites dans data/settings.json ; /api/settings
   freshness.py           garde de fraîcheur (Hub /api/status + Research) toutes les 5 min : log ERROR [STALE] avec où
                          corriger, journal, notification macOS, pastille de la ligne d'état, blocage du desk ; /api/freshness, MCP freshness_status
+  analysis_engine.py     moteur d'analyse : carte causale + fiche (sans prix) ; maillons vivants liés aux faits du Hub,
+                         tenu / rompu / inconnu, alerte quand un maillon casse (15 min) ; analyse → thèse macro ;
+                         /api/maps/{id}/live|context|thesis, /api/analysis/*, MCP analysis_* ; onglet Macro › Analyse
   analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md T-31) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
                          daily et weekly macro (doctrine de trading §7, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,

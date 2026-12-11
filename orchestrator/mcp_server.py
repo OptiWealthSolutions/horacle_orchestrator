@@ -657,6 +657,14 @@ _OPS_DOC = """
     {"op": "update_node", "id": "…", "label"|"state"|"kind"|"text"|"title": …} ;
     {"op": "update_edge", "id": "…" ou "from"+"to", "sign"|"mechanism"|"proof"|"refs"|"horizon": …} ;
     {"op": "remove", "id": "<nœud ou flèche>"}.
+    Maillon vivant (add_node ou update_node d'une variable / d'un instrument) : "bind" = fait du Hub lu en continu,
+     {"type": "price", "symbol": "EURUSD", "h": "d1"|"w1"|"m1"|"m3"} | {"type": "trend", "symbol": "BRENT"} |
+     {"type": "cot", "code": "CL", "field": "chg4"|"pct"} | {"type": "surprise", "ccy": "USD"} |
+     {"type": "news", "zone": "EUR", "field": "rel"|"rpz"} | {"type": "release", "ccy": "USD", "q": "CPI"} ;
+     confronté à "state" (up / down / flat) ou à "expect" {"op": ">"|"<"|">="|"<=", "value": 10}. "bind": null retire.
+    {"op": "set_analysis", "question": "…", "expressions": [{"instrument": "WTIUSD", "direction": "short"}],
+     "horizon_date": "AAAA-MM-JJ", "invalidation": "…", "invalidation_nodes": ["<id>"], "status": "brouillon"|"suivie",
+     "base_rate": {"p": 0.63, "n": 81, "p0": 0.45, "lo": 0.52, "hi": 0.73, "method": "…"}} : la fiche (sans prix).
     Preuve : "valide" seulement pour EF v2.1/DV3 (biais FX 21 j) et M3 v4 (repricing des 2 ans) ; "documente" = un
     mécanisme écrit par une source T1 ou une recherche signée lue en texte intégral ; sinon "hypothese"."""
 
@@ -702,6 +710,40 @@ def causal_map_propagate(map_id: str, shocks: dict[str, str]) -> dict:
     côté, la preuve la plus forte de chaque camp et les chemins eux-mêmes (maillon le plus faible = force du chemin).
     `instruments` isole les nœuds instruments. Un « ambigu » se lit et s'explique, il ne se tranche pas par un veto."""
     return _send(f"/api/maps/{map_id}/propagate", {"shocks": shocks})
+
+
+@mcp.tool()
+def analysis_context(map_id: str) -> str:
+    """Une analyse (Macro Research › Analyse) rendue pour un LLM : fiche (question, expressions, échéance,
+    invalidation, taux de base), maillons vivants L1… avec la valeur du Hub du moment et leur état (TENU, ROMPU,
+    INCONNU), puis la carte causale et ses sources. Ne citer que ces lignes : aucun autre chiffre."""
+    r = httpx.get(f"{BASE}/api/maps/{map_id}/context", timeout=90)
+    return r.text if r.status_code < 400 else f"erreur {r.status_code} : {r.text[:300]}"
+
+
+@mcp.tool()
+def analysis_board() -> dict:
+    """Toutes les analyses et leur verdict (tenue, à revoir, invalidée, en attente des faits), avec le compte des
+    maillons tenus, rompus et inconnus. Point d'entrée avant de reprendre ou d'ouvrir une thèse."""
+    return _get("/api/analysis/board")
+
+
+@mcp.tool()
+def analysis_facts() -> dict:
+    """Faits du Hub qu'un maillon peut lire (types, sens de « up », symboles, contrats COT, zones) : à lire avant
+    d'ajouter un `bind` dans causal_map_edit."""
+    return _get("/api/analysis/facts")
+
+
+@mcp.tool()
+def analysis_to_thesis(map_id: str, domain: str, form: str = "maintien", expected: str = "", subject: str = "",
+                       agent: str = "agent") -> dict:
+    """Ouvre la thèse macro née d'une analyse : question, invalidation, expressions, échéance et registre POUR / CONTRE
+    tirés de la fiche et des maillons vivants. `domain` parmi banques centrales, inflation, croissance, emploi, taux,
+    change, matières premières, … ; `form` résolution (avec `expected`), convergence ou maintien. Pas de prix."""
+    r = httpx.post(f"{BASE}/api/maps/{map_id}/thesis", json={"domain": domain, "form": form, "expected": expected or None,
+                                                          "subject": subject or None, "agent": agent}, timeout=90)
+    return r.json() if r.status_code < 400 else {"ok": False, "status": r.status_code, "detail": r.json().get("detail")}
 
 
 @mcp.tool()

@@ -1982,6 +1982,34 @@ html[data-ho-theme="gris"] .ov-agenda, html[data-ho-theme="gris"] #ag-page-root 
 .cm-res.shock { background: var(--ink); color: var(--on-ink); border-color: var(--ink); }
 .cm-node.r-up .cm-n { border-color: var(--pos); } .cm-node.r-down .cm-n { border-color: var(--neg); } .cm-node.r-ambigu .cm-n { border-color: var(--warn); }
 .cm-node.shock .cm-n { border-width: 2px; border-color: var(--ink); }
+/* maillons vivants : un fait du Hub confronté à l'état affirmé */
+.cm-live { display: block; margin: -2px 16px 4px 0; font-size: 10.5px; font-weight: 600; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-live::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 5px; vertical-align: 1px; background: var(--faint); }
+.cm-live.tenu { color: var(--pos); } .cm-live.tenu::before { background: var(--pos); }
+.cm-live.rompu { color: var(--neg); } .cm-live.rompu::before { background: var(--neg); }
+.cm-live.inconnu { color: var(--warn); } .cm-live.inconnu::before { background: var(--warn); }
+.cm-node.l-tenu .cm-n { border-left: 3px solid var(--pos); }
+.cm-node.l-rompu .cm-n { border-color: var(--neg); border-left: 3px solid var(--neg); }
+.cm-lv { margin: 8px 0; padding: 8px 10px; border: 1px solid var(--rule2); border-left: 3px solid var(--faint); font-size: 12px; line-height: 1.45; }
+.cm-lv.tenu { border-left-color: var(--pos); } .cm-lv.rompu { border-left-color: var(--neg); } .cm-lv.inconnu { border-left-color: var(--warn); }
+.cm-lv b { text-transform: uppercase; font-size: 10.5px; letter-spacing: 0.05em; }
+.cm-lv.tenu b { color: var(--pos); } .cm-lv.rompu b { color: var(--neg); } .cm-lv.inconnu b { color: var(--warn); }
+.cm-exp { display: grid; grid-template-columns: 64px 1fr; gap: 6px; }
+.cm-verdict { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; padding: 8px 10px; border: 1px solid var(--rule2); border-left: 3px solid var(--faint); margin-bottom: 10px; font-size: 12px; }
+.cm-verdict b { font-size: 13px; text-transform: capitalize; }
+.cm-verdict.pos { border-left-color: var(--pos); } .cm-verdict.pos b { color: var(--pos); }
+.cm-verdict.warn { border-left-color: var(--warn); } .cm-verdict.warn b { color: var(--warn); }
+.cm-verdict.neg { border-left-color: var(--neg); } .cm-verdict.neg b { color: var(--neg); }
+.cm-inv { display: grid; gap: 3px; margin: 4px 0 10px; font-size: 12px; }
+.cm-chk { display: flex !important; gap: 6px; align-items: baseline; font-size: 12px !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--ink) !important; }
+.cm-br { font-size: 12px; margin: 6px 0 10px; }
+.cm-lvl { list-style: none; margin: 0 0 8px; padding: 0; }
+.cm-lvl li { padding: 6px 0 6px 9px; border-left: 3px solid var(--faint); border-bottom: 1px solid var(--rule); font-size: 12px; line-height: 1.4; cursor: pointer; }
+.cm-lvl li:hover { background: var(--soft); }
+.cm-lvl li b { text-transform: uppercase; font-size: 10px; letter-spacing: 0.05em; margin-right: 4px; }
+.cm-lvl li.tenu { border-left-color: var(--pos); } .cm-lvl li.tenu b { color: var(--pos); }
+.cm-lvl li.rompu { border-left-color: var(--neg); } .cm-lvl li.rompu b { color: var(--neg); }
+.cm-lvl li.inconnu { border-left-color: var(--warn); } .cm-lvl li.inconnu b { color: var(--warn); }
 .cm-edit { width: 100%; height: 100%; border: 0; resize: none; font: inherit; font-size: 13px; padding: 9px 11px; background: var(--bg); color: var(--ink); outline: none; }
 .cm-h { fill: var(--bg); stroke: var(--ink); stroke-width: 1; opacity: 0; cursor: crosshair; transition: opacity 0.15s ease-out; }
 .cm-node:hover .cm-h, .cm-node.sel .cm-h { opacity: 1; }

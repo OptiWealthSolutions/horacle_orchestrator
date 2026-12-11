@@ -32,7 +32,7 @@
     heat: api("/api/world/heat").catch(function (e) { return { ok: false, error: e.message }; }),
   };
 
-  var S = { layers: { heat: true, zones: false, trade: true }, heat: null, sel: null, country: null, names: {}, feats: null, k: 1 };
+  var S = { layers: { heat: true, zones: false, trade: true, live: true }, pulse: null, seen: {}, fresh: {}, feedSel: false, heat: null, sel: null, country: null, names: {}, feats: null, k: 1 };
   var svg, g, path, proj, zoom, cent = {}, tip;
 
   // ── thème : clair / sombre, partagé avec la clé de l'orchestrateur ──
@@ -78,12 +78,14 @@
       })
       .on("mouseleave", hideTip);
     g.append("g").attr("class", "wm-arcs");
+    g.append("g").attr("class", "wm-blips");
     S.feats.forEach(function (f) { cent[+f.id] = d3.geoCentroid(f); });
     zoom = d3.zoom().scaleExtent([1, 8]).on("zoom", function (ev) {
       S.k = ev.transform.k;
       g.attr("transform", ev.transform);
       g.selectAll("path.wm-c").attr("stroke-width", 0.5 / S.k);
       sizeArcs();
+      blips();
     });
     svg.call(zoom).on("dblclick.zoom", null);
     tip = document.createElement("div"); tip.className = "wm-tip"; tip.style.display = "none"; box.appendChild(tip);
@@ -112,10 +114,12 @@
     return (c && c.name) || S.names[iso] || "Pays " + iso;
   }
   function heatOf(iso) { return S.heat && S.heat.rows ? S.heat.rows.filter(function (r) { return r.iso === iso; })[0] : null; }
-  function heatScale() {
-    var lo = css("--wm-heat0", "#f3d9a8"), hi = css("--wm-heat1", "#c0392b");
-    return d3.interpolateRgb(lo, hi);
+  // couleur = signal : bleu = concentration des médias, rouge = publications macro fortes ; teinte = intensité
+  function heatScale(mac) {
+    return mac ? d3.interpolateRgb(css("--wm-mac0", "#f6d5d3"), css("--wm-mac1", "#c8312b"))
+      : d3.interpolateRgb(css("--wm-news0", "#dbe7f8"), css("--wm-news1", "#1f5fbf"));
   }
+  function isMac(h) { return h && 3 * h.events >= h.news && h.events > 0; }
   function sizeArcs() {
     if (!g) return;
     g.selectAll("path.wm-arc").attr("stroke-width", function (d) { return d.w / S.k; });
@@ -126,7 +130,7 @@
     if (!g) return;
     var rows = (S.heat && S.heat.rows) || [];
     var max = Math.max.apply(null, rows.map(function (r) { return r.heat; }).concat([1]));
-    var ip = heatScale();
+    var ipN = heatScale(false), ipM = heatScale(true);
     var t = S.country && S.country.trade, showTrade = S.layers.trade && t && t.ok && cent[S.sel];
     var part = {};
     if (showTrade) {
@@ -137,7 +141,7 @@
       var iso = +f.id, c = S.heat && S.heat.countries && S.heat.countries[String(iso)];
       if (S.layers.zones && c && ZONE_COL[c.ccy]) return "fill:" + d3.color(ZONE_COL[c.ccy]).copy({ opacity: isDark() ? 0.7 : 0.55 });
       var h = S.layers.heat && heatOf(iso);
-      if (h && h.heat > 0) return "fill:" + ip(Math.min(1, Math.sqrt(h.heat / max)));
+      if (h && h.heat > 0) return "fill:" + (isMac(h) ? ipM : ipN)(0.15 + 0.85 * Math.min(1, Math.sqrt(h.heat / max)));
       return null;
     }).classed("sel", function (f) { return +f.id === S.sel; })
       .classed("px", function (f) { return part[+f.id] === "x"; })
@@ -177,6 +181,7 @@
       sizeArcs();
     }
     legend(max, showTrade ? t : null);
+    blips();
   }
   function legend(max, t) {
     var lg = $("#wm-legend");
@@ -186,10 +191,17 @@
       h += '<div class="wm-lg-s"><div class="wm-lg-t">Zones monétaires</div><div class="wm-lg-z">' + Object.keys(ZONE_COL).map(function (k) {
         return '<span><i style="background:' + ZONE_COL[k] + '"></i>' + flag(ZONE_FLAG[k]) + " " + k + "</span>"; }).join("") + "</div></div>";
     } else if (S.layers.heat) {
-      var ip = heatScale();
-      h += '<div class="wm-lg-s"><div class="wm-lg-t">Chaleur · 24 h</div><div class="wm-lg-g" style="background:linear-gradient(90deg,' +
-        [0, 0.25, 0.5, 0.75, 1].map(function (x) { return ip(x); }).join(",") + ')"></div><div class="wm-lg-ax"><span>faible</span><span>fort (' + nf(max, 0) + ")</span></div>" +
-        '<div class="wm-lg-n">reprises par les médias + publications fortes (−24 h à +72 h)</div></div>';
+      var grad = function (ip) { return '<div class="wm-lg-g" style="background:linear-gradient(90deg,' + [0.15, 0.36, 0.58, 0.79, 1].map(function (x) { return ip(x); }).join(",") + ')"></div>'; };
+      h += '<div class="wm-lg-s"><div class="wm-lg-t">Chaleur · 24 h</div>' +
+        '<div class="wm-lg-r"><span>médias</span>' + grad(heatScale(false)) + "</div>" +
+        '<div class="wm-lg-r"><span>macro</span>' + grad(heatScale(true)) + "</div>" +
+        '<div class="wm-lg-ax"><span>faible</span><span>fort (' + nf(max, 0) + ")</span></div>" +
+        '<div class="wm-lg-n">bleu : reprises par les médias ; rouge : publications fortes (−24 h à +72 h) dominantes</div></div>';
+    }
+    if (S.layers.live) {
+      h += '<div class="wm-lg-s"><div class="wm-lg-t">Direct · ' + DOT_MIN + ' min</div><div class="wm-lg-z">' +
+        '<span><i style="background:var(--wm-news1)"></i>presse, squawk</span><span><i style="background:var(--wm-mac1)"></i>publication, alerte</span></div>' +
+        '<div class="wm-lg-n">clignote : nouvelle entrée de moins de 3 min · taille = nombre</div></div>';
     }
     if (S.layers.trade) {
       if (t) {
@@ -213,7 +225,7 @@
     $("#wm-sit").innerHTML = h.rows.slice(0, 4).map(function (r) {
       var c = h.countries && h.countries[String(r.iso)];
       return '<div class="wm-sit-i" data-iso="' + r.iso + '"><b><span>' + flag(c && c.iso2) + " " + esc(r.name || name(r.iso)) + "</span><em>" + r.heat + "</em></b>" +
-        '<i class="wm-sit-bar"><s style="width:' + (100 * r.heat / max).toFixed(0) + '%"></s></i>' +
+        '<i class="wm-sit-bar"><s class="' + (isMac(r) ? "mac" : "") + '" style="width:' + (100 * r.heat / max).toFixed(0) + '%"></s></i>' +
         "<span>" + r.news + " reprises · " + r.events + " publications fortes</span>" + (r.labels[0] ? "<span>" + esc(r.labels[0]) + "</span>" : "") + "</div>";
     }).join("") || '<div class="wm-sit-i"><span>Rien de saillant sur 24 h.</span></div>';
     $("#wm-up").innerHTML = (h.upcoming || []).slice(0, 4).map(function (e) {
@@ -224,12 +236,13 @@
 
   // ── volet du pays ──
   function clear() {
-    S.sel = null; S.country = null; paint();
+    S.sel = null; S.country = null; S.feedSel = false; paint(); feed();
     $("#wm-panel").innerHTML = '<div class="wm-hint">Cliquer sur un pays (ou le chercher en haut) : données macro, publications à venir, trois articles et ses échanges commerciaux.</div>';
     history.replaceState(null, "", location.pathname);
   }
   function select(iso) {
-    S.sel = iso; S.country = null;
+    S.sel = iso; S.country = null; S.feedSel = true;
+    setTimeout(feed, 0);
     paint();
     history.replaceState(null, "", "?pays=" + iso);
     $("#wm-panel").innerHTML = '<div class="wm-h"><div class="wm-h-k">Pays</div><div class="wm-h-t">' + esc(name(iso)) + '</div></div><div class="wm-hint">Lecture…</div>';
@@ -303,6 +316,7 @@
     else if (ev.key === "1") toggle("heat");
     else if (ev.key === "2") toggle("zones");
     else if (ev.key === "3") toggle("trade");
+    else if (ev.key === "4") toggle("live");
     else if (ev.key === "b" || ev.key === "B") setLive(pip.hidden);
   });
   function fillNames() {
@@ -396,6 +410,107 @@
   setInterval(function () { if (!pip.hidden && !frame.dataset.custom) { var old = LIVE && LIVE.video_id; liveLoad(true).then(function (d) { if (d.video_id !== old) livePaint(); }); } }, 600000);
   try { if (localStorage.getItem("wm.live")) setLive(true); } catch (e) { /* stockage indisponible */ }
 
+
+  // ── en direct : dépêches, squawk et publications (/api/world/pulse, toutes les 20 s) ──
+  // Un point par pays touché depuis 90 min (bleu : presse et squawk ; rouge : publication ou alerte), qui clignote
+  // tant qu'une nouvelle entrée a moins de 3 min ; fil à droite ; notification pour les entrées importantes.
+  var PULSE_MS = 20000, FRESH_MS = 180000, DOT_MIN = 90;
+  var notifyOn = true;
+  try { notifyOn = localStorage.getItem("wm.notify") !== "0"; } catch (e) { /* privé */ }
+  function iso2(iso) { var c = S.heat && S.heat.countries && S.heat.countries[String(iso)]; return c && c.iso2; }
+  function hm(ts) { return new Date(ts * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }); }
+  function isRed(it) { return it.kind === "macro" || it.alert || it.level >= 3; }
+  function fresh(it) { return S.fresh[it.id] && Date.now() - S.fresh[it.id] < FRESH_MS; }
+  function blips() {
+    if (!g) return;
+    var layer = g.select("g.wm-blips");
+    if (!S.layers.live || !S.pulse || !S.pulse.items) { layer.selectAll("*").remove(); return; }
+    var lim = Date.now() / 1000 - DOT_MIN * 60, by = {};
+    S.pulse.items.forEach(function (it) {
+      if (it.ts < lim) return;
+      (it.isos || []).slice(0, 2).forEach(function (iso) {
+        if (!cent[iso]) return;
+        var b = by[iso] || (by[iso] = { iso: iso, n: 0, red: false, fresh: false, items: [] });
+        b.n += 1; b.red = b.red || isRed(it); b.fresh = b.fresh || fresh(it);
+        if (b.items.length < 4) b.items.push(it);
+      });
+    });
+    var data = Object.keys(by).map(function (k) { return by[k]; });
+    var k = S.k || 1;
+    var sel = layer.selectAll("g.wm-blip").data(data, function (d) { return d.iso; });
+    sel.exit().remove();
+    var ent = sel.enter().append("g").attr("class", "wm-blip");
+    ent.append("circle").attr("class", "ring");
+    ent.append("circle").attr("class", "core");
+    ent.on("click", function (ev, d) { ev.stopPropagation(); select(d.iso); })
+      .on("mousemove", function (ev, d) {
+        showTip(ev, "<b>" + flag(iso2(d.iso)) + " " + esc(name(d.iso)) + " · " + d.n + " en " + DOT_MIN + " min</b>" + d.items.map(function (it) {
+          return "<span>" + hm(it.ts) + " · " + esc(it.title) + (it.detail ? " · " + esc(it.detail) : "") + "</span>"; }).join(""));
+      })
+      .on("mouseleave", hideTip);
+    ent.merge(sel).each(function (d) {
+      var p = proj(cent[d.iso]), r = (2.6 + Math.min(4, Math.sqrt(d.n))) / k;
+      var el = d3.select(this).attr("class", "wm-blip " + (d.red ? "m" : "n") + (d.fresh ? " fresh" : ""));
+      el.select(".core").attr("cx", p[0]).attr("cy", p[1]).attr("r", r).attr("stroke-width", 0.8 / k);
+      el.select(".ring").attr("cx", p[0]).attr("cy", p[1]).attr("r", r).attr("stroke-width", 1.4 / k);
+    });
+  }
+  function feed() {
+    var box = $("#wm-feed-l");
+    if (!box) return;
+    $("#wm-feed-scope").textContent = S.feedSel && S.sel ? name(S.sel) : "Tout";
+    $("#wm-notify").classList.toggle("off", !notifyOn);
+    var d = S.pulse;
+    if (!d) return;
+    if (d.ok === false) { box.innerHTML = '<div class="wm-hint wm-err">' + esc(d.error || "fil indisponible") + "</div>"; return; }
+    var items = d.items || [];
+    if (S.feedSel && S.sel) items = items.filter(function (it) { return (it.isos || []).indexOf(S.sel) >= 0; });
+    box.innerHTML = items.slice(0, 60).map(function (it) {
+      var u = safeUrl(it.url), tag = u ? "a" : "div";
+      var fl = (it.isos || []).map(function (i) { return flag(iso2(i)); }).join(" ");
+      var lab = it.kind === "macro" ? "publication" : it.kind === "squawk" ? "squawk" : "presse";
+      var sur = it.surprise == null ? "" : ' · surprise <b class="' + cls(it.surprise) + '">' + sgn(it.surprise, 2) + "</b>";
+      return "<" + tag + ' class="wm-fi l' + it.level + " " + esc(it.kind) + (fresh(it) ? " fresh" : "") + '"' + (u ? ' href="' + esc(u) + '" target="_blank" rel="noopener"' : "") + ">" +
+        '<span class="wm-fi-m"><i>' + hm(it.ts) + "</i><em>" + lab + "</em><span>" + esc(it.source || "") + "</span><span>" + fl + "</span></span>" +
+        esc(it.title) + (it.detail ? '<span class="wm-fi-d">' + esc(it.detail) + sur + "</span>" : "") + "</" + tag + ">";
+    }).join("") || '<div class="wm-hint">' + (S.feedSel && S.sel ? "Rien sur " + esc(name(S.sel)) + " depuis " + d.hours + " h." : "Rien depuis " + d.hours + " h.") + "</div>";
+    $("#wm-feed-f").textContent = "relu " + new Date().toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit", second: "2-digit" }) + " · " + (d.items || []).length + " entrées sur " + d.hours + " h · pays tirés du titre";
+  }
+  function toast(it) {
+    var box = $("#wm-toasts");
+    if (!box || !notifyOn) return;
+    while (box.children.length >= 4) box.removeChild(box.firstChild);
+    var t = document.createElement("div");
+    t.className = "wm-toast" + (isRed(it) ? " m" : "");
+    var fl = (it.isos || []).map(function (i) { return flag(iso2(i)); }).join(" ");
+    t.innerHTML = "<small>" + hm(it.ts) + " · " + (it.kind === "macro" ? "publication" : esc(it.source || it.kind)) + " " + fl + "</small>" + esc(it.title) + (it.detail ? '<span class="wm-fi-d">' + esc(it.detail) + "</span>" : "");
+    t.addEventListener("click", function () { if (it.isos && it.isos[0]) select(it.isos[0]); else if (safeUrl(it.url)) window.open(it.url, "_blank", "noopener"); t.remove(); });
+    box.appendChild(t);
+    setTimeout(function () { t.classList.add("out"); setTimeout(function () { t.remove(); }, 450); }, 9000);
+  }
+  function pulseLoad() {
+    return api("/api/world/pulse").then(function (d) {
+      var first = !S.pulse, now = Date.now(), news = [];
+      (d.items || []).forEach(function (it) {
+        if (S.seen[it.id]) return;
+        S.seen[it.id] = 1;
+        if (first) { if (now / 1000 - it.ts < FRESH_MS / 1000) S.fresh[it.id] = now - (now / 1000 - it.ts) * 1000; return; }
+        S.fresh[it.id] = now;
+        news.push(it);
+      });
+      S.pulse = d;
+      news.filter(function (it) { return it.level >= 2 || it.kind === "macro"; }).slice(0, 3).reverse().forEach(toast);
+      blips(); feed();
+    }).catch(function (e) { if (!S.pulse) { S.pulse = { ok: false, error: e.message }; feed(); } });
+  }
+  $("#wm-notify").addEventListener("click", function () {
+    notifyOn = !notifyOn;
+    try { localStorage.setItem("wm.notify", notifyOn ? "1" : "0"); } catch (e) { /* privé */ }
+    feed();
+  });
+  $("#wm-feed-scope").addEventListener("click", function () { S.feedSel = !S.feedSel; feed(); });
+  setInterval(function () { blips(); }, 30000);  // les points cessent de clignoter, les vieux s'effacent
+
   // ── démarrage ──
   function boot() {
     if (!window.d3 || !window.topojson) { $("#wm-map").innerHTML = '<div class="wm-loading">Carte indisponible : d3 n\'a pas pu être chargé.</div>'; return; }
@@ -409,7 +524,9 @@
       fillNames();
       var q = new URLSearchParams(location.search).get("pays");
       if (q && /^\d{1,3}$/.test(q)) select(+q);
+      pulseLoad();
     }).catch(function (e) { $("#wm-map").innerHTML = '<div class="wm-loading">' + esc(e.message) + "</div>"; });
+    setInterval(function () { if (!document.hidden) pulseLoad(); }, PULSE_MS);
     setInterval(function () { api("/api/world/heat").then(function (h) { S.heat = h; strip(); paint(); }).catch(function () {}); }, 300000);
     var t; window.addEventListener("resize", function () { clearTimeout(t); t = setTimeout(function () { if (S.feats) draw(); }, 200); });
   }

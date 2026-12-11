@@ -15,6 +15,12 @@
   const PROOF = { valide: "validé", documente: "documenté", hypothese: "hypothèse" };
   const KIND = { variable: "Variable", instrument: "Instrument", note: "Note" };
   const STATE = { up: "↑", down: "↓", flat: "=" };
+  // maillons vivants (moteur d'analyse, orchestrator/analysis_engine.py)
+  const FACTS = { price: "Cours", trend: "Tendance", cot: "COT", surprise: "Surprise économique", news: "Sentiment des news", release: "Publication" };
+  const ZONES = ["USD", "EUR", "GBP", "JPY", "CHF", "CAD", "AUD", "NZD", "CNY"];
+  const NEED = { price: ["symbol"], trend: ["symbol"], cot: ["code"], surprise: ["ccy"], news: ["zone"], release: ["ccy", "q"] };
+  const DOMAINS = ["banques centrales", "inflation", "croissance", "emploi", "taux", "change", "matières premières", "géopolitique", "risque", "flux", "budget", "autre"];
+  const ST_LABEL = { tenu: "tenu", rompu: "rompu", inconnu: "inconnu" };
   const uid = () => Math.random().toString(16).slice(2, 14);
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -79,6 +85,7 @@
       map: null, doc: { nodes: [], edges: [] }, version: 0, dirty: false, saving: false,
       view: { x: 0, y: 0, k: 1 }, sel: new Set(), selEdge: null, undo: [], redo: [],
       scenario: false, shocks: {}, result: null, editing: null, panel: "", destroyed: false, listQ: "", srcQ: "",
+      live: null, facts: null, bindDraft: {},
     };
     const api = async (method, path, body) => {
       const r = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
@@ -147,10 +154,36 @@
         const d = await api("GET", `/api/maps/${encodeURIComponent(id)}`);
         st.map = d.map; st.doc = d.map.doc; st.version = d.map.version; st.undo = []; st.redo = [];
         st.sel.clear(); st.selEdge = null; st.shocks = {}; st.result = null; st.scenario = false; st.panel = "";
+        st.live = null; st.bindDraft = {};
         if (opts.onOpen) opts.onOpen(id);
-        draw(); fit(); bar(); insp(); loadList();
+        draw(); fit(); bar(); insp(); loadList(); scheduleLive(0);
       } catch (e) { toast(e.status === 404 ? "Carte introuvable" : e.message, true); }
     }
+    // ── maillons vivants : fait du Hub du moment, tenu / rompu / inconnu ──
+    const liveOf = (id) => st.live && (st.live.links || []).find((x) => x.node === id);
+    const hasBind = () => st.doc.nodes.some((n) => (n.horacle || {}).bind);
+    let liveT;
+    function scheduleLive(ms) { clearTimeout(liveT); liveT = setTimeout(loadLive, ms == null ? 400 : ms); }
+    async function loadLive() {
+      if (!st.map || st.destroyed) return;
+      if (!hasBind() && !st.doc.analysis) { st.live = null; return; }
+      const id = st.map.id;
+      try {
+        const d = await api("GET", `/api/maps/${encodeURIComponent(id)}/live`);
+        if (!st.map || st.map.id !== id) return;
+        st.live = d; if (!drag && !st.editing) draw();
+        const box = $("#cm-insp");
+        if (!box.contains(document.activeElement)) insp();
+      } catch { /* Hub muet : les badges restent */ }
+    }
+    async function loadFacts() {
+      if (st.facts) return st.facts;
+      try { st.facts = await api("GET", "/api/analysis/facts"); } catch { st.facts = { symbols: [], cot: [] }; }
+      return st.facts;
+    }
+    const fmtV = (v) => (v == null ? "?" : `${v > 0 ? "+" : ""}${Math.abs(v) < 10 ? v.toFixed(2) : v.toFixed(1)}`.replace(".", ","));
+    const factTxt = (f) => (f && f.ok ? `${f.label} ${fmtV(f.value)}${f.unit ? ` ${f.unit}` : ""}` : `${(f && f.label) || "fait"} : ${(f && f.error) || "indisponible"}`);
+
     async function create(title, thesis) {
       const d = await api("POST", "/api/maps", { title, thesis: thesis || "", doc: { nodes: [], edges: [] } });
       await open(d.map.id);
@@ -171,6 +204,7 @@
         st.map = d.map; st.version = d.map.version;
         // l'API normalise (ids, libellés des flèches) : on reprend sa copie si rien n'a bougé pendant l'envoi
         if (st.seq === seq) { st.dirty = false; if (!drag && !st.editing) { st.doc = d.map.doc; draw(); } }
+        scheduleLive();
       } catch (e) {
         if (e.status === 409) { toast("La carte a été modifiée ailleurs (un agent ?) : rechargée.", true); st.dirty = false; st.saving = false; await open(st.map.id); return; }
         toast(`Carte non enregistrée : ${e.message}`, true);
@@ -187,6 +221,10 @@
         if (m && m.version !== st.version) { await open(st.map.id); toast(`Carte mise à jour (v${m.version}${m.author ? `, ${m.author}` : ""})`); }
       } catch { /* hors ligne : on réessaie */ }
     }, 8000);
+    const livePoll = setInterval(() => {
+      if (st.destroyed || !root.isConnected) { clearInterval(livePoll); return; }
+      if (!document.hidden) loadLive();
+    }, 120000);
 
     function snapshot() { st.undo.push(clone(st.doc)); if (st.undo.length > 100) st.undo.shift(); st.redo = []; }
     function undo() { if (!st.undo.length) return; st.redo.push(clone(st.doc)); st.doc = st.undo.pop(); st.sel.clear(); st.selEdge = null; draw(); insp(); touch(); }
@@ -231,7 +269,10 @@
           t = t.replace(/\[([^\]]+)\]\(((?:https?:\/\/|#)[^)\s]+)\)/g, (m, a, u) => `<a href="${u}" ${u.startsWith("#") ? "" : 'target="_blank" rel="noopener"'}>${a}</a>`);
           return `<div>${t || "&nbsp;"}</div>`;
         }).join("");
-        return `<div class="cm-n-in">${stateBadge}${res}<div class="cm-txt">${body || '<span class="faint">vide</span>'}</div>${h.note ? `<div class="cm-note">${esc(h.note)}</div>` : ""}</div>`;
+        const L = h.bind ? liveOf(n.id) : null;
+        const live = !h.bind ? "" : L ? `<span class="cm-live ${L.status}" title="${esc(`${factTxt(L.fact)} · ${L.why}`)}">${ST_LABEL[L.status]} · ${esc(L.fact.ok ? `${fmtV(L.fact.value)}${L.fact.unit ? ` ${L.fact.unit}` : ""}` : "?")} · ${esc(FACTS[h.bind.type])}</span>`
+          : `<span class="cm-live">${esc(FACTS[h.bind.type] || "fait")} · lecture…</span>`;
+        return `<div class="cm-n-in">${stateBadge}${res}${live}<div class="cm-txt">${body || '<span class="faint">vide</span>'}</div>${h.note ? `<div class="cm-note">${esc(h.note)}</div>` : ""}</div>`;
       }
       if (n.type === "link") {
         const u = n.url || "", ref = h.ref;
@@ -272,7 +313,8 @@
       }
       for (const n of st.doc.nodes.filter((x) => x.type !== "group")) {
         const h = n.horacle || {}, r = st.result && st.result.nodes[n.id];
-        const cls = ["cm-node", n.type, h.kind || "", st.sel.has(n.id) ? "sel" : "", st.shocks[n.id] ? "shock" : "", r ? `r-${r.direction}` : ""].join(" ");
+        const lv = h.bind ? liveOf(n.id) : null;
+        const cls = ["cm-node", n.type, h.kind || "", st.sel.has(n.id) ? "sel" : "", st.shocks[n.id] ? "shock" : "", r ? `r-${r.direction}` : "", lv ? `l-${lv.status}` : ""].join(" ");
         const g = el("g", { class: cls, "data-id": n.id }, gN);
         const fo = el("foreignObject", { x: n.x, y: n.y, width: n.width, height: n.height }, g);
         const div = document.createElement("div");
@@ -309,6 +351,7 @@
           <button class="btn ${st.scenario ? "" : "btn-ghost"} btn-sm" data-cm="scenario" title="Si… alors… : cliquer un nœud pour lui donner un choc">Scénario</button>
           <button class="btn btn-ghost btn-sm" data-cm="undo" ${st.undo.length ? "" : "disabled"} title="Annuler (Cmd+Z)">Annuler</button>
           <button class="btn btn-ghost btn-sm" data-cm="redo" ${st.redo.length ? "" : "disabled"} title="Rétablir (Cmd+Maj+Z)">Rétablir</button>
+          <button class="btn ${st.panel === "analysis" ? "" : "btn-ghost"} btn-sm" data-cm="analysis" title="Fiche de l'analyse, maillons vivants, passage à la thèse">Analyse${st.live && st.live.counts && st.live.counts.rompu ? ` <b class="neg">${st.live.counts.rompu}</b>` : ""}</button>
           <button class="btn btn-ghost btn-sm ${st.panel === "text" ? "on" : ""}" data-cm="text" title="Ce que lisent les agents">Lecture LLM</button>
           <button class="btn btn-ghost btn-sm ${st.panel === "hist" ? "on" : ""}" data-cm="hist">Historique</button>
           <a class="btn btn-ghost btn-sm" href="/api/maps/${esc(st.map.id)}?format=canvas" title="JSON Canvas, s'ouvre dans Obsidian">.canvas</a>
@@ -323,6 +366,7 @@
       box.classList.add("open");
       if (st.panel === "text") return paintText(box);
       if (st.panel === "hist") return paintHist(box);
+      if (st.panel === "analysis") return paintAnalysis(box);
       if (st.scenario) return paintScenario(box);
       const by = byId();
       const e = st.selEdge && st.doc.edges.find((x) => x.id === st.selEdge);
@@ -359,8 +403,10 @@
             <label>Texte<textarea class="input" id="ci-text" rows="4">${esc(n.text || "")}</textarea></label>
             <p class="muted cm-help">Markdown court : **gras**, [texte](https://…), [RP-xxxxxxxx].</p>
             <label>Nature<div class="seg" id="ci-kind">${Object.entries(KIND).map(([k, l]) => `<button data-v="${k}" class="${h.kind === k ? "on" : ""}">${l}</button>`).join("")}</div></label>
-            ${h.kind !== "note" ? `<label>État observé<div class="seg" id="ci-state">${[["up", "↑ hausse"], ["down", "↓ baisse"], ["flat", "= stable"], ["", "—"]].map(([k, l]) => `<button data-v="${k}" class="${(h.state || "") === k ? "on" : ""}">${l}</button>`).join("")}</div></label>` : ""}
+            ${h.kind !== "note" ? `<label>État affirmé<div class="seg" id="ci-state">${[["up", "↑ hausse"], ["down", "↓ baisse"], ["flat", "= stable"], ["", "—"]].map(([k, l]) => `<button data-v="${k}" class="${(h.state || "") === k ? "on" : ""}">${l}</button>`).join("")}</div></label>` : ""}
+            ${h.kind !== "note" ? bindHtml(n) : ""}
             ${common}${links}`;
+          if (h.kind !== "note") wireBind(box, n);
           box.querySelector("#ci-text").onchange = (ev) => { snapshot(); n.text = ev.target.value; draw(); touch(); };
           box.querySelector("#ci-kind").onclick = (ev) => { const b = ev.target.closest("button"); if (!b) return; snapshot(); n.horacle = { ...h, kind: b.dataset.v }; if (b.dataset.v === "note") delete n.horacle.state; draw(); touch(); insp(); };
           const sb = box.querySelector("#ci-state");
@@ -393,11 +439,123 @@
         <p class="muted cm-help">Une thèse est un chemin de la carte, d'un moteur à un instrument. Sa force est celle de son maillon le plus faible. Deux chemins de signes opposés ne s'annulent pas : la carte les montre (« ambigu »), à nous de dire lequel domine et pourquoi.</p>`;
       box.querySelector("#ci-sum").onchange = (ev) => { st.map.summary = ev.target.value; save({ summary: ev.target.value }); };
     }
-    async function paintText(box) {
-      box.innerHTML = `<h4>Lecture LLM</h4><p class="muted cm-help">Texte exact que reçoivent les agents (outil causal_map_get).</p><pre class="cm-pre skeleton">…</pre>`;
+    function bindHtml(n) {
+      const h = n.horacle || {}, b = st.bindDraft[n.id] || h.bind || {}, x = h.expect || {}, t = b.type || "";
+      const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+      const zones = ZONES.map((z) => [z, z]);
+      const F = st.facts || { symbols: [], cot: [] };
+      let p = "";
+      if (t === "price" || t === "trend") p = `<label>Symbole<input class="input" data-b="symbol" value="${esc(b.symbol || "")}" list="cm-syms" placeholder="EURUSD, WTIUSD, XAUUSD…"></label>
+        <datalist id="cm-syms">${(F.symbols || []).map((s) => `<option value="${esc(s)}">`).join("")}</datalist>`;
+      if (t === "price") p += `<label>Horizon du rendement<select class="input" data-b="h">${opt([["d1", "1 jour"], ["w1", "1 semaine"], ["m1", "1 mois"], ["m3", "3 mois"]], b.h || "w1")}</select></label>`;
+      if (t === "cot") p = `<label>Contrat<select class="input" data-b="code">${opt([["", "choisir…"], ...(F.cot || []).map((c) => [c.code, `${c.name || c.code} (${c.code})`])], b.code || "")}</select></label>
+        <label>Mesure<select class="input" data-b="field">${opt([["chg4", "variation de la part longue sur 4 semaines"], ["pct", "percentile sur 3 ans"]], b.field || "chg4")}</select></label>`;
+      if (t === "surprise") p = `<label>Zone<select class="input" data-b="ccy">${opt(zones, b.ccy || "USD")}</select></label>`;
+      if (t === "news") p = `<label>Zone<select class="input" data-b="zone">${opt(zones, b.zone || "USD")}</select></label>
+        <label>Mesure<select class="input" data-b="field">${opt([["rel", "fil du Hub, écart à la moyenne des zones"], ["rpz", "Research Platform, indicateur calibré (σ)"]], b.field || "rel")}</select></label>`;
+      if (t === "release") p = `<label>Zone<select class="input" data-b="ccy">${opt(zones, b.ccy || "USD")}</select></label>
+        <label>Indicateur (mot du titre)<input class="input" data-b="q" value="${esc(b.q || "")}" placeholder="CPI, Nonfarm, PMI…"></label>`;
+      const L = liveOf(n.id), draft = !!st.bindDraft[n.id];
+      return `<h4>Maillon vivant</h4>
+        <p class="muted cm-help">Relie ce nœud à un fait du Hub. L'état affirmé (↑ ↓ =) ou le seuil est confronté au réel ; un maillon qui casse arrive dans la boîte d'alertes.</p>
+        <label>Fait<select class="input" data-b="type">${opt([["", "aucun"], ...Object.entries(FACTS)], t)}</select></label>${p}
+        ${t ? `<label>Seuil (facultatif, remplace l'état)<span class="cm-exp"><select class="input" data-x="op">${opt([["", "—"], [">", ">"], ["<", "<"], [">=", "≥"], ["<=", "≤"]], x.op || "")}</select><input class="input" data-x="value" value="${x.value == null ? "" : esc(String(x.value))}" inputmode="decimal" placeholder="valeur"></span></label>` : ""}
+        ${draft ? `<p class="note note-warn cm-help">Liaison incomplète : ${esc((NEED[t] || []).join(", "))} à renseigner.</p>` : ""}
+        ${L ? `<div class="cm-lv ${L.status}"><b>${ST_LABEL[L.status]}</b> · ${esc(factTxt(L.fact))}<br><span class="muted">${esc(L.why)}${L.fact.detail ? ` · ${esc(L.fact.detail)}` : ""}${L.fact.asof ? ` · ${esc(String(L.fact.asof))}` : ""}</span>
+          ${L.fact.url ? `<br><a href="${esc(H.safeUrl(L.fact.url))}" target="_blank" rel="noopener">voir dans le Hub ↗</a>` : ""}</div>` : ""}`;
+    }
+    function wireBind(box, n) {
+      if (!st.facts) loadFacts().then(() => { if (st.sel.has(n.id) && !box.contains(document.activeElement)) insp(); });
+      box.querySelectorAll("[data-b],[data-x]").forEach((inp) => {
+        inp.onchange = () => {
+          const typeChanged = inp.dataset.b === "type";
+          const nb = {};
+          box.querySelectorAll("[data-b]").forEach((i) => { if (i.value.trim()) nb[i.dataset.b] = i.value.trim().toUpperCase ? (["q", "h", "field", "type"].includes(i.dataset.b) ? i.value.trim() : i.value.trim().toUpperCase()) : i.value; });
+          const b = typeChanged ? { type: nb.type } : nb;
+          if (typeChanged && b.type === "surprise") b.ccy = "USD";
+          if (typeChanged && (b.type === "news" || b.type === "release")) { b[b.type === "news" ? "zone" : "ccy"] = "USD"; }
+          const done = b.type && (NEED[b.type] || []).every((k) => b[k]);
+          snapshot();
+          n.horacle = { ...(n.horacle || {}) };
+          delete st.bindDraft[n.id];
+          if (!b.type) { delete n.horacle.bind; delete n.horacle.expect; }
+          else if (!done) { st.bindDraft[n.id] = b; insp(); return; }
+          else {
+            n.horacle.bind = b;
+            const op = box.querySelector('[data-x="op"]'), v = box.querySelector('[data-x="value"]');
+            const num = v ? parseFloat(v.value.replace(",", ".")) : NaN;
+            if (!typeChanged && op && op.value && !Number.isNaN(num)) n.horacle.expect = { op: op.value, value: num }; else delete n.horacle.expect;
+          }
+          draw(); touch(); insp();
+        };
+      });
+    }
+    // ── panneau Analyse : fiche, maillons vivants, passage à la thèse (sans prix) ──
+    function paintAnalysis(box) {
+      const a = st.doc.analysis || {}, L = st.live, by = byId();
+      const bound = st.doc.nodes.filter((n) => (n.horacle || {}).bind);
+      const c = (L && L.counts) || { tenu: 0, rompu: 0, inconnu: 0 };
+      const vcls = !L ? "" : L.verdict === "invalidée" ? "neg" : L.verdict === "à revoir" ? "warn" : L.verdict === "tenue" ? "pos" : "";
+      const ex = (a.expressions || []).map((e) => `${e.instrument}${e.direction ? ` ${e.direction}` : ""}`).join(", ");
+      const opt = (arr, v) => arr.map(([k, l]) => `<option value="${esc(k)}" ${k === v ? "selected" : ""}>${esc(l)}</option>`).join("");
+      const br = a.base_rate;
+      box.innerHTML = `<h4>Analyse</h4>
+        <div class="cm-verdict ${vcls}"><b>${esc(L ? L.verdict : bound.length ? "lecture…" : "sans maillon vivant")}</b>
+          <span>${c.tenu} tenu${c.tenu > 1 ? "s" : ""} · ${c.rompu} rompu${c.rompu > 1 ? "s" : ""} · ${c.inconnu} inconnu${c.inconnu > 1 ? "s" : ""}</span>
+          ${L && L.checked_at ? `<span class="muted">relu ${esc(new Date(L.checked_at).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }))}</span>` : ""}</div>
+        <label>Question<textarea class="input" data-a="question" rows="2" placeholder="Le pétrole poursuit-il sa baisse d'ici fin janvier ?">${esc(a.question || "")}</textarea></label>
+        <label>Expressions<input class="input" data-a="expressions" value="${esc(ex)}" placeholder="WTIUSD short, AUDJPY short"></label>
+        <label>Échéance<input class="input" type="date" data-a="horizon_date" value="${esc(a.horizon_date || "")}"></label>
+        <label>Invalidation<textarea class="input" data-a="invalidation" rows="2" placeholder="ce qui, observé, rend la thèse fausse">${esc(a.invalidation || "")}</textarea></label>
+        ${bound.length ? `<div class="cm-inv"><span class="muted">Maillons qui portent l'invalidation</span>${bound.map((n) => `<label class="cm-chk"><input type="checkbox" data-inv="${esc(n.id)}" ${(a.invalidation_nodes || []).includes(n.id) ? "checked" : ""}> ${esc(nodeName(n))}</label>`).join("")}</div>` : ""}
+        ${br && br.p != null ? `<p class="cm-br">Taux de base conditionnel <b>${Math.round(br.p * 100)} %</b> sur ${br.n || 0} cas (sans condition ${Math.round((br.p0 || 0) * 100)} %, ${Math.round((br.lo || 0) * 100)}–${Math.round((br.hi || 0) * 100)} %)<br><span class="muted">${esc(br.method || "")}</span></p>` : ""}
+        <h4>Maillons vivants</h4>
+        ${bound.length ? `<ul class="cm-lvl">${bound.map((n) => { const x = liveOf(n.id); return `<li class="${x ? x.status : ""}" data-cm-node="${esc(n.id)}"><b>${x ? ST_LABEL[x.status] : "…"}</b> ${esc(nodeName(n))}<br><span class="muted">${x ? `${esc(factTxt(x.fact))} · ${esc(x.why)}` : "lecture…"}</span></li>`; }).join("")}</ul>`
+          : `<p class="muted cm-help">Aucun maillon vivant. Sélectionner une variable ou un instrument, puis « Maillon vivant » dans l'inspecteur : cours, Tendance, COT, surprise, sentiment des news ou publication.</p>`}
+        <h4>Thèse</h4>
+        ${a.thesis_subject ? `<p>Thèse ouverte : <a href="#macro/theses/${esc(encodeURIComponent(a.thesis_subject))}"><b>${esc(a.thesis_subject)}</b></a></p>` : ""}
+        ${a.thesis_subject ? "" : `<label>Sujet de la thèse<input class="input" id="ca-subj" placeholder="${esc(autoSubj())}" title="capitales, chiffres et tirets, 3 à 40 signes"></label>`}
+        <label>Domaine<select class="input" id="ca-domain">${opt(DOMAINS.map((d) => [d, d]), a.domain || "matières premières")}</select></label>
+        <label>Forme<select class="input" id="ca-form">${opt([["maintien", "maintien (un état dure jusqu'à l'échéance)"], ["résolution", "résolution (un événement tranche)"]], "maintien")}</select></label>
+        <label>Attendu (résolution)<input class="input" id="ca-exp" placeholder="la BCE baisse ses taux le 18 décembre"></label>
+        <div class="cm-row"><button class="btn btn-sm" data-cm="to-thesis" ${a.question ? "" : "disabled title=\"une question d'abord\""}>${a.thesis_subject ? "Mettre à jour la thèse" : "Créer la thèse"}</button></div>
+        <p class="muted cm-help">La thèse reprend question, invalidation, échéance et expressions ; chaque maillon tenu va au POUR, chaque maillon rompu au CONTRE. Pas de prix, de stop ni d'objectif : l'entrée en position viendra après.</p>`;
+      const set = (k, v) => { snapshot(); st.doc.analysis = { ...(st.doc.analysis || {}), [k]: v }; touch(); };
+      box.querySelectorAll("[data-a]").forEach((i) => {
+        i.onchange = () => {
+          const k = i.dataset.a, v = i.value.trim();
+          if (k === "expressions") set(k, v.split(/[,;]+/).map((x) => x.trim()).filter(Boolean).map((x) => { const [ins, dir] = x.split(/\s+/); return { instrument: ins.toUpperCase(), direction: /^(long|short)$/i.test(dir || "") ? dir.toLowerCase() : null }; }));
+          else set(k, v || null);
+          if (k === "question") paintAnalysis(box);
+        };
+      });
+      box.querySelectorAll("[data-inv]").forEach((i) => {
+        i.onchange = () => set("invalidation_nodes", [...box.querySelectorAll("[data-inv]:checked")].map((x) => x.dataset.inv));
+      });
+      box.querySelectorAll("[data-cm-node]").forEach((li) => {
+        li.onclick = () => { st.panel = ""; st.sel = new Set([li.dataset.cmNode]); st.selEdge = null; bar(); draw(); insp(); };
+      });
+    }
+    const autoSubj = () => String((st.map && st.map.title) || "").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toUpperCase().replace(/[^A-Z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+    async function toThesis() {
+      const box = $("#cm-insp");
+      const body = { domain: box.querySelector("#ca-domain").value, form: box.querySelector("#ca-form").value, agent: "léo" };
+      const exp = box.querySelector("#ca-exp").value.trim();
+      if (body.form === "résolution") { if (!exp) { toast("Résolution : dire l'attendu.", true); return; } body.expected = exp; }
+      if (st.doc.analysis && st.doc.analysis.thesis_subject) body.subject = st.doc.analysis.thesis_subject;
+      else { const sj = (box.querySelector("#ca-subj").value.trim() || autoSubj()).toUpperCase(); if (!/^[A-Z0-9][A-Z0-9-]{2,39}$/.test(sj)) { toast("Sujet : capitales, chiffres et tirets, 3 à 40 signes.", true); return; } body.subject = sj; }
       try {
         if (st.dirty) await save();
-        const t = await fetch(`/api/maps/${encodeURIComponent(st.map.id)}?format=text`).then((r) => r.text());
+        const r = await api("POST", `/api/maps/${encodeURIComponent(st.map.id)}/thesis`, body);
+        toast(`Thèse ${r.subject} ${r.created === false ? "mise à jour" : "ouverte"}`);
+        await open(st.map.id); st.panel = "analysis"; bar(); insp();
+      } catch (e) { toast(`Thèse refusée : ${e.message}`, true); }
+    }
+    async function paintText(box) {
+      box.innerHTML = `<h4>Lecture LLM</h4><p class="muted cm-help">Texte exact que reçoivent les agents (outil analysis_context) : fiche, maillons vivants L1… avec la valeur du moment, puis la carte.</p><pre class="cm-pre skeleton">…</pre>`;
+      try {
+        if (st.dirty) await save();
+        const t = await fetch(`/api/maps/${encodeURIComponent(st.map.id)}/context`).then((r) => r.text());
         const pre = box.querySelector(".cm-pre"); pre.classList.remove("skeleton"); pre.textContent = t;
       } catch (e) { box.querySelector(".cm-pre").textContent = e.message; }
     }
@@ -718,7 +876,8 @@
       else if (a === "fit") fit();
       else if (a === "scenario") { st.scenario = !st.scenario; st.panel = ""; if (!st.scenario) { st.shocks = {}; st.result = null; } st.sel.clear(); st.selEdge = null; draw(); bar(); insp(); }
       else if (a === "scn-clear") { st.shocks = {}; st.result = null; draw(); insp(); }
-      else if (a === "text" || a === "hist") { st.panel = st.panel === a ? "" : a; bar(); insp(); }
+      else if (a === "text" || a === "hist" || a === "analysis") { st.panel = st.panel === a ? "" : a; if (a === "analysis") st.scenario = false; bar(); insp(); }
+      else if (a === "to-thesis") toThesis();
       else if (a === "del-map") {
         if (!confirm(`Supprimer la carte « ${st.map.title} » ? (archivée, récupérable en base)`)) return;
         await api("DELETE", `/api/maps/${encodeURIComponent(st.map.id)}`);

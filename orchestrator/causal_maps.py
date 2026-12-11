@@ -26,7 +26,7 @@ import uuid
 from collections import defaultdict
 from pathlib import Path
 
-from . import store
+from . import analysis_engine, store
 from .registry import DATA_DIR
 
 ASSETS = DATA_DIR / "maps_assets"
@@ -103,6 +103,16 @@ def normalize(doc: dict) -> dict:
             hh["kind"] = kind
             if h.get("state") in STATES:
                 hh["state"] = h["state"]
+            # maillon vivant : fait du Hub lu par le moteur d'analyse, état affirmé ou seuil confronté au réel
+            try:
+                b = analysis_engine.norm_bind(h.get("bind"), nid)
+                x = analysis_engine.norm_expect(h.get("expect"), nid)
+            except analysis_engine.Invalid as e:
+                raise Invalid(str(e)) from None
+            if b and kind != "note":
+                hh["bind"] = b
+                if x:
+                    hh["expect"] = x
         elif typ == "link":
             url = _str(n.get("url"), 1000).strip()
             if not _url_ok(url):
@@ -164,7 +174,15 @@ def normalize(doc: dict) -> dict:
         if e.get("color") and COLORS.match(str(e["color"])):
             out["color"] = str(e["color"])
         edges.append(out)
-    return {"nodes": nodes, "edges": edges}
+    res = {"nodes": nodes, "edges": edges}
+    try:
+        meta = analysis_engine.norm_meta(doc.get("analysis"))
+    except analysis_engine.Invalid as e:
+        raise Invalid(str(e)) from None
+    if meta:
+        meta["invalidation_nodes"] = [x for x in meta["invalidation_nodes"] if x in ids]
+        res["analysis"] = meta
+    return res
 
 
 def edge_label(h: dict) -> str:
@@ -383,6 +401,9 @@ def apply_ops(doc: dict, ops: list[dict]) -> tuple[dict, list[str]]:
     update_node {id|label, label, state, kind, text, url, title}
     update_edge {id | from+to, sign, mechanism, proof, refs, horizon}
     remove {id|label}  (un nœud emporte ses flèches)
+    add_node / update_node acceptent aussi bind {type, symbol|code|ccy|zone, h, field, q} (maillon vivant, fait du Hub)
+    et expect {op, value} ; bind: null retire la liaison.
+    set_analysis {question, expressions, horizon_date, invalidation, invalidation_nodes, base_rate, status} : la fiche
     """
     doc = json.loads(json.dumps(doc))
     log = []
@@ -403,7 +424,9 @@ def apply_ops(doc: dict, ops: list[dict]) -> tuple[dict, list[str]]:
                 text = op.get("text") or op.get("label") or ""
                 n = {"id": op.get("id") or uuid.uuid4().hex[:12], "type": "text", "text": text,
                      "width": 240 if k != "note" else 260, "height": 70 if k != "note" else 110,
-                     "horacle": {"kind": k, **({"state": op["state"]} if op.get("state") in STATES else {})}}
+                     "horacle": {"kind": k, **({"state": op["state"]} if op.get("state") in STATES else {}),
+                                 **({"bind": op["bind"]} if op.get("bind") else {}),
+                                 **({"expect": op["expect"]} if op.get("expect") else {})}}
                 if k == "note":
                     n["color"] = "3"
             if _find(doc, n["id"]):
@@ -441,6 +464,12 @@ def apply_ops(doc: dict, ops: list[dict]) -> tuple[dict, list[str]]:
                     h.pop("state", None)
             if op.get("kind") in ("variable", "instrument", "note") and n["type"] == "text":
                 h["kind"] = op["kind"]
+            for k in ("bind", "expect"):
+                if k in op:
+                    if op[k] in (None, "", {}):
+                        h.pop(k, None)
+                    else:
+                        h[k] = op[k]
             log.append(f"nœud modifié {n['id']}")
         elif kind == "update_edge":
             e = next((x for x in doc["edges"] if x["id"] == op.get("id")), None)
@@ -457,6 +486,11 @@ def apply_ops(doc: dict, ops: list[dict]) -> tuple[dict, list[str]]:
                     else:
                         h[k] = op[k]
             log.append(f"flèche modifiée {e['id']}")
+        elif kind == "set_analysis":
+            cur = dict(doc.get("analysis") or {})
+            cur.update({k: v for k, v in op.items() if k != "op"})
+            doc["analysis"] = cur
+            log.append("fiche de l'analyse mise à jour")
         elif kind == "remove":
             key = op.get("id") or op.get("label")
             n = _find(doc, key)
@@ -471,7 +505,7 @@ def apply_ops(doc: dict, ops: list[dict]) -> tuple[dict, list[str]]:
                     raise Invalid(f"op {i} : rien à retirer pour {key!r}")
                 log.append(f"flèche retirée {key}")
         else:
-            raise Invalid(f"op {i} : op inconnue {kind!r} (add_node, add_edge, update_node, update_edge, remove)")
+            raise Invalid(f"op {i} : op inconnue {kind!r} (add_node, add_edge, update_node, update_edge, set_analysis, remove)")
     return normalize(doc), log
 
 
