@@ -43,8 +43,8 @@ SPEC: dict[str, tuple] = {
     "digest_bias": ("Macro et thèses", "Macro Digest : zones et paires citées", ("mod", "digest", "N_BIAS"), "int", 1, 10, "",
                     "Nombre de zones et de paires au biais le plus fort dans le Macro Digest quotidien."),
     "cot_flip_pct": ("Alertes", "COT : seuil de bascule", ("mod", "alerts", "COT_FLIP_PCT"), "int", 1, 50, "%",
-                     "Alerte quand la position nette des non-commerciaux, (long − short) / (long + short), passe de net "
-                     "vendeur à net acheteur (ou l'inverse) au-delà de ce pourcentage, de part et d'autre de zéro."),
+                     ("Alerte quand la position nette des non-commerciaux, (long − short) / (long + short), passe de net "
+                      "vendeur à net acheteur (ou l'inverse) au-delà de ce pourcentage, de part et d'autre de zéro.")),
     "idle_limit_s": ("Productivité", "Inactivité après", ("mod", "activity", "IDLE_LIMIT_S"), "int", 60, 1800, "s",
                      "Sans entrée clavier ou souris pendant ce délai, le temps n'est plus compté."),
     "gap_notify_s": ("Productivité", "Absence à qualifier après", ("mod", "activity", "GAP_NOTIFY_S"), "int", 300, 7200, "s",

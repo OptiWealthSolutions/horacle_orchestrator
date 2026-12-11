@@ -3,7 +3,7 @@ from orchestrator import alerts
 
 def row(code, net, band, **kw):
     # le Hub publie la part longue (50 = à plat) : net = 2 × part − 100
-    share = lambda n: (n + 100) / 2  # noqa: E731
+    share = lambda n: (n + 100) / 2
     return {"code": code, "name": code, "date": "2026-12-08", "net_pct": share(net),
             "band": [share(b) for b in band] + [share(net)], **kw}
 

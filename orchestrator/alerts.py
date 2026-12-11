@@ -9,7 +9,6 @@ noté ni recalculé, l'écart au consensus d'une donnée est une soustraction fa
 from __future__ import annotations
 
 import time
-
 from datetime import UTC, datetime
 
 from . import store
