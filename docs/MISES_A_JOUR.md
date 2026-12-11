@@ -4,6 +4,27 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-11
+
+- **B** — **Doctrine de trading et thèses supprimées, Tendance remplace Edge Finder** (orchestrateur ·
+  `refactor/doctrine-entonnoir` ; Hub · `new_window`). Demande de Léo : repartir de zéro sur les règles de trading la
+  semaine prochaine, construire d'abord les outils d'analyse.
+  - `docs/DOCTRINE_TRADING.md`, `docs/RUNBOOK_MACRO.md` et `docs/briefs/` supprimés ; doctrine générale v0.3, dont le
+    §5.5 porte les paramètres du desk. 12 thèses et 28 points de suivi supprimés de la base (sauvegarde
+    `data/backups/orchestrator_avant-suppression-theses_2026-12-11.db`).
+  - Desk, analyses, faits, fraîcheur et UI lisent la Tendance du Hub (`/api/intel/trend`) ; plus d'appel à Edge Finder
+    ni à ELSM.
+  - Hub : `read_me_before_thesis.md`, `chat.md`, le prompt macro et les gabarits de rapport supprimés ; `CLAUDE.md`
+    devient l'unique fichier de consignes d'agent.
+- **B** — **Alerte COT : bascule net vendeur ↔ net acheteur au-delà d'un seuil** (`orchestrator/alerts.py`, réglage
+  `cot_flip_pct`, 5 % par défaut). Relevé chaque heure sur le tableau COT du Hub.
+- **B** — **Pont analyses ↔ Hub** (`orchestrator/bridges/hub.py`, `/api/hub/context`, `/api/analyses/{id}/hub`, MCP
+  `analysis_hub_context`) : une analyse affiche Tendance, cours, COT, agenda, articles et idées du Hub, et garde ses
+  références (colonne `hub`).
+- **B** — **Hub : Brief en journal, comparaison Tendance, graphiques en courbes** (Hub · `new_window`,
+  `feature/brief-journal`). `/api/intel/brief` écrit une entrée (graphique, sources, idée de thèse) quand une
+  information ressort ; Tendance compare 2 à 4 actifs ; moteur SVG maison, Lightweight Charts et son logo retirés.
+
 ## 2026-12-10
 
 - **B** — **Doctrine de trading v0.6 : l'analyse macro en entonnoir, sans veto ni timing** (`docs/DOCTRINE_TRADING.md`,
