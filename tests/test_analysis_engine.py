@@ -85,12 +85,15 @@ def test_thesis_payload_registers_links(monkeypatch):
     from orchestrator import analyses
     monkeypatch.setattr(analyses, "last_macro", lambda s: None)
     doc = C.normalize({"nodes": [node("wti", {"type": "price", "symbol": "WTIUSD", "h": "m1"}, "down"),
-                                 node("tr", {"type": "trend", "symbol": "BRENT"}, "up")], "edges": [],
+                                 node("tr", {"type": "trend", "symbol": "BRENT"}, "up"),
+                                 {"id": "n1", "type": "text", "text": "Contre : COT déjà au plus court", "x": 0, "y": 0,
+                                  "width": 200, "height": 60, "horacle": {"kind": "note"}}], "edges": [],
                        "analysis": {"question": "Le WTI baisse-t-il ?", "invalidation": "WTI 1 mois positif",
                                     "expressions": [{"instrument": "WTIUSD", "direction": "short"}], "horizon_date": "2027-01-29"}})
     p = E.thesis_payload({"id": "m1", "title": "Pétrole : la baisse", "version": 3, "doc": doc}, {"domain": "matières premières"})
     assert p["kind"] == "these_macro" and p["subject"] == "PETROLE-LA-BAISSE"
-    assert [r["side"] for r in p["pros_cons"]] == ["POUR", "CONTRE"]
+    assert [r["side"] for r in p["pros_cons"]] == ["POUR", "CONTRE", "CONTRE"]
+    assert p["pros_cons"][2]["reason"] == "COT déjà au plus court"
     assert "levels" not in p and p["macro"]["expressions"][0]["instrument"] == "WTIUSD"
     a, _, _ = analyses.validate(p)
     assert a["macro"]["question"] == "Le WTI baisse-t-il ?"

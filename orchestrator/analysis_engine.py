@@ -401,6 +401,13 @@ def thesis_payload(m: dict, body: dict) -> dict:
         rows.append({"side": "POUR" if x["status"] == "tenu" else "CONTRE", "weight": 2, "priced": "partiel",
                      "reason": f"{x['name']} : {f.get('label')} {_fmt(f['value'])} {f.get('unit') or ''} ({x['why']})"[:600],
                      "category": FACTS[x["bind"]["type"]]["label"], "ref": f"carte {m['id']} · {x['node']}", "date": str(f.get("asof") or "")[:10]})
+    # notes de la carte qui commencent par « Pour : » ou « Contre : » : preuves écrites (articles, positionnement)
+    for n in doc["nodes"]:
+        h = n.get("horacle") or {}
+        mt = re.match(r"\s*(pour|contre)\s*:\s*(.+)", n.get("text") or "", re.IGNORECASE | re.DOTALL) if h.get("kind") == "note" else None
+        if mt:
+            rows.append({"side": mt.group(1).upper(), "weight": 1, "priced": "partiel", "reason": mt.group(2).strip()[:600],
+                         "category": "source", "ref": f"carte {m['id']} · {n['id']}", "date": ev["checked_at"][:10]})
     macro = {"question": meta.get("question") or m["title"], "domain": body.get("domain"), "form": body.get("form") or "maintien",
              "invalidation": meta.get("invalidation"), "expressions": meta.get("expressions") or [],
              "zones": sorted({x["bind"].get("ccy") or x["bind"].get("zone") for x in ev["links"]} - {None})}
