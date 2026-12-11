@@ -2613,7 +2613,7 @@ function tcCard(t, d) {
   const nPro = (ev.support || []).length, nCon = (ev.against || []).length;
   const nWatch = ((d && d.watch) || []).filter((w) => w.status !== "confirmed" && w.status !== "invalidated").length;
   const nLog = 1 + ((d && d.chain) || []).length;
-  const q = (t.question || t.verdict || "").replace(/^ESSAI · /, "");
+  const q = (t.kind === "these_macro" ? t.question : t.verdict || t.question || "").replace(/^ESSAI · /, "");
   const essai = /^ESSAI/.test(t.verdict || "");
   return `<article class="tc-card">
     <div class="tc-top"><span class="tc-dot ${st[1]}"></span><b>${esc(st[0])}</b><span>thèse</span>${essai ? '<span class="badge warn">essai</span>' : ""}${t.conviction ? `<span>conviction ${esc(t.conviction)}</span>` : ""}
