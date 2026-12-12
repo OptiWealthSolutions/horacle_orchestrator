@@ -1,7 +1,8 @@
 /* World Monitor : carte du monde (d3-geo + world-atlas, servis en local), chaleur par pays, zones monétaires, flux
    commerciaux du pays choisi (flèches fines, survol = détail, clic = partenaire), volet du pays (macro, publications,
    articles, échanges) et fenêtre Bloomberg mobile et redimensionnable.
-   Données : /api/world/heat, /api/world/country/{iso}, /api/world/live (orchestrateur : Hub, UN Comtrade, YouTube). */
+   Couche Réserves : réserves de change, or officiel, masse monétaire, pétrole et gaz par pays, mesure au choix.
+   Données : /api/world/reserves, /api/world/heat, /api/world/country/{iso}, /api/world/live (orchestrateur : Hub, UN Comtrade, YouTube). */
 (function () {
   "use strict";
   var $ = function (s, r) { return (r || document).querySelector(s); };
@@ -32,7 +33,25 @@
     heat: api("/api/world/heat").catch(function (e) { return { ok: false, error: e.message }; }),
   };
 
-  var S = { layers: { heat: true, zones: false, trade: true, live: true }, pulse: null, seen: {}, fresh: {}, feedSel: false, heat: null, sel: null, country: null, names: {}, feats: null, k: 1 };
+  // mesures de la couche Réserves : g = lecture {v, m (mois ou année)}, div = échelle autour de zéro, cap = borne de couleur
+  var R = function (f) { return function (r) { return r.reserves ? { v: r.reserves[f], m: r.reserves.month, old: r.reserves.stale } : null; }; };
+  var O = function (k, f) { return function (r) { var x = r.oil && r.oil[k]; return x ? { v: x[f], m: x.month } : null; }; };
+  var METRICS = {
+    res: { label: "Réserves de change", unit: "Md$", d: 0, g: R("ex_gold"), n: "hors or, FMI" },
+    res12: { label: "Réserves de change, 12 mois", unit: "%", d: 1, div: true, cap: 30, g: R("yoy"), n: "hors or, en dollars, FMI ; Bulgarie : entrée dans l'euro en janvier 2026" },
+    gold: { label: "Or officiel", unit: "t", d: 0, g: function (r) { return r.reserves ? { v: r.reserves.gold_t, m: r.reserves.gold_month } : null; }, n: "déclarations au FMI" },
+    gold12: { label: "Or officiel, 12 mois", unit: "t", d: 0, div: true, cap: 80, g: function (r) { return r.reserves ? { v: r.reserves.gold_chg12_t, m: r.reserves.gold_month } : null; }, n: "achats et ventes nets déclarés au FMI" },
+    money: { label: "Masse monétaire, 12 mois", unit: "%", d: 1, cap: 30, g: function (r) { return r.money ? { v: r.money.yoy, m: r.money.month, old: r.money.stale } : null; }, n: "monnaie locale ; rouge : baisse" },
+    oilp: { label: "Production de pétrole", unit: "kb/j", d: 0, g: O("prod", "v"), n: "brut, déclarations JODI" },
+    oils: { label: "Stocks de pétrole", unit: "Mb", d: 0, g: O("stock", "v"), n: "brut, déclarations JODI" },
+    oilr: { label: "Pétrole dans le sous-sol", unit: "Gb", d: 1, g: function (r) { return r.oil_proved ? { v: r.oil_proved.gbbl, m: String(r.oil_proved.year) } : null; }, n: "réserves prouvées, EIA 2021" },
+    goldr: { label: "Or dans le sous-sol", unit: "t", d: 0, g: function (r) { return r.mines && r.mines.gold_res ? { v: r.mines.gold_res, m: "2025" } : null; }, n: "réserves minières, USGS 2026" },
+    silverr: { label: "Argent dans le sous-sol", unit: "t", d: 0, g: function (r) { return r.mines && r.mines.silver_res ? { v: r.mines.silver_res, m: "2025" } : null; }, n: "réserves minières, USGS 2026" },
+    copperr: { label: "Cuivre dans le sous-sol", unit: "Mt", d: 0, g: function (r) { return r.mines && r.mines.copper_res ? { v: r.mines.copper_res / 1e6, m: "2025" } : null; }, n: "réserves minières, USGS 2026" },
+    gas: { label: "Gaz stocké en Europe", unit: "Gm³", d: 1, g: function (r) { return r.gas ? { v: r.gas.bcm, m: r.gas.month } : null; }, n: "fin de mois, Eurostat" },
+  };
+  var S = { layers: { heat: true, zones: false, trade: true, live: true, stock: false }, res: null, metric: "res", pulse: null, seen: {}, fresh: {}, feedSel: false, heat: null, sel: null, country: null, names: {}, feats: null, k: 1 };
+  try { var m0 = localStorage.getItem("wm.metric"); if (METRICS[m0]) S.metric = m0; } catch (e) { /* privé */ }
   var svg, g, path, proj, zoom, cent = {}, tip;
 
   // ── thème : clair / sombre, partagé avec la clé de l'orchestrateur ──
@@ -74,6 +93,7 @@
       .on("click", function (ev, f) { select(+f.id); })
       .on("mousemove", function (ev, f) {
         var h = heatOf(+f.id);
+        if (S.layers.stock) { showTip(ev, "<b>" + esc(name(+f.id)) + "</b><span>" + esc(METRICS[S.metric].label) + " : " + metricTxt(+f.id) + "</span>"); return; }
         showTip(ev, "<b>" + esc(name(+f.id)) + "</b>" + (h ? "<span>" + h.news + " reprises · " + h.events + " publications fortes</span>" : ""));
       })
       .on("mouseleave", hideTip);
@@ -99,6 +119,13 @@
       else svg.transition().duration(180).call(zoom.transform, d3.zoomIdentity);
     });
     var lg = document.createElement("div"); lg.className = "wm-legend"; lg.id = "wm-legend"; box.appendChild(lg);
+    lg.addEventListener("change", function (ev) {
+      if (ev.target.id !== "wm-metric") return;
+      S.metric = ev.target.value;
+      try { localStorage.setItem("wm.metric", S.metric); } catch (e) { /* privé */ }
+      paint();
+    });
+    lg.addEventListener("click", function (ev) { var v = ev.target.closest(".wm-lg-v"); if (v) select(+v.dataset.iso); });
     paint();
   }
   function showTip(ev, html) {
@@ -119,6 +146,31 @@
     return mac ? d3.interpolateRgb(css("--wm-mac0", "#f6d5d3"), css("--wm-mac1", "#c8312b"))
       : d3.interpolateRgb(css("--wm-news0", "#dbe7f8"), css("--wm-news1", "#1f5fbf"));
   }
+  // ── couche Réserves ──
+  function month(m) { return /^\d{4}-\d{2}$/.test(m || "") ? m.slice(5) + "/" + m.slice(0, 4) : m || ""; }
+  function metricOf(iso) {
+    var r = S.res && S.res.rows && S.res.rows[String(iso)], x = r && METRICS[S.metric].g(r);
+    return x && x.v != null && isFinite(x.v) ? x : null;
+  }
+  function metricTxt(iso) {
+    var M = METRICS[S.metric], x = metricOf(iso), chg = M.div || S.metric === "money";
+    return x ? (chg ? sgn(x.v, M.d) : nf(x.v, M.d)) + " " + M.unit + " · " + esc(month(x.m)) : S.res ? "n/d" : "lecture…";
+  }
+  function metricMax() {
+    var M = METRICS[S.metric];
+    if (M.cap) return M.cap;
+    return Math.max.apply(null, Object.keys((S.res && S.res.rows) || {}).map(function (k) { var x = metricOf(k); return x ? Math.abs(x.v) : 0; }).concat([1e-9]));
+  }
+  // mesure signée : bleu = hausse, rouge = baisse ; niveau : bleu, racine carrée pour que les petits pays restent lisibles
+  function metricFill(x, max) {
+    var M = METRICS[S.metric], t = Math.min(1, Math.abs(x.v) / max);
+    if (!M.div && !M.cap && x.v <= 0) return null;
+    return heatScale(x.v < 0)(M.div && Math.abs(x.v) < max / 200 ? 0 : 0.08 + 0.92 * Math.sqrt(t));
+  }
+  function loadStock() {
+    if (S.res && S.res.ok) return;
+    api("/api/world/reserves").then(function (d) { S.res = d; paint(); }).catch(function (e) { S.res = { ok: false, error: e.message }; paint(); });
+  }
   function isMac(h) { return h && 3 * h.events >= h.news && h.events > 0; }
   function sizeArcs() {
     if (!g) return;
@@ -137,7 +189,12 @@
       (t.exports || []).forEach(function (p) { part[p.iso] = "x"; });
       (t.imports || []).forEach(function (p) { part[p.iso] = part[p.iso] ? "xm" : "m"; });
     }
+    var mmax = S.layers.stock ? metricMax() : 0;
     g.selectAll("path.wm-c").attr("style", function (f) {
+      if (S.layers.stock) {
+        var x = metricOf(+f.id), col = x && metricFill(x, mmax);
+        return col ? "fill:" + col : null;
+      }
       var iso = +f.id, c = S.heat && S.heat.countries && S.heat.countries[String(iso)];
       if (S.layers.zones && c && ZONE_COL[c.ccy]) return "fill:" + d3.color(ZONE_COL[c.ccy]).copy({ opacity: isDark() ? 0.7 : 0.55 });
       var h = S.layers.heat && heatOf(iso);
@@ -187,7 +244,19 @@
     var lg = $("#wm-legend");
     if (!lg) return;
     var h = "";
-    if (S.layers.zones) {
+    if (S.layers.stock) {
+      var M = METRICS[S.metric], mm = metricMax(), steps = [0.08, 0.31, 0.54, 0.77, 1];
+      var gr = function (neg, rev) { var c = steps.map(function (x) { return heatScale(neg)(x); }); return (rev ? c.reverse() : c).join(","); };
+      var all = Object.keys((S.res && S.res.rows) || {}).map(function (k) { return { iso: +k, x: metricOf(k), r: S.res.rows[k] }; }).filter(function (o) { return o.x && (M.div || o.x.v); });
+      all.sort(function (a, b) { return b.x.v - a.x.v; });
+      if (S.metric === "money") { var eu = false; all = all.filter(function (o) { if (o.r.ccy !== "EUR") return true; if (eu) return false; eu = true; return true; }); }
+      var line = function (o) { return '<div class="wm-lg-v" data-iso="' + o.iso + '"><span>' + (S.metric === "money" && o.r.ccy === "EUR" ? flag("EU") + " Zone euro" : flag(o.r.iso2) + " " + esc(o.r.name)) + (o.x.old ? " <small>" + esc(month(o.x.m)) + "</small>" : "") + "</span><b>" + (M.div || M.cap ? sgn(o.x.v, M.d) : nf(o.x.v, M.d)) + "</b></div>"; };
+      h += '<div class="wm-lg-s"><select id="wm-metric" aria-label="Mesure affichée">' + Object.keys(METRICS).map(function (k) { return '<option value="' + k + '"' + (k === S.metric ? " selected" : "") + ">" + METRICS[k].label + "</option>"; }).join("") + "</select>" +
+        (S.res && S.res.ok === false ? '<div class="wm-err">' + esc(S.res.error || "Hub indisponible") + "</div>" : !S.res ? '<div class="wm-lg-n">Lecture…</div>' :
+          '<div class="wm-lg-g" style="background:linear-gradient(90deg,' + (M.div ? gr(true, true) + "," : "") + gr(false) + ')"></div><div class="wm-lg-ax"><span>' + (M.div ? "−" + nf(mm, 0) : "0") + "</span>" + (M.div ? "<span>0</span>" : "") + "<span>" + nf(mm, 0) + (M.cap ? " et plus" : "") + " " + M.unit + "</span></div>" +
+          (M.div && all.length > 8 ? all.slice(0, 4).map(line).join("") + '<div class="wm-lg-sep"></div>' + all.slice(-4).map(line).join("") : all.slice(0, 7).map(line).join("")) +
+          '<div class="wm-lg-n">' + esc(M.n) + " · " + all.length + " pays · sans couleur : non publié</div>") + "</div>";
+    } else if (S.layers.zones) {
       h += '<div class="wm-lg-s"><div class="wm-lg-t">Zones monétaires</div><div class="wm-lg-z">' + Object.keys(ZONE_COL).map(function (k) {
         return '<span><i style="background:' + ZONE_COL[k] + '"></i>' + flag(ZONE_FLAG[k]) + " " + k + "</span>"; }).join("") + "</div></div>";
     } else if (S.layers.heat) {
@@ -253,6 +322,31 @@
       paint();
     }).catch(function (e) { $("#wm-panel").innerHTML += '<div class="wm-sec wm-err">' + esc(e.message) + "</div>"; });
   }
+  // stocks du pays : une ligne par donnée publiée, avec sa variation sur 12 mois et sa date
+  function stocksHtml(s) {
+    if (!s) return "";
+    function ln(k, v, c, m, d) { return '<div class="wm-st"><span>' + k + "</span><b>" + v + '</b><i class="' + cls(c) + '">' + (c == null ? "" : sgn(c, d)) + "</i><small>" + esc(month(m)) + "</small></div>"; }
+    var a = "", b = "", m = s.money, r = s.reserves, o = s.oil || {}, n = s.mines || {};
+    if (m) a += ln("Masse monétaire, 12 mois <small>" + esc(m.agg || "") + "</small>", sgn(m.yoy, 1) + " %" + (m.pct != null ? " <small>rang p" + nf(m.pct) + "</small>" : ""), null, m.month);
+    if (r) {
+      a += ln("Réserves de change, Md$", nf(r.ex_gold, 1), r.chg12, r.month, 1);
+      if (r.yoy != null) a += ln("Leur variation, 12 mois", sgn(r.yoy, 1) + " %" + (r.pct != null ? " <small>rang p" + nf(r.pct) + "</small>" : ""), null, r.month);
+      if (r.gold_t != null) a += ln("Or officiel, t", nf(r.gold_t), r.gold_chg12_t, r.gold_month, 0);
+      if (r.gold_share != null) a += ln("Part de l'or", nf(r.gold_share) + " %", null, r.total_month);
+    }
+    if (o.prod) b += ln("Production de pétrole, kb/j", nf(o.prod.v), o.prod.chg12, o.prod.month, 0);
+    if (o.stock) b += ln("Stocks de pétrole, Mb", nf(o.stock.v, 1), o.stock.chg12, o.stock.month, 1);
+    if (o.export && o.export.v) b += ln("Exportations de brut, kb/j", nf(o.export.v), o.export.chg12, o.export.month, 0);
+    if (o.import && o.import.v) b += ln("Importations de brut, kb/j", nf(o.import.v), o.import.chg12, o.import.month, 0);
+    if (s.oil_proved && s.oil_proved.gbbl) b += ln("Pétrole prouvé, Gb", nf(s.oil_proved.gbbl, 1), null, String(s.oil_proved.year));
+    if (s.gas) b += ln("Gaz stocké, Gm³", nf(s.gas.bcm, 1), s.gas.chg12, s.gas.month, 1);
+    [["gold", "Or", 1, "t"], ["silver", "Argent", 1, "t"], ["copper", "Cuivre", 1000, "kt"]].forEach(function (x) {
+      var p = n[x[0] + "_prod"], q = n[x[0] + "_res"];
+      if (p != null || q != null) b += ln(x[1] + " : mines, " + x[3] + "/an" + (q != null ? " <small>sous-sol " + nf(q / x[2]) + "</small>" : ""), p != null ? nf(p / x[2]) : "—", null, "2025");
+    });
+    return (a ? '<div class="wm-sec"><div class="wm-sec-t">Monnaie et réserves<span>variation sur 12 mois</span></div>' + a + "</div>" : "") +
+      (b ? '<div class="wm-sec"><div class="wm-sec-t">Matières premières<span>variation sur 12 mois</span></div>' + b + "</div>" : "");
+  }
   function bars(list, kind) {
     var max = Math.max.apply(null, list.map(function (p) { return p.share; }).concat([1]));
     return list.map(function (p) {
@@ -269,7 +363,7 @@
       h += '<div class="wm-cells"><div class="wm-cell"><div class="wm-cell-k">Tendance ' + esc(tr ? tr.symbol : "") + '</div><div class="wm-cell-v ' + cls(tr && tr.global) + '">' +
         (tr ? sgn(tr.global, 0) : "—") + '</div><div class="wm-cell-s">' + esc(tr ? tr.verdict + " · " + sgn(tr.d5, 0) + " pts en 5 j" : "pas de paire suivie") + "</div></div>" +
         '<div class="wm-cell"><div class="wm-cell-k">Surprise économique ' + esc(d.ccy) + '</div><div class="wm-cell-v ' + cls(su && su.level) + '">' + (su ? sgn(su.level, 2) : "—") +
-        '</div><div class="wm-cell-s">' + (su ? sgn(su.chg5, 2) + " en 5 jours" : "zone non couverte") + "</div></div></div>";
+        '</div><div class="wm-cell-s">' + (su ? sgn(su.chg5, 2) + " en 5 jours" : "zone non couverte") + "</div></div></div>" + stocksHtml(d.stocks);
       h += '<div class="wm-sec"><div class="wm-sec-t">À venir<span>' + (d.upcoming || []).length + "</span></div>" + ((d.upcoming || []).map(function (e) {
         return '<div class="wm-ev"><i>' + esc(dt(e.t)) + '</i><span><span class="wm-imp ' + esc(e.impact) + '"></span>' + esc(e.title) + (e.country === "EU" ? " <small>(zone euro)</small>" : "") +
           "</span><b>" + (e.forecast != null ? "<small>attendu</small> " + esc(e.forecast) + esc(e.unit || "") : "") + "</b></div>";
@@ -285,7 +379,7 @@
           "<small>" + esc([a.source, (a.published || a.date || "").slice(0, 16).replace("T", " ")].filter(Boolean).join(" · ")) + "</small>" + (u ? "</a>" : "</div>");
       }).join("") || '<div class="muted small">' + esc(d.news_error || "Aucun article proche sur 72 h.") + "</div>") + "</div>";
     } else {
-      h += '<div class="wm-hint">' + esc(d.note) + "</div>";
+      h += '<div class="wm-hint">' + esc(d.note) + "</div>" + stocksHtml(d.stocks);
     }
     var t = d.trade || {};
     h += '<div class="wm-sec"><div class="wm-sec-t">Échanges commerciaux<span>' + (t.ok ? esc(t.year) + " · biens" : "") + "</span></div>" + (t.ok ?
@@ -304,8 +398,9 @@
   // ── couches et clavier ──
   function toggle(k) {
     S.layers[k] = !S.layers[k];
-    if (k === "zones" && S.layers.zones) S.layers.heat = false;
-    if (k === "heat" && S.layers.heat) S.layers.zones = false;
+    // une seule couleur de fond à la fois
+    if (S.layers[k] && ["heat", "zones", "stock"].indexOf(k) >= 0) ["heat", "zones", "stock"].forEach(function (x) { if (x !== k) S.layers[x] = false; });
+    if (S.layers.stock) loadStock();
     $$(".wm-layers button").forEach(function (b) { b.classList.toggle("on", !!S.layers[b.dataset.layer]); });
     paint();
   }
@@ -317,6 +412,7 @@
     else if (ev.key === "2") toggle("zones");
     else if (ev.key === "3") toggle("trade");
     else if (ev.key === "4") toggle("live");
+    else if (ev.key === "5") toggle("stock");
     else if (ev.key === "b" || ev.key === "B") setLive(pip.hidden);
   });
   function fillNames() {

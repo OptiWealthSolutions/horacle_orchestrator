@@ -70,3 +70,16 @@ def test_pulse_tags_countries():
     assert W._tag("US CPI beats; Fed seen holding") == [840]
     assert W._tag("Le Japon relève ses taux") == [392]
     assert W._tag("Sales rise in usual pattern") == []
+
+
+def test_reserves_are_keyed_by_iso_and_stay_silent_when_the_hub_is_down(monkeypatch):
+    row = {"num": 682, "iso2": "SA", "name": "Arabie saoudite", "reserves": {"ex_gold": 447.1, "month": "2026-10"}}
+    monkeypatch.setattr(world.hub, "intel", lambda p, *a, **k: {"ok": True, "rows": [row, {"num": None}]} if p == "liq/countries" else {"ok": False})
+    d = world.reserves(refresh=True)
+    assert d["ok"] and d["rows"] == {"682": row}
+    monkeypatch.setattr(world.hub, "intel", lambda *a, **k: {"ok": False, "error": "Hub arrêté"})
+    assert world.reserves(refresh=True)["ok"] is False
+
+
+def test_reserves_path_is_allowed_by_the_hub_bridge():
+    assert "liq/countries" in world.hub.INTEL_PATHS

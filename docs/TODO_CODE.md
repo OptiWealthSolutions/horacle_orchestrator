@@ -51,6 +51,8 @@ Tenue : chaque entrée porte sa date d'ouverture ; une entrée faite est supprim
 
 ## Plus tard
 
+- [ ] **Gaz européen quotidien** : la clé AGSI est gratuite, à demander par Léo ; d'ici là, fin de mois Eurostat.
+- [ ] **Mines (USGS)** : changer `USGS_ITEM` dans `src/intel/macro_store.py` du Hub à chaque édition (février).
 - [ ] **Recalibrer la confiance des thèses** après une trentaine de thèses closes
   ([CONFIANCE_RISQUE.md](CONFIANCE_RISQUE.md)).
 

@@ -20,7 +20,7 @@ TIMEOUT = 8.0
 DESK_MODELS = ("monetary_zones",)
 INTEL_TIMEOUT = 90.0  # Tendance et COT se recalculent à la première lecture après publication
 INTEL_PATHS = ("universe", "trend", "micro", "cot", "news", "news/related", "calendar", "theses", "chart", "quotes",
-               "bars", "markets", "fx", "macro", "brief/llm")
+               "bars", "markets", "fx", "macro", "brief/llm", "liq/countries")
 
 
 @safe

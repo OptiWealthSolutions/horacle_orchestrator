@@ -6,6 +6,17 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-12
 
+- **B** : **monnaie, réserves et matières premières** (Hub · `new_window`, orchestrateur · `refactor/doctrine-entonnoir`).
+  Agent : Claude Code.
+  - Hub, FX : section Liquidité. Masse monétaire et réserves de neuf zones, rang dans l'histoire, écarts entre zones, liens
+    avec la devise, monnaies des réserves mondiales.
+  - Hub, onglet Commodities après FX : 20 matières premières, ruptures de corrélation, moteurs macro, ratios, courbes à
+    terme, stocks américains et européens, réserves par pays. Outils MCP `liquidity` et `commodities`.
+  - World Monitor : couche Réserves (touche 5), douze mesures au choix, et deux rubriques dans le volet du pays.
+  - Sources gratuites : FMI, banques centrales, FRED, EIA, JODI, Eurostat, LBMA, USGS, TradingView.
+  - Corrigé : courbes à terme, stocks de Cushing, réserve stratégique et détenteurs d'or étaient codés en dur dans
+    l'ancienne page matières premières du Hub.
+
 - **B** : **méthode macro en vigueur, anciennes règles retirées** (orchestrateur · `refactor/doctrine-entonnoir`, Hub ·
   `new_window`). Agent : Claude Code.
   - `docs/macroanalysis.md` adopté par Léo : seule méthode d'analyse macro et de thèse. Doctrine générale 0.4, instructions,

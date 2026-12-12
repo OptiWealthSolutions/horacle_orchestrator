@@ -2586,6 +2586,12 @@ def world_country(iso: int):
     return world_bridge.country(iso)
 
 
+@app.get("/api/world/reserves")
+def world_reserves():
+    """Stocks par pays (iso numérique) : monnaie, réserves de change, or, pétrole, gaz, mines. Source : Hub, Liquidité."""
+    return world_bridge.reserves()
+
+
 @app.get("/api/world/pulse")
 def world_pulse(hours: float = 6.0):
     """World Monitor en direct : dépêches, squawk et publications des dernières heures, rattachées aux pays."""

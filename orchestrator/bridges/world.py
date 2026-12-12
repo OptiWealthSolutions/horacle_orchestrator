@@ -3,6 +3,8 @@
 Par pays : données macro et publications (calendrier TradingView du Hub, `/api/intel/macro`), indice de surprise de
 la zone monétaire, Tendance de sa paire, trois articles les plus proches (news du Hub, embeddings) et ses échanges
 commerciaux (UN Comtrade, aperçu public : exportations et importations par partenaire, dernière année publiée).
+Stocks (couche « Réserves » et volet) : masse monétaire, réserves de change, or, pétrole, gaz et mines par pays, lus
+dans la vue Liquidité du Hub (`/api/intel/liq/countries`).
 Carte de chaleur : sujets repris par les médias (news du Hub) et publications fortes des 72 h, par pays.
 
 Rien n'est recalculé : les chiffres sont ceux des sources ; ici seulement le filtrage par pays, le tri et le top N.
@@ -39,6 +41,10 @@ COUNTRIES = {
     36: ("AU", "Australie", "AUD"), 554: ("NZ", "Nouvelle-Zélande", "NZD"), 634: ("QA", "Qatar", "QAR"), 364: ("IR", "Iran", "IRR"),
     398: ("KZ", "Kazakhstan", "KZT"), 368: ("IQ", "Irak", "IQD"), 862: ("VE", "Venezuela", "VES"), 170: ("CO", "Colombie", "COP"),
     604: ("PE", "Pérou", "PEN"), 12: ("DZ", "Algérie", "DZD"), 504: ("MA", "Maroc", "MAD"), 586: ("PK", "Pakistan", "PKR"),
+    414: ("KW", "Koweït", "KWD"), 512: ("OM", "Oman", "OMR"), 434: ("LY", "Libye", "LYD"), 24: ("AO", "Angola", "AOA"),
+    642: ("RO", "Roumanie", "RON"), 218: ("EC", "Équateur", "USD"), 328: ("GY", "Guyana", "GYD"), 31: ("AZ", "Azerbaïdjan", "AZN"),
+    860: ("UZ", "Ouzbékistan", "UZS"), 288: ("GH", "Ghana", "GHS"), 404: ("KE", "Kenya", "KES"), 180: ("CD", "RD Congo", "CDF"),
+    894: ("ZM", "Zambie", "ZMW"), 50: ("BD", "Bangladesh", "BDT"),
 }
 TO_CMT = {840: 842, 250: 251, 356: 699, 756: 757, 578: 579}
 FROM_CMT = {v: k for k, v in TO_CMT.items()} | {490: 158}
@@ -159,13 +165,29 @@ def heat() -> dict:
             "method": "chaleur = médias qui reprennent un sujet de la zone (24 h) + 3 × publications fortes (−24 h à +72 h)"}
 
 
+# ── stocks par pays : monnaie, réserves de change, or, pétrole, gaz, mines (Hub, vue Liquidité) ─────────────────────
+@safe
+@cached(900, swr=3600)
+def reserves() -> dict:
+    d = hub.intel("liq/countries")
+    if not d.get("ok"):
+        return d
+    return {"ok": True, "asof": d.get("asof"), "source": d.get("source"), "rows": {str(r["num"]): r for r in d.get("rows") or [] if r.get("num")}}
+
+
+def _stocks(iso: int) -> dict | None:
+    d = reserves()
+    return (d.get("rows") or {}).get(str(iso)) if d.get("ok") else None
+
+
 # ── fiche d'un pays (volet de gauche) ───────────────────────────────────────────────────────────────────────────
 @safe
 @cached(180, swr=900)
 def country(iso: int) -> dict:
     if iso not in COUNTRIES:
-        return {"ok": True, "iso": iso, "known": False, "name": None,
-                "note": "Pays hors de la liste suivie : échanges commerciaux seulement.", "trade": trade(iso)}
+        st = _stocks(iso) or {}
+        return {"ok": True, "iso": iso, "known": False, "name": st.get("name"), "iso2": st.get("iso2"), "stocks": st or None,
+                "note": "Pays hors de la liste suivie : échanges commerciaux et réserves seulement.", "trade": trade(iso)}
     iso2, name, ccy = COUNTRIES[iso]
     codes = {iso2} | ({"EU"} if iso2 in EURO else set())
     mac = hub.intel("macro")
@@ -197,9 +219,10 @@ def country(iso: int) -> dict:
             "trend": {"symbol": pair, "global": trow.get("global"), "verdict": trow.get("verdict"), "d5": trow.get("d5")} if trow else None,
             "news": (news.get("results") or [])[:3] if news.get("ok") else [],
             "news_error": None if news.get("ok") else news.get("error"),
+            "stocks": _stocks(iso),
             "trade": trade(iso), "asof": now.isoformat(timespec="seconds"),
             "sources": "Calendrier TradingView et indice de surprise (Hub · Macro), Tendance (Hub), news (Hub, embeddings), "
-                       "échanges (UN Comtrade)"}
+                       "stocks et réserves (FMI, banques centrales, JODI, USGS ; Hub · Liquidité), échanges (UN Comtrade)"}
 
 
 # ── direct Bloomberg : l'identifiant de la vidéo change à chaque diffusion, on le relit sur la chaîne ────────────────
