@@ -654,7 +654,7 @@ def collect() -> list[dict]:
             continue
         new = dict(e)
         new["at"] = datetime.now().isoformat(timespec="seconds")
-        if st == "done":
+        if st in ("completed", "done"):  # « completed » : statut écrit par vps.py
             trades = trades_from_job(Path(job.get("local_dir") or ""))
             rs = [round(t["net"] / one_r, 4) for t in trades] if one_r > 0 else []
             new.update({"status": "done", "trades": len(trades), "pnl": round(sum(t["net"] for t in trades), 2),
@@ -668,6 +668,23 @@ def collect() -> list[dict]:
 
 def _busy() -> bool:
     return any(e.get("status") in ("queued", "running") for e in _latest_entries().values())
+
+
+MAX_ATTEMPTS = 2  # un essai et une reprise ; ensuite la mise en file automatique attend une intervention
+
+
+def blocked_legs(week: str, cfg: dict) -> list[str]:
+    """Jambes de la semaine qui ont échoué MAX_ATTEMPTS fois avec la configuration actuelle. Une seule suffit à
+    arrêter la semaine : un testeur en panne échouerait sur toutes les jambes, avec une alerte à chaque essai.
+    Changer la cible (donc son empreinte) ou lancer la semaine à la main (/api/edge/oos/run) repart."""
+    rows = ledger()
+    out = []
+    for leg, t in cfg["targets"].items():
+        h = _hash_target(t, cfg)
+        if sum(1 for r in rows if r.get("status") == "failed" and r.get("week") == week
+               and r.get("leg") == leg and r.get("hash") == h) >= MAX_ATTEMPTS:
+            out.append(leg)
+    return out
 
 
 def queue_week(monday: date, *, dry_run: bool = False, legs: list[str] | None = None, max_jobs: int = 1) -> list[dict]:
@@ -723,6 +740,8 @@ def tick(now: datetime | None = None) -> dict:
     queued: list[dict] = []
     if cfg.get("auto", True) and not _busy():
         for monday in due_weeks(now, cfg):
+            if blocked_legs(monday.isoformat(), cfg):
+                continue
             queued = queue_week(monday)
             if queued:
                 break

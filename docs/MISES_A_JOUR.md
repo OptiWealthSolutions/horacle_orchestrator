@@ -4,6 +4,14 @@ Une entrée par changement notable, la plus récente en haut : date, axe de la [
 quoi, où (dépôt · branche), agent. Chaque agent l'ajoute en fin de chantier, dans le même commit que le changement
 quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`POST /api/changes/note`).
 
+## 2026-12-12
+
+- **Correctif** : **OOS vierge, plus de relance en boucle** (orchestrateur · `refactor/doctrine-entonnoir`). Agent : Claude Code.
+  - Un backtest échoué était remis en file toutes les 5 min, avec une alerte Telegram à chaque fois. Deux essais au plus
+    désormais, puis la semaine attend (`edge.MAX_ATTEMPTS`).
+  - Le moteur attendait le statut `done` alors que le VPS écrit `completed` : un backtest réussi aurait été noté en échec.
+  - Reste ouvert : le testeur MT5 isolé du VPS n'a que la base `MetaQuotes-Demo`, pas `FTMO-Demo` (`US100.cash not exist`).
+
 ## 2026-12-11
 
 - **B** : **preuves des thèses, mémoire des briefs, lecture des banques centrales, confiance et risque**

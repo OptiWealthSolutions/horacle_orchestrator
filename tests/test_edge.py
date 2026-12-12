@@ -117,7 +117,7 @@ def test_weekly_cycle_one_job_at_a_time_then_R(lab, monkeypatch):
         "2026.12.08 10:00,1,US100.cash,buy,in,1,100,1,0,0,0,100 000.00,\n"
         "2026.12.08 15:00,2,US100.cash,sell,out,1,101,2,-5.00,0,\"2 005.00\",102 000.00,\n"
         "2026.12.09 15:00,3,US100.cash,sell,out,1,99,3,0,0,-1 000.00,101 000.00,\n", encoding="utf-8")
-    jobs["job1"]["status"] = "done"
+    jobs["job1"]["status"] = "completed"  # le statut que vps.py écrit
     edge.tick(sat)
     o = edge.oos_overview()
     leg = next(x for x in o["legs"] if x["id"] == "legA")
@@ -138,3 +138,24 @@ def test_param_change_after_opening_is_marked(lab, monkeypatch):
     edge.save_target("legA", {"inputs": {"InpMeca": 2}})
     second = edge.queue_week(date(2026, 12, 14))
     assert second[0]["contaminated"] is True
+
+
+def test_failed_job_stops_after_two_attempts(lab, monkeypatch):
+    """Un testeur en panne ne relance pas le même job toutes les 5 minutes (alertes Telegram du 2026-12-12)."""
+    from orchestrator import store, vps
+    jobs: dict[str, dict] = {}
+
+    def fake_create(kind, params, *, dry_run, title, strategy_id):
+        uid = f"job{len(jobs) + 1}"
+        jobs[uid] = {"job_uid": uid, "status": "failed", "local_dir": str(lab), "error": "code retour 1"}
+        return jobs[uid]
+
+    monkeypatch.setattr(vps, "create_job", fake_create)
+    monkeypatch.setattr(store, "vps_job", lambda uid: jobs.get(uid))
+    sat = datetime(2026, 12, 12, 7)
+    for _ in range(10):
+        edge.tick(sat)
+    assert len(jobs) == edge.MAX_ATTEMPTS
+    assert edge.blocked_legs("2026-12-07", edge.load_config()) == ["legA"]
+    edge.queue_week(date(2026, 12, 7))  # à la main : repart
+    assert len(jobs) == edge.MAX_ATTEMPTS + 1
