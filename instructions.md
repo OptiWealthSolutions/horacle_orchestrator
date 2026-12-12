@@ -189,6 +189,8 @@ uv run ruff check .
 - **Branches** : une branche par famille de changements (`feature/<axe>-…`, `fix/…`, `docs/…`), dans un worktree,
   fusionnée dans `main` une fois tests et lint verts.
 - Lire `docs/PLAN.md` (feuille de route, décisions) avant une évolution.
+- **Todo code et technique** : `docs/TODO_CODE.md` (ce qui reste à faire dans le code et l'infrastructure). La lire avant
+  de commencer, y ajouter ce qui reste ouvert, retirer ce qui est fait.
 - Toute nouvelle vue : un pont dans `bridges/`, une route dans `main.py`, une fonction `VIEWS.x` dans `web/app.js`,
   rangée dans une section de `SECTIONS` (pas de nouvelle entrée : la barre garde ses sept sections et la roue
   crantée des Réglages ; un menu de la barre = les onglets de sa page, dans le même ordre).
