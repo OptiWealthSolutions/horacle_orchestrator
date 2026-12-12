@@ -1,6 +1,6 @@
 # Trois thèses d'exemple, 11 décembre 2026
 
-Ces trois fiches appliquent le premier jet de `macroanalysis.md`. Elles servent d'exemple de méthode : aucune
+Ces trois fiches appliquent `macroanalysis.md`, au stade du premier jet. Elles servent d'exemple de méthode : aucune
 n'est ouverte, aucune position n'est prise.
 
 Toutes les données sont réelles, relevées le 11 décembre 2026 vers 18 h (heure de Paris) :

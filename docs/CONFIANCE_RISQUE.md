@@ -1,6 +1,6 @@
 # Confiance et risque d'une thèse
 
-Ce sont des mesures, pas des règles. Elles ne valident ni ne bloquent rien, la doctrine de trading étant en réécriture. Le code
+Ce sont des mesures, pas des règles. Elles ne valident ni ne bloquent rien (méthode : `docs/macroanalysis.md`). Le code
 est dans `orchestrator/analysis_engine.py` (`assess`). La route `GET /api/maps/{id}/score` et l'outil MCP
 `analysis_score` les exposent. Elles s'affichent dans Macro › Analyse, panneau Analyse, et sont reprises dans la fiche de la thèse
 (`macro.confidence`, `confidence_basis`, `risk`, `risk_basis`, `would_change`).

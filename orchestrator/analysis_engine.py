@@ -129,7 +129,8 @@ def norm_expect(e, nid: str) -> dict | None:
 
 
 def norm_meta(m) -> dict | None:
-    """Fiche de l'analyse. Pas de prix, pas de stop, pas d'objectif : la prise de position viendra plus tard."""
+    """Fiche de l'analyse (docs/macroanalysis.md §4). Les niveaux (`measure`) servent à juger la thèse, pas à passer un
+    ordre : la prise de position viendra plus tard."""
     if m in (None, "", {}):
         return None
     if not isinstance(m, dict):
@@ -137,6 +138,18 @@ def norm_meta(m) -> dict | None:
     out = {"question": _s(m.get("question"), 300), "invalidation": _s(m.get("invalidation"), 600),
            "status": m.get("status") if m.get("status") in STATUS else "brouillon",
            "thesis_subject": _s(m.get("thesis_subject"), 80) or None}
+    for k, lim in (("trigger", 300), ("priced", 800)):
+        if _s(m.get(k), lim):
+            out[k] = _s(m.get(k), lim)
+    me = m.get("measure") if isinstance(m.get("measure"), dict) else None
+    if me:
+        try:
+            lv = {k: float(me[k]) for k in ("entry", "target", "stop") if me.get(k) not in (None, "")}
+        except (TypeError, ValueError):
+            raise Invalid("analysis.measure : entry, target et stop sont des nombres") from None
+        out["measure"] = {**{k: _s(me.get(k), 200) for k in ("name", "source") if me.get(k)},
+                          **({"unit": _s(me["unit"], 20)} if me.get("unit") else {}),
+                          **({"asof": _s(me["asof"], 20)} if me.get("asof") else {}), **lv}
     h = _s(m.get("horizon_date"), 10)
     if h and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", h):
         raise Invalid("analysis.horizon_date : AAAA-MM-JJ")
@@ -331,6 +344,13 @@ def context(m: dict) -> str:
         out.append(f"Question : {meta['question']}")
     if meta.get("expressions"):
         out.append("Expressions : " + ", ".join(f"{e['instrument']} {e.get('direction') or ''}".strip() for e in meta["expressions"]))
+    for k, lab in (("trigger", "Déclencheur"), ("priced", "Pricé contre nous")):
+        if meta.get(k):
+            out.append(f"{lab} : {meta[k]}")
+    me = meta.get("measure") or {}
+    if me:
+        out.append("Niveaux : " + " · ".join(f"{lab} {me[k]:g}" for k, lab in (("entry", "entrée"), ("target", "cible"), ("stop", "invalidation"))
+                                              if me.get(k) is not None) + f" ({me.get('name') or 'mesure'})")
     if meta.get("horizon_date"):
         out.append(f"Échéance : {meta['horizon_date']}")
     if meta.get("invalidation"):
@@ -553,7 +573,7 @@ def assess(m: dict, ev: dict | None = None) -> dict:
 
 def thesis_payload(m: dict, body: dict) -> dict:
     """Charge d'une thèse macro (analyses.validate_macro) tirée de l'analyse : question, invalidation, expressions,
-    échéance, registre POUR / CONTRE tiré des maillons vivants, sources. Pas de niveaux de prix."""
+    échéance, déclencheur, pricé, taux de base, niveaux de la fiche, registre POUR / CONTRE des maillons, sources."""
     doc, meta = m["doc"], m["doc"].get("analysis") or {}
     ev = evaluate(doc)
     subj = body.get("subject") or meta.get("thesis_subject") or re.sub(r"[^A-Z0-9]+", "-", unicodedata.normalize("NFKD", m["title"]).encode("ascii", "ignore").decode().upper()).strip("-")[:40]
@@ -577,6 +597,7 @@ def thesis_payload(m: dict, body: dict) -> dict:
              "zones": sorted({x["bind"].get("ccy") or x["bind"].get("zone") for x in ev["links"]} - {None})}
     if body.get("expected"):
         macro["expected"] = body["expected"]
+    macro.update({k: meta[k] for k in ("trigger", "priced", "measure", "base_rate") if meta.get(k)})
     sc = assess(m, ev)
     conf, risk = sc["confidence"], sc["risk"]
     macro["confidence"] = max(1, min(99, conf["pct"]))

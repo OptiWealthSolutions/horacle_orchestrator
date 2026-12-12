@@ -1,5 +1,8 @@
 # Routine hebdomadaire : des briefs de la semaine aux analyses et thèses
 
+La méthode est `docs/macroanalysis.md` ; cette page dit seulement comment l'appliquer aux briefs de la semaine. En cas
+d'écart, la méthode prime.
+
 La routine tourne chaque samedi matin (tâche planifiée `weekly-theses`) ou à la demande. Son but est d'accumuler de la donnée : des
 analyses et des thèses datées, que le bilan jugera ensuite.
 
@@ -19,6 +22,7 @@ analyses et des thèses datées, que le bilan jugera ensuite.
 2. **Pour chaque fil, une analyse.** Il s'agit d'une carte causale avec fiche (`causal_map_save` puis `causal_map_edit` avec
    `set_analysis`) :
    - une question fermée à échéance ;
+   - le déclencheur (liste fermée), ce qui est pricé et notre écart, le taux de base ;
    - les expressions ;
    - l'invalidation ;
    - des maillons vivants liés aux faits du Hub (`bind`).
@@ -26,13 +30,14 @@ analyses et des thèses datées, que le bilan jugera ensuite.
    Si une analyse existe déjà sur le fil (`analysis_board`), la compléter au lieu d'en créer une.
 3. **Preuves.** Lancer `analysis_evidence(search=true)`, relire les pièces proposées, retenir ou écarter. Ajouter les pièces lues
    dans les briefs ou les banques centrales avec `items` : fait daté et chiffré, puis interprétation.
-4. **Contradicteur.** L'agent `contradicteur` relit chaque analyse et dit quel maillon est faux.
+4. **Contradicteur (facultatif).** L'agent `contradicteur` relit et dit quel maillon est faux, sans bloquer.
 5. **Thèse.** `analysis_to_thesis` crée la thèse, ou la complète si elle est déjà ouverte. La confiance, le risque et « ce qui
-   changerait cette vue » sont calculés (`docs/CONFIANCE_RISQUE.md`). Pas de prix, de stop ni d'objectif.
+   changerait cette vue » sont calculés (`docs/CONFIANCE_RISQUE.md`). La
+   thèse porte l'entrée (prix de publication), la cible, l'invalidation en clôture et l'horizon. Sans taux de base,
+   l'analyse reste en brouillon. Trois thèses ouvertes au plus, jamais deux sur le même moteur.
 6. **Compte rendu.** Note `log_change` : analyses créées ou complétées, thèses ouvertes, jours manquants.
 
 ## Garde-fous
 
 - Aucun chiffre absent des briefs, des lectures ou des données du Hub.
-- Une thèse sans contradicteur le dit dans son résumé.
 - Si moins de 3 briefs de jours ouvrés sont disponibles, la routine produit des analyses en brouillon, sans thèse.

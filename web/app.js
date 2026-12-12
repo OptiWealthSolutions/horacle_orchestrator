@@ -1994,7 +1994,7 @@ function thesisDesk(t, d) {
       <div><span>Taille au cours</span><b>${sz.ok ? `${num(sz.lots, 2)} lot` : "—"}</b><i>${sz.ok ? `risque ${num(sz.risk_actual, 0)} €` : esc(sz.error || sz.status || "")}</i></div>
     </div>
     <div class="dk-check">${cl.items.map((i) => `<div>${okBadge(i.ok)}<span>${esc(i.label)}</span><i>${esc(i.why)}</i></div>`).join("")}</div>
-    ${t.analysis ? `<p class="th-why"><span>Dernière analyse</span><a href="#macro/analyses/${int(t.analysis.id)}">${esc(t.analysis.day)}</a> ${anDec(t.analysis.decision)}${t.analysis.direction && t.analysis.direction !== t.direction ? ` <b class="neg">sens ${esc(t.analysis.direction)}, contraire à la thèse</b>` : ""} · note ${t.analysis.grade == null ? "—" : int(t.analysis.grade)} · solde ${t.analysis.balance == null ? "—" : signed(t.analysis.balance, 1)}${t.analysis.watch_open ? ` · ${int(t.analysis.watch_open)} point(s) de suivi ouverts` : ""}${t.analysis.verdict ? `<br>${esc(t.analysis.verdict)}` : ""}</p>` : `<p class="th-why"><span>Dernière analyse</span>aucune enregistrée : <a href="#macro/analyses">doctrine §11</a></p>`}
+    ${t.analysis ? `<p class="th-why"><span>Dernière analyse</span><a href="#macro/analyses/${int(t.analysis.id)}">${esc(t.analysis.day)}</a> ${anDec(t.analysis.decision)}${t.analysis.direction && t.analysis.direction !== t.direction ? ` <b class="neg">sens ${esc(t.analysis.direction)}, contraire à la thèse</b>` : ""} · note ${t.analysis.grade == null ? "—" : int(t.analysis.grade)} · solde ${t.analysis.balance == null ? "—" : signed(t.analysis.balance, 1)}${t.analysis.watch_open ? ` · ${int(t.analysis.watch_open)} point(s) de suivi ouverts` : ""}${t.analysis.verdict ? `<br>${esc(t.analysis.verdict)}` : ""}</p>` : `<p class="th-why"><span>Dernière analyse</span>aucune enregistrée</p>`}
     ${t.conclusion ? `<p class="th-why"><span>${t.source === "analyse" ? "Résumé" : "Plan du Hub"}</span>${esc(t.conclusion)}</p>` : ""}
     ${t.levels_basis ? `<p class="th-why"><span>Niveaux</span>${esc(t.levels_basis)}</p>` : ""}
     ${t.inval_potential ? `<p class="th-why"><span>Invalidation</span>${esc(t.inval_potential)}</p>` : ""}
@@ -2417,7 +2417,7 @@ async function analysesView(el, nav, selId) {
   const instruments = [...new Set(all.map((a) => a.instrument).filter(Boolean))].sort();
   const body = $("#v-body", el);
   if (!body) return;
-  body.innerHTML = `${nav(`<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine d'analyse</a>`)}<div class="subtab-body thx">
+  body.innerHTML = `${nav(`<a class="muted" href="/api/desk/method" target="_blank" rel="noopener">méthode d'analyse</a>`)}<div class="subtab-body thx">
     ${list.ok === false ? failed(list, "Analyses") : ""}
     <div class="an-filter"><a class="${instr ? "" : "on"}" data-act="an-instr" data-instr="">tous</a>${instruments.map((i) => `<a class="${i === instr ? "on" : ""}" data-act="an-instr" data-instr="${esc(i)}">${esc(pairTxt(i))}</a>`).join("")}
       <form id="an-hub-form" class="hb-form"><input name="q" placeholder="Hub : actif (EURUSD, XAUUSD) ou question" autocomplete="off"><button class="btn btn-ghost btn-sm">Composants du Hub</button></form></div>
@@ -2426,7 +2426,7 @@ async function analysesView(el, nav, selId) {
       <div>${card("Fil des analyses", anList(rows, sel ? sel.analysis.id : null), { tag: "plus récentes d'abord · « depuis » = mouvement signé par le sens" })}
         ${due.length ? card("Échus, à trancher", anWatchTable(due)) : ""}</div>
       <div>${sel ? anDetail(sel) : `<div class="empty">Choisir une analyse dans le fil.</div>`}</div>
-    </div>` : `<div class="card"><div class="empty">Aucune analyse enregistrée. Les LLM les enregistrent selon la doctrine (§11) : outil MCP
+    </div>` : `<div class="card"><div class="empty">Aucune analyse enregistrée. Les LLM les enregistrent selon la méthode (docs/macroanalysis.md) : outil MCP
       <span class="mono">analysis_save</span> ou <span class="mono">POST /api/analyses</span>, après avoir lu <span class="mono">analysis_memory</span>.</div></div>`}
   </div>`;
   body.querySelectorAll(".an-row").forEach((tr) => tr.addEventListener("click", () => { location.hash = tr.dataset.href; }));
@@ -2454,7 +2454,7 @@ function macroPosition(p) {
       const m = t.macro || {}, me = m.measure || {};
       return `<tr class="an-row" data-href="#macro/theses/${encodeURIComponent(t.subject)}"><td>${esc(m.question || t.subject)}<div class="meta">${esc([m.domain, m.form, (m.zones || []).join(" ")].filter(Boolean).join(" · "))}</div></td>
         <td>${mtStatus(m)}</td><td class="r nowrap">${me.now != null ? `${num(me.now, 1)}${esc(me.unit || "")}` : "—"}${me.target != null ? `<div class="meta">cible ${num(me.target, 1)}${esc(me.unit || "")}</div>` : ""}</td>
-        <td class="nowrap ${t.horizon_passed ? "warn" : "muted"}">${esc(t.horizon_date || "—")}</td></tr>`; })) : `<div class="empty">Aucune thèse macro ouverte. Les idées du daily deviennent des thèses macro (doctrine §15).</div>`,
+        <td class="nowrap ${t.horizon_passed ? "warn" : "muted"}">${esc(t.horizon_date || "—")}</td></tr>`; })) : `<div class="empty">Aucune thèse macro ouverte. Les idées du daily deviennent des thèses macro.</div>`,
     { tag: `la macro avant le ticker · ${int(mt.filter((t) => (t.macro || {}).status === "ouverte").length)} ouvertes` })}
     ${card(`Position du jour`, active.length ? table(["Instrument", "Décision", "Sens", ">Note", ">Depuis", "Analysée"], active.map(rowHtml))
       : `<div class="empty">Aucune position active (à prendre ou en attente) sur ${int(p.days)} jours.</div>`,
@@ -2475,7 +2475,7 @@ function macroDoc(n, kind) {
     ${(n.watch || []).length ? `<h4 class="an-h an-h3">Points de suivi laissés</h4>${anWatchTable(n.watch)}` : ""}
     ${n.body_md ? `<div class="an-body">${mdDoc(n.body_md)}</div>` : '<div class="empty">Texte complet non enregistré.</div>'}
     ${(n.sources || []).length ? `<h4 class="an-h an-h3">Sources</h4><ol class="an-src">${n.sources.map((x) => `<li>${link(x.url, mdInline(x.title || x.url || "—"))} <span class="muted">${esc([x.origin, x.date].filter(Boolean).join(" · "))}</span></li>`).join("")}</ol>` : ""}
-    <div class="dk-th-foot"><span class="muted">enregistrée ${esc(anTime(n.created_at))} · ${esc([n.model, n.agent].filter(Boolean).join(" · ") || "modèle non précisé")} · doctrine d'analyse</span></div>
+    <div class="dk-th-foot"><span class="muted">enregistrée ${esc(anTime(n.created_at))} · ${esc([n.model, n.agent].filter(Boolean).join(" · ") || "modèle non précisé")} </span></div>
   </article>`;
 }
 
@@ -2491,11 +2491,11 @@ async function macroNoteView(el, nav, kind, selId) {
     <a class="muted" href="${csv}" title="catalogue Research Platform : rang, score, type, zones, accès, titre, url">articles ${int(M.hours)} h (CSV)</a>
 `;
   const late = kind === "daily" && d.late_days > 0 && !selId
-    ? `<div class="note note-warn">Dernier daily rédigé ${esc(longDay(hist[0].day))} : ${int(d.late_days)} jour${d.late_days > 1 ? "s" : ""} de retard. La tâche planifiée le rédige les jours ouvrés, Mac allumé ; sinon le demander à un agent (doctrine §14).</div>` : "";
+    ? `<div class="note note-warn">Dernier daily rédigé ${esc(longDay(hist[0].day))} : ${int(d.late_days)} jour${d.late_days > 1 ? "s" : ""} de retard. La tâche planifiée le rédige les jours ouvrés, Mac allumé ; sinon le demander à un agent.</div>` : "";
   body.innerHTML = `${nav(right)}<div class="subtab-body">
     ${d.ok === false ? failed(d, M.label) : ""}${late}
     <div class="mn-grid">
-      <div>${n ? macroDoc(n, kind) : `<div class="card"><div class="empty">${esc(M.none)} Un agent le rédige selon la doctrine (§14) et l'enregistre par
+      <div>${n ? macroDoc(n, kind) : `<div class="card"><div class="empty">${esc(M.none)} Un agent le rédige et l'enregistre par
         <span class="mono">analysis_save</span> (kind ${esc(kind)}).</div></div>`}</div>
       <div>${d.position ? macroPosition(d.position) : ""}</div>
     </div></div>`;
@@ -2522,7 +2522,7 @@ function mtMeasure(m, big = false) {
   return `<div class="mt-meas ${big ? "big" : ""}">
     <div class="mt-meas-name">${esc(me.name || "mesure")}<span class="muted">${esc([me.source, me.asof ? `relevé le ${me.asof}` : ""].filter(Boolean).map((x) => ` · ${x}`).join(""))}</span></div>
     <div class="mt-meas-row"><span><i>Entrée</i><b>${mtVal(me.entry, me)}</b></span><span><i>Dernier relevé</i><b>${mtVal(me.now, me)}</b></span>
-      <span><i>Cible</i><b>${mtVal(me.target, me)}</b></span><span><i>Parcouru</i><b class="${pr == null ? "" : pr >= 0 ? "pos" : "neg"}">${pr == null ? "—" : `${signed(pr, 0)} %`}</b></span></div>
+      <span><i>Cible</i><b>${mtVal(me.target, me)}</b></span>${me.stop == null ? "" : `<span><i>Invalidation</i><b>${mtVal(me.stop, me)}</b></span>`}<span><i>Parcouru</i><b class="${pr == null ? "" : pr >= 0 ? "pos" : "neg"}">${pr == null ? "—" : `${signed(pr, 0)} %`}</b></span></div>
     ${pr != null ? bar(pr / 100) : ""}</div>`;
 }
 function mtCard(t, exHtml = "") {
@@ -2552,6 +2552,8 @@ function mtLedger(rows) {
   };
   return `<div class="mt-led">${col("POUR", "Soutient la thèse")}${col("CONTRE", "La contredit")}</div>`;
 }
+const pc0 = (v) => (v == null ? "—" : `${num(v * 100, 0)} %`);
+const mtBase = (b) => `${pc0(b.p)} sur ${b.n == null ? "—" : int(b.n)} cas (intervalle ${pc0(b.lo)} à ${pc0(b.hi)}) ; taux brut ${pc0(b.p0)}${b.n != null && b.n < 30 ? ' <b class="warn">fragile</b>' : ""}${b.method ? ` · <span class="muted">${esc(b.method)}</span>` : ""}`;
 function mtDetail(d) {
   const t = d.thesis, m = t.macro || {};
   const ex = (m.expressions || []);
@@ -2569,6 +2571,9 @@ function mtDetail(d) {
     ${m.status === "close" ? `<div class="mt-closure"><span>Note de clôture</span>${mtStatus(m)}<p>${esc(m.closure || "")}</p></div>` : ""}
     ${mtMeasure(m, true)}
     ${t.verdict ? `<p class="an-verdict">${mdInline(t.verdict)}</p>` : ""}
+    ${m.trigger ? `<p class="th-why"><span>Déclencheur</span>${esc(m.trigger)}</p>` : ""}
+    ${m.priced ? `<p class="th-why"><span>Pricé contre nous</span>${esc(m.priced)}</p>` : ""}
+    ${m.base_rate && m.base_rate.p != null ? `<p class="th-why"><span>Taux de base</span>${mtBase(m.base_rate)}</p>` : ""}
     ${m.invalidation ? `<p class="th-why"><span>Invalidation</span>${esc(m.invalidation)}</p>` : ""}
     ${ex.length ? `<p class="th-why"><span>Expressions</span>${ex.map((e) => `<b>${esc(e.class || pairTxt(e.instrument))}</b>${e.direction ? ` ${esc(e.direction)}` : ""}${e.note ? ` (${esc(e.note)})` : ""}`).join(" · ")} : pistes ; chacune devient une thèse par ticker</p>` : ""}
     ${(t.warnings || []).map((w) => `<div class="note note-warn">${esc(w)}</div>`).join("")}
@@ -2708,7 +2713,7 @@ async function macroThesesView(el, nav, sel) {
   const rows = reg.theses || [], c = reg.counts || {};
   const open = rows.filter((t) => (t.macro || {}).status === "ouverte"), done = rows.filter((t) => !open.includes(t));
   const won = done.filter((t) => (t.macro || {}).outcome === "gagnée").length, closed = done.filter((t) => (t.macro || {}).status === "close").length;
-  const right = `<a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine générale</a>`;
+  const right = `<a class="muted" href="/api/desk/method" target="_blank" rel="noopener">méthode</a> <a class="muted" href="/api/desk/doctrine" target="_blank" rel="noopener">doctrine générale</a>`;
   const bind = () => {
     body.querySelectorAll(".mt-card, .an-row, .tp-row[data-href]").forEach((x) => x.addEventListener("click", (e) => {
       if (!e.target.closest("a, button") && x.dataset.href) location.hash = x.dataset.href; })); // un lien dans la ligne garde sa cible
@@ -2756,7 +2761,7 @@ const TB_HOWTO = [
   ["1", "La question", "Une thèse macro pose une question fermée et datée sur l'économie ou une banque centrale, avec une mesure suivie et ce qui l'invaliderait."],
   ["2", "Les expressions", "Chaque thèse macro dit par quels tickers elle passerait : un ticker, ou une classe (EUR/XXX = l'euro contre toutes les devises)."],
   ["3", "Le classement", "Une ligne par ticker : étape d'abord, puis accords moins désaccords entre la thèse macro, la Tendance et la foule."],
-  ["4", "Le desk", "Seule une analyse par ticker « prendre », notée 75 ou plus par le contradicteur, avec des niveaux, entre au desk."],
+  ["4", "Le desk", "Seule une analyse par ticker « prendre », avec des niveaux, entre au desk. Léo décide."],
 ];
 
 // Vue Thèses : l'essentiel d'abord. Nos thèses macro, les tickers rattachés à chacune et ce qu'on en fait

@@ -1,8 +1,26 @@
 # Macro analysis : comment le desk écrit une thèse
 
-Premier jet du 11 décembre 2026, à discuter entre Léo et Claude. **Rien n'est en vigueur.** Si on l'adopte, la
-méthode entrera dans `docs/DOCTRINE_GENERALE.md` (seul endroit où vivent les règles de décision, instructions §2 bis),
-ou on changera cette règle. Recherche préalable : `docs/RECHERCHE_THESES.md`.
+**En vigueur depuis le 12 décembre 2026** (décision de Léo). C'est la seule méthode d'analyse macro et de rédaction des
+thèses de trading, pour tout agent (Claude, Gemini ou autre) et dans tout dépôt. Elle remplace l'ancienne doctrine de
+trading et l'ancien `read_me_before_thesis.md` du Hub. Les limites de risque restent dans `docs/DOCTRINE_GENERALE.md` §5.
+Exemples : `docs/macroanalysis_exemples.md`. Recherche préalable : `docs/RECHERCHE_THESES.md`.
+
+## 0. L'appliquer aujourd'hui
+
+Une partie des outils décrits plus bas n'existe pas encore dans le Hub. En attendant :
+
+| Prévu | Aujourd'hui |
+|---|---|
+| Scan des déclencheurs chaque matin (étape 1) | L'agent passe la liste fermée en revue avec les vues du Hub |
+| Taux de base servi par le Hub (§5.3) | Scripts `docs/prototypes/base_rate_*.py`, lancés avec le Python du Hub depuis son dossier. Ils couvrent les séances extrêmes et les extensions |
+| Taux de base des autres déclencheurs (COT, surprise, repricing, saison) | Non mesuré, ou sur trop peu de cas : le dire. La recherche devient une analyse, pas une thèse |
+| Suivi et clôture automatiques (étapes 6 et 7) | L'agent relève le prix et propose la clôture, Léo tranche |
+
+- **Pas de taux de base, pas de thèse** : on garde l'analyse en brouillon. On n'invente jamais le chiffre.
+- **Les niveaux servent à juger la thèse**, pas à passer un ordre. La prise de position (ordre, taille, stop réel) reste
+  à définir avec Léo.
+- **Où écrire** : l'outil MCP `analysis_save` (ou `analysis_to_thesis` depuis une carte causale). L'outil signale les
+  champs de la fiche qui manquent.
 
 ## 1. Le principe
 
@@ -275,25 +293,25 @@ Même fiche ; la probabilité remplace le prix.
 | « Conviction » | remplacée par le taux de base et son intervalle, qui se vérifient |
 | Thèses sans niveaux | toute thèse a une entrée, une cible, une invalidation et un horizon |
 
-## 8. Cadence : à discuter
+## 8. Cadence
 
-Léo propose deux à trois thèses tous les deux ou trois jours plutôt que chaque jour.
-
-Mon avis, à discuter :
+Deux ou trois thèses tous les deux ou trois jours au plus, plutôt que chaque jour.
 
 - **La fréquence ne crée pas le sur-ajustement par elle-même.** Il vient du choix des règles après avoir vu les
   données. Plus de thèses notées donnent au contraire plus vite un intervalle de confiance étroit : il en faut une
   trentaine de closes pour que l'intervalle tombe sous ±16 points.
 - **Le vrai risque de la fréquence est la qualité et la corrélation.** Trois thèses par jour, c'est surtout trois
   fois le même moteur (le dollar) ou des déclencheurs faibles.
-- **Proposition** :
+- **Règle** :
   - un scan chaque matin, mais des thèses écrites deux ou trois fois par semaine ;
   - au plus trois thèses ouvertes à la fois ;
   - jamais deux sur le même moteur.
   
   À ce rythme, il faut deux à trois mois pour 30 thèses closes.
 
-## 9. Points à trancher ensemble
+## 9. Points encore ouverts
+
+Ils ne bloquent pas l'application. Un agent qui tombe dessus pose la question à Léo, il ne tranche pas.
 
 1. Format : courtes et fréquentes à rapport proche de 1 (Hawkline), ou plus rares et plus asymétriques ?
 2. Grille de niveaux du taux de base : la garder fixe (27 combinaisons), ou plus fine ?
@@ -302,4 +320,11 @@ Mon avis, à discuter :
 4. Qui écrit la thèse : Claude, Gemini, ou les deux avec comparaison ?
 5. Sortie sur prémisse retirée : règle écrite par déclencheur, ou jugement de Léo noté au journal ?
 6. Polymarket : période d'observation sans argent, et sa durée.
-7. Où vit la méthode une fois adoptée : dans la doctrine générale, ou on change la règle des deux documents ?
+7. Seuil du mouvement inhabituel : 2,5 σ ici, 2 σ dans les exemples. D'ici là, 2,5 σ.
+
+## Historique
+
+| Date | Changement |
+|---|---|
+| 2026-12-12 | Adoptée par Léo ; §0 ajouté ; cadence fixée (§8) |
+| 2026-12-11 | Premier jet |

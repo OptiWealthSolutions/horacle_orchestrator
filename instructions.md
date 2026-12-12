@@ -38,11 +38,14 @@ AbandonProcessGroup : redémarrer ne tue pas les serveurs lancés). Code modifi�
 
 ## 2 bis. Doctrine
 
-Deux documents, aucun autre : `docs/DOCTRINE_GENERALE.md` (périmètre, risque, gouvernance ; §5.5 paramètres du desk) et
-`docs/DOCTRINE_INVESTISSEMENT.md` (IBKR, Socle, notes actions). **Doctrine de trading en réécriture** (Léo,
-2026-12-11) : aucune règle de thèse, veto ou note en vigueur ; seules bloquent les limites de risque du §5. Pas de règle
-cherchée ailleurs ; doctrine muette → demander à Léo. Edge Finder supprimé : référence = Tendance du Hub
-(`/api/intel/trend`).
+Trois documents, aucun autre. Doctrine muette → demander à Léo.
+
+- **Analyse macro et thèses : lire `docs/macroanalysis.md` en entier avant de commencer** (en vigueur, Léo, 2026-12-12).
+  Déclencheur de la liste fermée, taux de base, fiche complète ; ni veto, ni note sur 100.
+- `docs/DOCTRINE_GENERALE.md` : périmètre, gouvernance, limites de risque (§5), seules à bloquer.
+- `docs/DOCTRINE_INVESTISSEMENT.md` : IBKR, Socle, notes actions.
+
+Edge Finder supprimé : référence = Tendance du Hub (`/api/intel/trend`).
 
 ## 3. Architecture
 

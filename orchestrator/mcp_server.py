@@ -13,7 +13,12 @@ from mcp.server.fastmcp import FastMCP
 from . import httpclient as httpx
 
 BASE = os.environ.get("HO_URL", "http://127.0.0.1:8700")
-mcp = FastMCP("horacle-orchestrator")
+mcp = FastMCP("horacle-orchestrator", instructions=(
+    "UMAMI, cockpit de l'écosystème Horacle. Avant toute analyse macro ou thèse de trading : lire analysis_doctrine() en "
+    "entier (docs/macroanalysis.md, méthode en vigueur), puis analysis_memory. Une thèse a un déclencheur de la liste "
+    "fermée, un taux de base, un écart avec le prix, une entrée, une cible, une invalidation et un horizon ; sans taux "
+    "de base, c'est une analyse. Ni veto, ni note sur 100. Seules bloquent les limites de risque "
+    "(analysis_doctrine(part=\"generale\"), §5). Aucun chiffre sans source et date. Léo décide."))
 
 
 def _get(path: str, **params):
@@ -79,7 +84,7 @@ def research_ingest() -> dict:
 
 @mcp.tool()
 def daily_digest(day: str | None = None, refresh: bool = False) -> dict:
-    """Macro Digest quotidien : 3 zones et 3 paires au plus fort biais (Hub), daily & thèses macro (doctrine),
+    """Macro Digest quotidien : 3 zones et 3 paires au plus fort biais (Hub), daily & thèses macro,
     publications clés Research Platform, agenda économique à fort impact. day = AAAA-MM-JJ (défaut : aujourd'hui) ;
     refresh = reconstruire."""
     params = {"refresh": "1"} if refresh else {}
@@ -217,10 +222,13 @@ def freshness_status(refresh: bool = False) -> dict:
 
 
 @mcp.tool()
-def analysis_doctrine() -> str:
-    """La doctrine générale (docs/DOCTRINE_GENERALE.md), dont les limites de risque du desk (§5.5). La doctrine de
-    trading est en réécriture : aucune règle de thèse n'est en vigueur."""
-    r = httpx.get(f"{BASE}/api/desk/doctrine", timeout=30)
+def analysis_doctrine(part: str = "methode") -> str:
+    """À LIRE EN ENTIER AVANT TOUTE ANALYSE MACRO OU THÈSE. part = methode (défaut) : docs/macroanalysis.md, en vigueur
+    (déclencheurs, taux de base, fiche, niveaux, suivi, clôture, cadence). part = generale : docs/DOCTRINE_GENERALE.md,
+    dont les limites de risque (§5), les seules qui bloquent."""
+    if part not in ("methode", "generale"):
+        return "part : methode ou generale"
+    r = httpx.get(f"{BASE}/api/desk/{'doctrine' if part == 'generale' else 'method'}", timeout=30)
     r.raise_for_status()
     return r.text
 
@@ -236,19 +244,19 @@ def analysis_hub_context(symbol: str = "", query: str = "") -> dict:
 
 @mcp.tool()
 def analysis_memory(instrument: str = "", days: int = 30, subject: str = "") -> dict:
-    """Mémoire des analyses (doctrine §11), à lire AVANT d'analyser un instrument : dernières analyses (décision,
+    """Mémoire des analyses, à lire AVANT d'analyser un instrument : dernières analyses (décision,
     tableau POUR / CONTRE, phrase falsifiable, mouvement du cours depuis), dernière analyse complète, voisins de devise
     sur 7 jours, dernier daily, points de suivi ouverts et arrivés à échéance (à revoir en section 0, puis fermer
     par `resolve` dans analysis_save). Sans instrument : dernier daily et tous les points ouverts. Toujours : les
     thèses macro ouvertes. Avec subject (ex. BCE-HAUSSE-MARS-2027) : la fiche, le journal et les points « ce qui
-    changerait l'avis » de cette thèse macro (doctrine §15), à lire avant de la revoir."""
+    changerait l'avis » de cette thèse macro, à lire avant de la revoir."""
     params = {k: v for k, v in (("instrument", instrument), ("subject", subject)) if v}
     return _get("/api/analyses/memory", **params, days=days)
 
 
 @mcp.tool()
 def macro_theses(subject: str = "", status: str = "ouverte") -> dict:
-    """Thèses macro sans ticker (doctrine §15) : sans subject, le registre (status ouverte | close | écartée | all) ;
+    """Thèses macro sans ticker : sans subject, le registre (status ouverte | close | écartée | all) ;
     avec subject, la thèse entière (fiche, registre des preuves, journal, points de suivi, analyses par ticker
     qui l'expriment)."""
     if subject:
@@ -273,28 +281,31 @@ def analysis_list(instrument: str = "", kind: str = "", days: int = 60) -> dict:
 
 @mcp.tool()
 def analysis_save(analysis: dict) -> dict:
-    """Enregistre une analyse (doctrine §11), y compris « pas de thèse ». Champs :
+    """Enregistre une analyse (méthode : analysis_doctrine, à lire avant), y compris « pas de thèse ». Champs :
     kind (daily | weekly | these | revue | these_macro), instrument (USDCAD, XAUUSD, NAS100 ; facultatif pour un
-    daily ou un weekly, gabarits §14 de la doctrine ; interdit pour une thèse macro),
+    daily ou un weekly ; interdit pour une thèse macro),
     subject (thèse macro, ex. BCE-HAUSSE-MARS-2027 : obligatoire pour these_macro ; sur une these ou revue, relie
     l'analyse par ticker à la thèse macro qu'elle exprime),
     direction (long | short), decision (PRENDRE | ATTENDRE | NE_PAS_PRENDRE | PAS_DE_THESE),
-    conviction (faible | moyenne | forte), verdict (phrase falsifiable), summary (3 phrases), regime,
-    body_md (analyse complète en markdown, gabarit §6), pros_cons ([{reason, side: POUR|CONTRE, weight: 1|2|3|"veto",
+    verdict (phrase falsifiable), summary (3 phrases), regime,
+    body_md (analyse complète en markdown), pros_cons ([{reason, side: POUR|CONTRE, weight: 1|2|3,
     priced: non|partiel|oui, category, horizon, ref}]), sources ([{n, title, url, date, origin}]),
     watch ([{text, due: AAAA-MM-JJ, kind: falsification|catalyseur|confirmation|autre}]),
     resolve ([{id, status: confirmé|infirmé|en attente|caduc, resolution}]) pour les points revus en section 0,
-    grade (note du contradicteur /100), review (acceptee | a_reprendre | rejetee), model, agent, thesis_id,
+    model, agent, thesis_id,
     horizon_date (AAAA-MM-JJ), levels ({entry, entry_low, entry_high, stop, tp1, tp2, basis} pour PRENDRE ou
     ATTENDRE : le desk en fait une thèse).
-    Thèse macro (kind these_macro, doctrine §15) : decision OUVERTE | CLOSE | PAS_DE_THESE, summary (entrée du
+    Thèse macro (kind these_macro) : decision OUVERTE | CLOSE | PAS_DE_THESE, summary (entrée du
     journal), verdict (mémo en une phrase), horizon_date, pros_cons (preuves ajoutées, avec date du fait ; le
     registre s'accumule), watch (ce qui changerait l'avis), macro ({question, domain, form: résolution |
-    convergence | maintien, expected, zones, measure: {name, source, unit, entry, target, now, asof}, invalidation,
+    convergence | maintien, expected, zones, trigger (déclencheur de la liste fermée, mesure et date), priced (ce que
+    le prix suppose, chiffré, puis en quoi nous différons), base_rate: {p, n, p0, lo, hi, method} (parts de 0 à 1),
+    measure: {name, source, unit, entry = prix de publication, target, stop = invalidation en clôture, now, asof},
+    invalidation,
     risk: faible | moyen | élevé, confidence + confidence_basis, expressions: [{instrument, direction, note}],
     outcome: gagnée | perdue | non concluante, closure}). Une revue n'envoie que ce qui change (summary, measure.now,
     preuves nouvelles, resolve). L'orchestrateur ajoute le cours du Hub, le score de Tendance, le lien avec
-    l'analyse précédente, et renvoie des avertissements si la décision contredit le tableau."""
+    l'analyse précédente, et renvoie des avertissements si la fiche est incomplète : les corriger ou dire pourquoi."""
     r = httpx.post(f"{BASE}/api/analyses", json=analysis, timeout=60)
     if r.status_code >= 400:
         return {"ok": False, "status": r.status_code, "detail": r.json().get("detail") if r.content else ""}
@@ -303,7 +314,7 @@ def analysis_save(analysis: dict) -> dict:
 
 @mcp.tool()
 def macro_note(kind: str = "daily", id: int = 0) -> dict:
-    """Daily ou weekly macro de la doctrine (kind = daily | weekly) : la note (par défaut la plus récente), retard en
+    """Daily ou weekly macro (kind = daily | weekly) : la note (par défaut la plus récente), retard en
     jours, historique, et la position du jour (dernière analyse de chaque instrument sur 14 jours, points de suivi
     ouverts et échus) que la note doit faire résonner."""
     return _get(f"/api/macro/{kind}", **({"id": id} if id else {}))
@@ -664,7 +675,10 @@ _OPS_DOC = """
      confronté à "state" (up / down / flat) ou à "expect" {"op": ">"|"<"|">="|"<=", "value": 10}. "bind": null retire.
     {"op": "set_analysis", "question": "…", "expressions": [{"instrument": "WTIUSD", "direction": "short"}],
      "horizon_date": "AAAA-MM-JJ", "invalidation": "…", "invalidation_nodes": ["<id>"], "status": "brouillon"|"suivie",
-     "base_rate": {"p": 0.63, "n": 81, "p0": 0.45, "lo": 0.52, "hi": 0.73, "method": "…"}} : la fiche (sans prix).
+     "base_rate": {"p": 0.63, "n": 81, "p0": 0.45, "lo": 0.52, "hi": 0.73, "method": "…"},
+     "trigger": "déclencheur, mesure et date", "priced": "ce que le prix suppose, puis nous",
+     "measure": {"name": "WTIUSD", "source": "Hub", "entry": 77.38, "target": 71.86, "stop": 84.74, "asof": "AAAA-MM-JJ"}}
+     : la fiche (docs/macroanalysis.md §4 ; les niveaux jugent la thèse, ils ne passent pas d'ordre).
     Preuve : "valide" seulement pour EF v2.1/DV3 (biais FX 21 j) et M3 v4 (repricing des 2 ans) ; "documente" = un
     mécanisme écrit par une source T1 ou une recherche signée lue en texte intégral ; sinon "hypothese"."""
 
@@ -739,8 +753,9 @@ def analysis_facts() -> dict:
 def analysis_to_thesis(map_id: str, domain: str, form: str = "maintien", expected: str = "", subject: str = "",
                        agent: str = "agent") -> dict:
     """Ouvre la thèse macro née d'une analyse : question, invalidation, expressions, échéance et registre POUR / CONTRE
-    tirés de la fiche et des maillons vivants. `domain` parmi banques centrales, inflation, croissance, emploi, taux,
-    change, matières premières, … ; `form` résolution (avec `expected`), convergence ou maintien. Pas de prix."""
+    tirés de la fiche et des maillons vivants, avec déclencheur, pricé, taux de base et niveaux. `domain` parmi banques centrales, inflation, croissance, emploi, taux,
+    change, matières premières, … ; `form` résolution (avec `expected`), convergence ou maintien. Lire les
+    avertissements renvoyés (fiche incomplète)."""
     r = httpx.post(f"{BASE}/api/maps/{map_id}/thesis", json={"domain": domain, "form": form, "expected": expected or None,
                                                           "subject": subject or None, "agent": agent}, timeout=90)
     return r.json() if r.status_code < 400 else {"ok": False, "status": r.status_code, "detail": r.json().get("detail")}

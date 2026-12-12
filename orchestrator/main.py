@@ -580,11 +580,17 @@ def desk_plan():
 
 @app.get("/api/desk/guide", response_class=PlainTextResponse)
 def desk_guide():
-    """La doctrine générale (la doctrine de trading est en réécriture depuis le 2026-12-11)."""
+    """Le guide des thèses : la méthode macro en vigueur (docs/macroanalysis.md)."""
+    return desk_method()
+
+
+@app.get("/api/desk/method", response_class=PlainTextResponse)
+def desk_method():
+    """Méthode d'analyse macro et de rédaction des thèses, en vigueur pour tous les agents."""
     try:
-        return desk.DOCTRINE_PATH.read_text(encoding="utf-8")
+        return desk.METHOD_PATH.read_text(encoding="utf-8")
     except OSError:
-        raise HTTPException(404, "guide introuvable")
+        raise HTTPException(404, "méthode introuvable")
 
 
 @app.get("/api/desk/doctrine", response_class=PlainTextResponse)
@@ -716,7 +722,7 @@ async def freshness_view(refresh: bool = False):
     return freshness.state()
 
 
-# ── mémoire des analyses macro (doctrine §11) ──────────────────────────────
+# ── mémoire des analyses macro ──────────────────────────────
 
 def _instr(v) -> str | None:
     try:
@@ -734,7 +740,7 @@ def analyses_list(instrument: str | None = None, kind: str | None = None, days: 
 
 @app.get("/api/macro/{kind}")
 def macro_note(kind: str, id: int | None = None):
-    """Daily ou weekly macro (doctrine) : note choisie ou la plus récente, historique, position du jour."""
+    """Daily ou weekly macro : note choisie ou la plus récente, historique, position du jour."""
     try:
         return analyses.macro(kind, id)
     except analyses.Invalid as e:
@@ -749,7 +755,7 @@ def analyses_memory(instrument: str | None = None, days: int = 30, subject: str 
         raise HTTPException(400, str(e))
 
 
-# ── thèses macro sans ticker (doctrine §15) : registre et fiche complète ─────────────────────────────────
+# ── thèses macro sans ticker : registre et fiche complète ─────────────────────────────────
 @app.get("/api/theses_macro")
 def theses_macro(status: str | None = None):
     st = {"open": "ouverte", "ouverte": "ouverte", "closed": "close", "close": "close", "ecartee": "écartée",
@@ -983,7 +989,7 @@ def maps_context(mid: str):
 @app.post("/api/maps/{mid}/thesis")
 async def maps_thesis(mid: str, request: Request):
     """Crée (ou complète) la thèse macro née de l'analyse : question, invalidation, expressions, échéance, registre
-    POUR / CONTRE tiré des maillons vivants. Pas de prix : la prise de position viendra plus tard."""
+    POUR / CONTRE tiré des maillons vivants, déclencheur, pricé, taux de base et niveaux de la fiche."""
     m = _map_or_404(mid)
     b = await _json(request)
     try:

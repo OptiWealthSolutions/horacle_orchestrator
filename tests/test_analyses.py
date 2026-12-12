@@ -165,11 +165,14 @@ def test_macro_route(db):
 
 BCE = {"kind": "these_macro", "subject": "BCE mars 2027", "decision": "OUVERTE", "horizon_date": "2027-03-11",
        "summary": "Ouverture : le pricing de mars dépasse ce que le cœur de l'inflation justifie.",
-       "verdict": "La BCE ne montera pas en mars : le marché price trop de hausse.", "grade": 78,
+       "verdict": "La BCE ne montera pas en mars : le marché price trop de hausse.",
        "macro": {"question": "La BCE relèvera-t-elle son taux de dépôt le 11 mars 2027 ?", "domain": "banques centrales",
                  "form": "convergence", "zones": ["EUR"], "invalidation": "HICP cœur ≥ 2,8 % le 2027-01-07",
                  "measure": {"name": "probabilité de hausse en mars", "source": "Hub Polymarket", "unit": "%",
-                             "entry": 54.7, "target": 40}, "risk": "moyen",
+                             "entry": 54.7, "target": 40, "stop": 65}, "risk": "moyen",
+                 "trigger": "Repricing : probabilité de hausse +12 points en une semaine (2026-12-04)",
+                 "priced": "Pricé : hausse à 54,7 %. Nous : 40 %.",
+                 "base_rate": {"p": 0.58, "n": 41, "p0": 0.39, "lo": 0.43, "hi": 0.72},
                  "expressions": [{"instrument": "EUR/GBP", "direction": "short"}]},
        "pros_cons": [{"reason": "Cœur à 2,4 %", "side": "POUR", "weight": 2, "date": "2026-12-02"},
                      {"reason": "Salaires négociés fermes", "side": "CONTRE", "weight": 1}],
@@ -297,3 +300,15 @@ def test_hub_components_bridge(db, monkeypatch):
     assert got["ok"] and seen == [("EURUSD", None), (None, "BCE hausse")] and len(got["contexts"]) == 2
     bad = c.post("/api/analyses", json={"kind": "daily", "decision": "PAS_DE_THESE", "hub": [{"type": "x", "symbol": "A"}]})
     assert bad.status_code == 400
+
+
+def test_method_gaps_warn_without_blocking(db):
+    """docs/macroanalysis.md §4 et §8 : une fiche incomplète s'enregistre, avec ce qui manque."""
+    bare = {k: v for k, v in BCE["macro"].items() if k not in ("trigger", "priced", "base_rate")}
+    r = analyses.save({**BCE, "macro": {**bare, "form": "maintien", "measure": None}})
+    assert r["ok"] and len(r["warnings"]) == 1
+    assert all(w in r["warnings"][0] for w in ("déclencheur", "pricé", "taux de base", "niveaux", "invalidation"))
+    frail = analyses.method_gaps({**BCE["macro"], "base_rate": {"p": 0.6, "n": 12, "p0": 0.4}}, n_open=3)
+    assert "fragile" in frail[0] and "trois au plus" in frail[1]
+    with pytest.raises(analyses.Invalid, match="entre 0 et 1"):
+        analyses.base_rate({"p": 58})

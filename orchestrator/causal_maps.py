@@ -403,7 +403,7 @@ def apply_ops(doc: dict, ops: list[dict]) -> tuple[dict, list[str]]:
     remove {id|label}  (un nœud emporte ses flèches)
     add_node / update_node acceptent aussi bind {type, symbol|code|ccy|zone, h, field, q} (maillon vivant, fait du Hub)
     et expect {op, value} ; bind: null retire la liaison.
-    set_analysis {question, expressions, horizon_date, invalidation, invalidation_nodes, base_rate, status} : la fiche
+    set_analysis {question, trigger, priced, measure, expressions, horizon_date, invalidation, invalidation_nodes, base_rate, status} : la fiche
     """
     doc = json.loads(json.dumps(doc))
     log = []

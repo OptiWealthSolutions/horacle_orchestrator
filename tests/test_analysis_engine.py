@@ -92,14 +92,19 @@ def test_thesis_payload_registers_links(monkeypatch):
                                  {"id": "n1", "type": "text", "text": "Contre : COT déjà au plus court", "x": 0, "y": 0,
                                   "width": 200, "height": 60, "horacle": {"kind": "note"}}], "edges": [],
                        "analysis": {"question": "Le WTI baisse-t-il ?", "invalidation": "WTI 1 mois positif",
-                                    "expressions": [{"instrument": "WTIUSD", "direction": "short"}], "horizon_date": "2027-01-29"}})
+                                    "expressions": [{"instrument": "WTIUSD", "direction": "short"}], "horizon_date": "2027-01-29",
+                                    "trigger": "Séance à −2,5 σ", "priced": "Pricé : 5 %. Nous : plus.",
+                                    "measure": {"name": "WTIUSD", "entry": 77.38, "target": 71.86, "stop": 84.74},
+                                    "base_rate": {"p": 0.63, "n": 81, "p0": 0.45, "lo": 0.52, "hi": 0.73}}})
     p = E.thesis_payload({"id": "m1", "title": "Pétrole : la baisse", "version": 3, "doc": doc}, {"domain": "matières premières"})
     assert p["kind"] == "these_macro" and p["subject"] == "PETROLE-LA-BAISSE"
     assert [r["side"] for r in p["pros_cons"]] == ["POUR", "CONTRE", "CONTRE"]
     assert p["pros_cons"][2]["reason"] == "COT déjà au plus court"
     assert "levels" not in p and p["macro"]["expressions"][0]["instrument"] == "WTIUSD"
+    monkeypatch.setattr(analyses, "macro_theses", lambda *_: [])
     a, _, _ = analyses.validate(p)
     assert a["macro"]["question"] == "Le WTI baisse-t-il ?"
+    assert a["macro"]["measure"]["stop"] == 84.74 and a["macro"]["base_rate"]["n"] == 81 and not a["warnings"]
 
 
 def test_watch_alerts_on_flip(monkeypatch, tmp_path):

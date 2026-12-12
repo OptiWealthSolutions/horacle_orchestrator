@@ -335,12 +335,12 @@ def _measure(v, prev: dict | None) -> dict | None:
     if v in (None, "", {}):
         return prev or None
     if not isinstance(v, dict):
-        raise Invalid("measure : objet {name, source, unit, entry, target, now, asof} attendu")
+        raise Invalid("measure : objet {name, source, unit, entry, target, stop, now, asof} attendu")
     m = dict(prev or {})
     for k, lim in (("name", 200), ("source", 200), ("unit", 20), ("asof", 20)):
         if k in v:
             m[k] = _text(v.get(k), f"measure.{k}", lim)
-    for k in ("entry", "target", "now"):
+    for k in ("entry", "target", "stop", "now"):  # stop = niveau d'invalidation, jugé en clôture
         if k in v:
             m[k] = _num(v.get(k), f"measure.{k}")
     if m.get("now") is None and m.get("entry") is not None:
@@ -355,6 +355,40 @@ def progress(m: dict | None) -> float | None:
     return round((m["now"] - m["entry"]) / (m["target"] - m["entry"]) * 100, 1) + 0.0  # pas de « -0 »
 
 
+def base_rate(v) -> dict | None:
+    """Taux de base conditionnel (docs/macroanalysis.md §5) : p, intervalle lo-hi, n cas indépendants, p0 taux brut."""
+    if v in (None, "", {}):
+        return None
+    if not isinstance(v, dict):
+        raise Invalid("macro.base_rate : objet {p, n, p0, lo, hi, method} attendu")
+    out = {k: _num(v.get(k), f"macro.base_rate.{k}") for k in ("p", "n", "p0", "lo", "hi")}
+    if any(out[k] is not None and not 0 <= out[k] <= 1 for k in ("p", "p0", "lo", "hi")):
+        raise Invalid("macro.base_rate : p, p0, lo et hi entre 0 et 1")
+    out["method"] = _text(v.get("method"), "macro.base_rate.method", 300)
+    return out
+
+
+def method_gaps(m: dict, n_open: int = 0) -> list[str]:
+    """Ce qui manque à la fiche d'une thèse neuve selon docs/macroanalysis.md §4 et §8. Avertit, ne bloque pas."""
+    me, br, out = m.get("measure") or {}, m.get("base_rate") or {}, []
+    if not m.get("trigger"):
+        out.append("déclencheur (liste fermée, §3 étape 1)")
+    if not m.get("priced"):
+        out.append("pricé contre nous")
+    if None in (br.get("p"), br.get("n"), br.get("p0")):
+        out.append("taux de base (p, n, p0) : sans lui, l'idée reste une analyse")
+    if None in (me.get("entry"), me.get("target")):
+        out.append("niveaux (measure.entry, measure.target)")
+    if m.get("form") != "résolution" and me.get("stop") is None:
+        out.append("niveau d'invalidation (measure.stop)")
+    warn = [f"fiche incomplète (docs/macroanalysis.md §4) : {' ; '.join(out)}"] if out else []
+    if br.get("n") is not None and br["n"] < 30:
+        warn.append(f"taux de base fragile : {int(br['n'])} cas (moins de 30)")
+    if n_open >= 3:
+        warn.append(f"{n_open} thèses déjà ouvertes : trois au plus, jamais deux sur le même moteur (docs/macroanalysis.md §8)")
+    return warn
+
+
 def frame(v, prev: dict | None, decision: str, today: str) -> dict:
     """Fiche d'une thèse macro : la nouvelle charge complète la précédente, champ par champ (le journal garde le reste)."""
     if v not in (None, "") and not isinstance(v, dict):
@@ -365,7 +399,7 @@ def frame(v, prev: dict | None, decision: str, today: str) -> dict:
         raise Invalid("thèse close : elle est figée ; ouvrir un nouveau sujet")
     m = dict(old)
     for k, lim in (("question", 300), ("expected", 120), ("invalidation", 600), ("confidence_basis", 400),
-                   ("risk_basis", 600), ("closure", 3000)):
+                   ("risk_basis", 600), ("closure", 3000), ("trigger", 300), ("priced", 800)):
         if k in v:
             m[k] = _text(v.get(k), f"macro.{k}", lim)
     if "would_change" in v:  # ce qui changerait cette vue : conditions numérotées, comme le registre de Hawkline
@@ -373,6 +407,8 @@ def frame(v, prev: dict | None, decision: str, today: str) -> dict:
         if not isinstance(wc, list) or len(wc) > 8:
             raise Invalid("macro.would_change : liste de 8 conditions au plus")
         m["would_change"] = [t for t in (_text(x, "macro.would_change", 300) for x in wc) if t]
+    if "base_rate" in v:
+        m["base_rate"] = base_rate(v.get("base_rate"))
     if "domain" in v:
         m["domain"] = _choice(v.get("domain"), DOMAINS, "macro.domain")
     if "form" in v:
@@ -402,7 +438,7 @@ def frame(v, prev: dict | None, decision: str, today: str) -> dict:
         if not m.get(k):
             raise Invalid(f"macro.{k} manquant")
     if m.get("confidence") is not None and not m.get("confidence_basis"):
-        raise Invalid("macro.confidence sans confidence_basis : une probabilité dit sa base (doctrine §7)")
+        raise Invalid("macro.confidence sans confidence_basis : une probabilité dit sa base")
     if decision == "OUVERTE":
         if not m.get("invalidation"):
             raise Invalid("macro.invalidation manquant : ce qui mettrait fin à l'argument")
@@ -489,8 +525,8 @@ def validate_macro(b: dict) -> tuple[dict, list[dict], list[dict]]:
     if grade is not None and not 0 <= grade <= 100:
         raise Invalid("grade : note du contradicteur sur 100")
     warnings = []
-    if decision == "OUVERTE" and not prev and grade is None:
-        warnings.append("thèse macro ouverte sans contradicteur (doctrine §15)")
+    if decision == "OUVERTE" and not prev:
+        warnings += method_gaps(m, len(macro_theses("ouverte")))
     if decision == "OUVERTE" and not any(r["side"] == "CONTRE" for r in rows):
         warnings.append("aucune preuve CONTRE : le registre doit montrer où l'argument peut casser")
     body = b.get("body_md")
@@ -577,7 +613,7 @@ def neighbours(instr: str) -> list[str]:
 
 
 def memory(instr: str | None, days: int = 30, subj: str | None = None) -> dict:
-    """Ce qu'un LLM lit avant d'analyser (doctrine §11) ; avec un sujet, la fiche et le journal de la thèse macro."""
+    """Ce qu'un LLM lit avant d'analyser (méthode : docs/macroanalysis.md) ; avec un sujet, la fiche et le journal de la thèse macro."""
     today = datetime.now(UTC).strftime("%Y-%m-%d")
     daily, weekly = store.analyses(kind="daily", limit=1), store.analyses(kind="weekly", limit=1)
     out = {"ok": True, "read_at": time.time(), "instrument": instr, "today": today,
@@ -588,7 +624,7 @@ def memory(instr: str | None, days: int = 30, subj: str | None = None) -> dict:
         out["rules"] = ("Section 0 : revoir chaque point « ce qui changerait l'avis » (confirmé, infirmé, en attente, "
                         "caduc) et le fermer par `resolve` ; relever la mesure (measure.now, asof) ; ajouter les "
                         "preuves nouvelles des deux côtés ; clore si l'invalidation est atteinte ou si les piliers "
-                        "ont cédé (doctrine §15).")
+                        "ont cédé (docs/macroanalysis.md §3, étape 7).")
         return out
     if not instr:
         out["open_watch"] = store.watch_items()

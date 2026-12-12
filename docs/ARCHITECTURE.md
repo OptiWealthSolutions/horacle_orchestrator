@@ -17,7 +17,8 @@ orchestrator/
   drift.py               écarts : branche servie vs actuelle, bases suivies par git, serveur à relancer, chemins
   changes.py             journal git de tous les dépôts (agent déduit du trailer) + notes, génère ECOSYSTEM.md
   bridges/               un module par projet, lecture seule, cache mémoire court
-                         desk.py : doctrine de trading (docs/DOCTRINE_TRADING.md, partie B et bloc toml) appliquée au Hub et à Research ; journal manuel
+                         desk.py : limites de risque (docs/DOCTRINE_GENERALE.md §5.5, bloc toml) appliquées au Hub et à Research ; sert la
+                         méthode macro (docs/macroanalysis.md : /api/desk/method, MCP analysis_doctrine) ; journal manuel
                          equity.py : notes de recherche actions (data/investment/notes : PDF + notes.json), séries des
                          graphiques, dépôt de PDF ; doctrine docs/DOCTRINE_INVESTISSEMENT.md, page Investissement › Analyses, MCP equity_notes
   bridges/portfolio.py   plan mensuel du socle Capitalis (socle_regimes/reports/<mois>/plan.json, ordres_par_compte.csv,
@@ -57,9 +58,9 @@ orchestrator/
                          similarité ; semaine de briefs pour la routine du samedi (docs/ROUTINE_HEBDO.md) ; MCP memory_search, briefs_week
   cb_watch.py            banques centrales lues dès parution (texte intégral Research, LLM local via llm.py) : décision, ton,
                          inflexion, points clés ; alerte + mémoire ; /api/cb/*, MCP cb_reads ; onglet Macro › Briefs et BC
-  analyses.py            mémoire des analyses macro (docs/DOCTRINE_TRADING.md T-31) : enregistrement, fil par instrument,
+  analyses.py            mémoire des analyses macro (méthode : docs/macroanalysis.md) : enregistrement, fil par instrument,
                          points de suivi ; routes /api/analyses*, outils MCP analysis_memory / analysis_save / analysis_list ;
-                         daily et weekly macro (doctrine de trading §7, docs/RUNBOOK_MACRO.md) : /api/macro/{daily|weekly}, MCP macro_note,
+                         daily et weekly macro : /api/macro/{daily|weekly}, MCP macro_note,
                          position du jour recalculée à chaque analyse ; articles Research : /api/research/articles?format=csv
   main.py                FastAPI : /api/* + UI statique
   mcp_server.py          serveur MCP stdio (client mince de l'API)

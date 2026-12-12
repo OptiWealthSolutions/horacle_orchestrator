@@ -19,6 +19,12 @@ Tenue : chaque entrée porte sa date d'ouverture ; une entrée faite est supprim
 - [ ] **Réactiver l'OOS automatique** une fois le testeur réparé (ouvert le 2026-12-12) : `auto` à `true` dans
   `data/edge/oos_config.json`, puis vérifier que la semaine du 7 décembre passe.
 
+- [ ] **Taux de base dans le Hub** (2026-12-12) : module `base_rate` (grille nocturne en cache), scan des déclencheurs chaque
+  matin, relevé quotidien de Tendance (divergence), historique CFTC long. Spécification : `docs/macroanalysis.md` §5. D'ici là,
+  scripts `docs/prototypes/base_rate_*.py`.
+- [ ] **Compléter les trois thèses du 2026-12-11** (2026-12-12) : or, AUD/JPY et WTI sont ouvertes sans déclencheur, pricé ni
+  niveaux dans leur fiche.
+
 ## À vérifier
 
 - [ ] **Preuves et banques centrales sur la vraie base** (2026-12-11) : testées sur une copie seulement. Lancer
@@ -40,7 +46,6 @@ Tenue : chaque entrée porte sa date d'ouverture ; une entrée faite est supprim
 - [ ] **Travail non commité laissé en place** (2026-12-12) : 36 pages modifiées du site (jugées mauvaises par Léo), EA
   `HoraclePropfirm.mqh` modifié dans le worktree `vigorous-chatelet`, refonte de mai dans `naughty-pare`, caches du Hub
   suivis par git (à sortir du suivi), `learning_hub` (dépôt public).
-- [ ] **Ruff** (2026-12-11) : 5 erreurs dans `orchestrator/agenda.py` et `tests/test_agenda.py`.
 - [ ] **Charte** (2026-12-11) : `scripts/design_sync.sh push` pour recopier Horacle UI dans les autres projets, à la
   demande de Léo.
 

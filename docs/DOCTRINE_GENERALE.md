@@ -1,20 +1,20 @@
 # Doctrine générale d'Horacle Capital
 
-Version 0.1, projet du 5 décembre 2026, à valider. Rédigée à partir des deux tours du questionnaire des doctrines
+Version 0.4 du 12 décembre 2026 (projet initial du 5 décembre, à valider). Rédigée à partir des deux tours du questionnaire des doctrines
 (5 décembre 2026) et des documents existants. Les passages marqués **(à fixer)** attendent une décision ; ceux
 marqués **(proposition)** sont une recommandation à confirmer.
 
 ## 1. Objet, autorité et périmètre
 
-### 1.1 Deux documents, et aucun autre
+### 1.1 Trois documents, et aucun autre
 
-La doctrine d'Horacle Capital tient en deux documents. La doctrine de trading a été supprimée le 11 décembre
-2026 (décision de Léo) : elle sera réécrite ; d'ici là, aucune règle de trading n'est en vigueur et le compte FX
-n'applique que les limites de risque du §5.
+La doctrine d'Horacle Capital tient en trois documents. La méthode macro, adoptée le 12 décembre 2026 (décision de
+Léo), remplace l'ancienne doctrine de trading supprimée la veille.
 
 | Document | Objet |
 |---|---|
 | Doctrine générale (ce document) | Périmètre, objectifs, règles de risque, gouvernance et discipline communes à tous les comptes |
+| Méthode macro (`docs/macroanalysis.md`) | L'analyse macro et les thèses de trading : déclencheurs, taux de base, fiche, suivi, clôture, cadence |
 | Doctrine d'investissement | Les comptes IBKR : construction du portefeuille, sélection et valorisation des entreprises, taille, entrée, sortie, suivi |
 
 Règles d'autorité :
@@ -24,7 +24,7 @@ Règles d'autorité :
 - **G-3.** Aucun autre document ne contient de règle de décision. Les autres fichiers (runbooks, documentation
   d'API, fiches techniques) disent comment exécuter une procédure, jamais quoi décider. Un document qui contredit
   la doctrine est obsolète, quel que soit son dépôt.
-- **G-4.** Un agent (Claude, Gemini, Codex ou autre) lit les deux documents et ne cherche pas de règle ailleurs. Si
+- **G-4.** Un agent (Claude, Gemini, Codex ou autre) lit ces trois documents et ne cherche pas de règle ailleurs. Si
   la doctrine ne tranche pas une question, il la pose à Léo et ne comble pas le vide par un autre fichier.
 
 ### 1.2 Comptes couverts
@@ -33,8 +33,8 @@ Règles d'autorité :
 |---|---|---|---|
 | IBKR M | Capital propre, long terme | environ 30 000 € sur deux comptes **(à confirmer)** | Investissement |
 | IBKR C | Capital propre, long terme, mêmes positions que M | environ 7 500 € **(à confirmer)** | Investissement |
-| Compte FX | Capital propre, macro discrétionnaire et stratégies systématiques | 8 200 € au 30 novembre 2026 | Aucune (en réécriture) ; limites du §5 |
-| Comptes prop firm | Capital de la firme ; frais de challenge et capital propre engagés | comptes de 100 000 et 200 000 $ | Aucune (en réécriture) ; limites du §5 |
+| Compte FX | Capital propre, macro discrétionnaire et stratégies systématiques | 8 200 € au 30 novembre 2026 | Méthode macro pour les thèses ; limites du §5 |
+| Comptes prop firm | Capital de la firme ; frais de challenge et capital propre engagés | comptes de 100 000 et 200 000 $ | Méthode macro pour les thèses ; limites du §5 |
 
 Les comptes IBKR M et C portent les mêmes positions : ils sont gérés comme un seul portefeuille, en proportion de
 leur capital.
@@ -178,7 +178,7 @@ ceux gardés comme procédure technique, sans règle de décision :
 | Horacle Hub | `prompts/macro_research_agent_system_prompt.md` | Supprimé le 2026-12-11 |
 | Horacle Hub | `templates/reporting/` (instructions et gabarits de rapports) | Supprimés le 2026-12-11 |
 | Orchestrateur | `docs/DOCTRINE_ANALYSE.md`, `docs/PLAN_TRADING.md`, `docs/GUIDE_LECTURE_MACRO.md` | Fusionnés dans la doctrine de trading, puis supprimés |
-| Orchestrateur | `docs/DOCTRINE_TRADING.md`, `docs/RUNBOOK_MACRO.md` | Supprimés le 2026-12-11 : les règles de trading seront réécrites |
+| Orchestrateur | `docs/DOCTRINE_TRADING.md`, `docs/RUNBOOK_MACRO.md` | Supprimés le 2026-12-11, remplacés par `docs/macroanalysis.md` |
 | Orchestrateur | `docs/VEILLE_ENTREPRISES.md` | Gardé comme procédure, sans règle de décision |
 | Orchestrateur | `docs/DOCTRINE_INVEST.md` | Fusionné dans la doctrine d'investissement, puis supprimé |
 | Capitalis | `socle_regimes/STRATEGIE_SPEC.md`, `socle_regimes/WORKFLOW_STOCK_PICKING.md` | Règles fusionnées dans la doctrine d'investissement ; à retirer (session dédiée à Capitalis) |
@@ -196,7 +196,7 @@ paramètres chiffrés et doit concorder avec la doctrine d'investissement.
 3. Critères d'échec du compte FX et des comptes prop firm (G-16).
 4. Capital exact des comptes IBKR (§1.2).
 5. Confirmation des principes P2, P4, P6, P7 et P8 comme communs (§2).
-6. Réécriture de la doctrine de trading (semaine du 14 décembre 2026).
+6. Prise de position à partir d'une thèse (ordre, taille, stop réel) et points ouverts de `docs/macroanalysis.md` §9.
 7. Études engagées : moment d'entrée après une baisse du Nasdaq (littérature), règle de couverture de change (étude
    du 29 octobre 2026).
 
@@ -204,6 +204,7 @@ paramètres chiffrés et doit concorder avec la doctrine d'investissement.
 
 | Version | Date | Changement |
 |---|---|---|
+| 0.4 | 2026-12-12 | Méthode macro (`docs/macroanalysis.md`) adoptée comme troisième document |
 | 0.3 | 2026-12-11 | Doctrine de trading supprimée (à réécrire) ; paramètres du desk déplacés au §5.5 |
 | 0.2 | 2026-12-07 | Précision en `§6.1` sur la répartition du rôle d'Analyste entre les agents spécialisés de `agents/` (routage `instructions.md`, `DOCTRINE_TRADING.md §21`, `DOCTRINE_INVESTISSEMENT.md §19`) |
 | 0.1 | 2026-12-05 | Projet tiré des deux tours du questionnaire et des documents existants |

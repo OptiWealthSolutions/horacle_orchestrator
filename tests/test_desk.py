@@ -160,3 +160,7 @@ def test_doctrine_served():
 
     r = TestClient(app).get("/api/desk/doctrine")
     assert r.status_code == 200 and "§5.5" in r.text and "```toml" in r.text
+    # la méthode macro en vigueur est celle que lisent les agents et la page Guide
+    m = TestClient(app).get("/api/desk/method")
+    assert m.status_code == 200 and "En vigueur" in m.text and "Taux de base" in m.text
+    assert TestClient(app).get("/api/desk/guide").text == m.text

@@ -19,9 +19,10 @@ from .. import freshness, store
 from .. import httpclient as httpx
 from . import cached, hub, research, safe
 
-# la doctrine générale porte le bloc ```toml des paramètres du desk (§5.5) ; la doctrine de trading est en réécriture
+# la doctrine générale porte le bloc ```toml des paramètres du desk (§5.5) ; les thèses suivent la méthode macro
 PLAN_PATH = Path(__file__).resolve().parents[2] / "docs" / "DOCTRINE_GENERALE.md"  # §5.5, bloc toml
 DOCTRINE_PATH = PLAN_PATH
+METHOD_PATH = PLAN_PATH.with_name("macroanalysis.md")  # en vigueur depuis le 2026-12-12
 PLAN_DEFAULTS = {
     "version": "?", "capital_eur": 0.0, "risque_par_trade_pct": 1.0, "risque_ouvert_max_pct": 3.0, "positions_max": 3,
     "veto_catalyseur_h": 2, "ecart_entree_max_atr": 1.0, "tp1_part_pct": 50, "time_stop_j": 20,
@@ -31,7 +32,7 @@ PLAN_DEFAULTS = {
 # devises G8 : les paires FX suivies par le desk
 G8 = frozenset({"USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "NZD"})
 LIVE_THESES = ("EN_COURS", "EN_ATTENTE")
-# sources dont dépend l'exécution (doctrine de trading §16, case 5) : périmées, elles bloquent la checklist ; les
+# sources dont dépend l'exécution (barre du jour) : périmées, elles bloquent la checklist ; les
 # autres (Tendance, retail, saisonnalité, consensus des zones : valeurs affichées) sont signalées
 DESK_FRESH_CRITICAL = {"Cours (barre 1d LSE)"}  # v0.6 : plus de veto catalyseur, l'agenda informe
 EVENTS_WINDOW_H = 48
@@ -450,9 +451,9 @@ def analysis_theses(today: str | None = None) -> list[dict]:
 
 
 def add_analysis_case(cl: dict, t: dict) -> dict:
-    """Case « décision de Léo » (bloquante) : la thèse est PRENDRE (doctrine de trading v0.6, T-28).
+    """Case « décision de Léo » (bloquante) : la thèse est PRENDRE (docs/macroanalysis.md, étape 5).
 
-    Ni note, ni solde, ni veto : le contradicteur dit quel maillon est faux (T-29), Léo décide."""
+    Ni note, ni solde, ni veto : le contradicteur dit quel maillon est faux, Léo décide."""
     ok = t.get("decision") == "PRENDRE"
     cl["items"] = [{"key": "analyse", "ok": ok, "label": "Décision de Léo : PRENDRE",
                     "why": f"décision {t.get('decision')}"}] + cl["items"]
@@ -461,7 +462,7 @@ def add_analysis_case(cl: dict, t: dict) -> dict:
 
 
 def _last_analysis(sym: str) -> dict | None:
-    """Dernière analyse enregistrée de l'instrument (mémoire, doctrine §11), en résumé."""
+    """Dernière analyse enregistrée de l'instrument (mémoire des analyses), en résumé."""
     a = store.last_analysis(sym)
     return {k: a.get(k) for k in ("id", "day", "kind", "decision", "direction", "grade", "balance", "veto", "verdict",
                                   "watch_open")} if a else None

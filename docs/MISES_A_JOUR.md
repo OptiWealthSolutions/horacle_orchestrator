@@ -6,6 +6,15 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-12
 
+- **B** : **méthode macro en vigueur, anciennes règles retirées** (orchestrateur · `refactor/doctrine-entonnoir`, Hub ·
+  `new_window`). Agent : Claude Code.
+  - `docs/macroanalysis.md` adopté par Léo : seule méthode d'analyse macro et de thèse. Doctrine générale 0.4, instructions,
+    agents, MCP (`analysis_doctrine` la sert par défaut), page Guide et `GET /api/desk/method` y renvoient.
+  - La fiche porte déclencheur, pricé, taux de base et niveaux (entrée, cible, invalidation). Un champ manquant donne un
+    avertissement, jamais un blocage. L'avertissement « sans contradicteur » disparaît.
+  - Hub : plus d'exclusion des indices, de R:R minimum, de seuil Edge Finder, de veto catalyseur, de texte réécrit, de note
+    sur 100 ni de thèse créée automatiquement. L'audit juge l'invalidation sur la clôture de séance.
+
 - **Ménage des agents** (tous les dépôts). Agent : Claude Code.
   - `CLAUDE.md` court = source unique ; `GEMINI.md` l'importe. Orchestrateur : `instructions.md` court, architecture dans
     `docs/ARCHITECTURE.md`. Plus de passages délégation ni relecture.
