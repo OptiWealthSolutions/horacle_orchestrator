@@ -1,13 +1,12 @@
 # Horacle Orchestrator — Gemini / Antigravity
 
-@instructions.md
+Source unique : `CLAUDE.md`. Éditer là, pas ici.
 
-## Spécifique Gemini
+@./CLAUDE.md
 
-- **MCP** : `.gemini/settings.json` déclare `horacle-orchestrator`, `horacle-hub` et `research-platform` ; `capitalis`
-  vient du réglage global `~/.gemini/settings.json`.
-- **Avant toute action destructive** (stop d'un service launchd, refresh de tous les modèles du Hub) : vérifier
-  l'état par `ecosystem_status`, annoncer l'action, puis la faire par l'API de l'orchestrateur (jamais `kill`,
-  jamais `launchctl` à la main).
-- **Ne jamais toucher** aux bases des autres projets (`research.db`, `horacle.db`, caches du Hub). Une
-  réinitialisation de base dans un autre dépôt n'est **pas** du ressort de cette session.
+## Gemini
+
+- `.gemini/settings.json` : `horacle-orchestrator`, `horacle-hub`, `research-platform` ; `capitalis` via le réglage global.
+- Action destructive (stop launchd, refresh de tous les modèles Hub) : `ecosystem_status`, annoncer, agir par l'API de
+  l'orchestrateur (jamais `kill` ni `launchctl` à la main).
+- Jamais toucher aux bases des autres projets (`research.db`, `horacle.db`, caches Hub).

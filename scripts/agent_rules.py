@@ -3,6 +3,7 @@
     uv run python scripts/agent_rules.py check   # dit quels fichiers sont à jour (code de sortie 1 sinon)
     uv run python scripts/agent_rules.py push    # écrit ou remplace le bloc (à la demande de l'utilisateur)
 
+Un GEMINI.md / AGENTS.md qui importe `@./CLAUDE.md` ne reçoit pas le bloc (source unique : CLAUDE.md).
 Le bloc est délimité par des marqueurs HTML ; seul ce qui est entre eux est réécrit, le reste du fichier n'est pas
 touché. Un dépôt sans CLAUDE.md ni GEMINI.md reçoit les deux, réduits à un titre et au bloc. Le contenu vient de
 `services.toml` (branche servie, règle de branches, services et ports) : changer le registre, puis relancer `push`.
@@ -24,6 +25,7 @@ END = "<!-- HORACLE-ECOSYSTEM:END -->"
 BLOCK_RE = re.compile(r"<!-- HORACLE-ECOSYSTEM:START.*?<!-- HORACLE-ECOSYSTEM:END -->", re.DOTALL)
 API = "http://127.0.0.1:8700"
 FILES = ("CLAUDE.md", "GEMINI.md", "AGENTS.md")
+IMPORT_RE = re.compile(r"^@(\./)?CLAUDE\.md\s*$", re.MULTILINE)
 
 
 def _design_targets() -> dict[str, str]:
@@ -35,31 +37,29 @@ def _design_targets() -> dict[str, str]:
 def block(reg: Registry, p: Project) -> str:
     svcs = reg.by_project(p.id)
     design = _design_targets().get(p.id)
-    lines = [START, "## Écosystème Horacle : branche, ports, journal", "",
-             (f"Projet **{p.name}** (`{p.id}`), piloté par Horacle Orchestrator ({API}). Ce bloc prime pour les "
-              "branches et les ports."), "",
-             (f"- **Branche servie : `{p.branch}`** (ne pas quitter cette branche dans `{p.path}`). "
-              f"Règle : {p.flow}"),
-             (f"- **Chantier** : `git worktree add \"../{p.root.name}-<sujet>\" -b feature/<sujet> {p.branch}`, puis "
-              f"fusionner dans `{p.branch}`. **Jamais `git checkout`/`git switch` dans le dossier principal.**"),
-             "- **Ports réservés** (ne pas lancer de doublon) :"]
-    for s in svcs:
-        how = {"launchd": f"launchd `{s.label}`", "app": "app macOS", "process": "process orchestrateur"}
-        lines.append(f"  - `{s.id}`" + (f" · :{s.port}" if s.port else "") + f" · {how.get(s.control, s.control)}")
+    lines = [START, "## Écosystème Horacle", "",
+             f"Projet **{p.name}** (`{p.id}`), orchestrateur {API}. Ce bloc prime (branches, ports).", "",
+             (f"- **Branche servie `{p.branch}`** : `{p.path}` n'en change jamais (ni `git checkout` ni `switch`). "
+              f"{p.flow}"),
+             (f"- Chantier : `git worktree add \"../{p.root.name}-<sujet>\" -b feature/<sujet> {p.branch}`, puis "
+              f"fusion dans `{p.branch}`.")]
+    how = {"launchd": "launchd `{}`", "app": "app macOS", "process": "process orchestrateur"}
+    ports = [f"`{s.id}`" + (f" :{s.port}" if s.port else "") + f" ({how.get(s.control, s.control).format(s.label)})"
+             for s in svcs]
+    if ports:
+        lines.append(f"- Ports réservés, pas de doublon : {' ; '.join(ports)}.")
     restart = next((s for s in svcs if s.kind == "server"), None)
     if restart:
-        lines.append(f"- **Redémarrage serveur** : `POST {API}/api/services/{restart.id}/restart` (ou MCP "
-                     "`service_action`), jamais `kill`.")
+        lines.append(f"- Redémarrer : `POST {API}/api/services/{restart.id}/restart` (MCP `service_action`), jamais "
+                     "`kill`.")
     lines += [
-        (f"- **État inter-projets** (si nécessaire) : `curl -s {API}/api/drift` ou MCP `code_status` (éviter de "
-         "charger `ECOSYSTEM.md` en entier)."),
-        ("- **Git & journal** : commits avec `Co-Authored-By:`, tests verts, aucune base SQLite suivie/écrite par un "
-         f"autre projet ; noter les changements inter-projets via MCP `log_change` ou `POST {API}/api/changes/note` "
-         f"(`project=\"{p.id}\", branch=\"{p.branch}\"`)."),
+        "- Inter-projets au besoin : MCP `code_status` ou `GET /api/drift` (pas `ECOSYSTEM.md` en entier).",
+        ("- Commits `Co-Authored-By:`, tests verts, aucune base SQLite suivie ou écrite hors de son projet. Changement "
+         f"inter-projets : MCP `log_change` (`project=\"{p.id}\", branch=\"{p.branch}\"`)."),
     ]
     if design:
         rel = Path(design).relative_to(p.root) if Path(design).is_relative_to(p.root) else design
-        lines.append(f"- **Horacle UI** : `{rel}/horacle.{{css,js}}` = copies ; éditer uniquement dans "
+        lines.append(f"- Horacle UI : `{rel}/horacle.{{css,js}}` = copies, source "
                      "`Horacle Orchestrator/design/horacle-ui/`.")
     lines.append(END)
     return "\n".join(lines)
@@ -77,6 +77,10 @@ def plan(reg: Registry) -> list[tuple[Path, str, str]]:
             files += [p.root / "CLAUDE.md", p.root / "GEMINI.md"]
         for f in files:
             cur = f.read_text(encoding="utf-8") if f.exists() else ""
+            if f.name != "CLAUDE.md" and IMPORT_RE.search(cur):
+                # fichier qui importe CLAUDE.md : le bloc y est déjà, on ne le répète pas
+                out.append((f, cur, BLOCK_RE.sub("", cur).rstrip("\n") + "\n"))
+                continue
             if BLOCK_RE.search(cur):
                 new = BLOCK_RE.sub(lambda _m, b=b: b, cur)
             elif cur:

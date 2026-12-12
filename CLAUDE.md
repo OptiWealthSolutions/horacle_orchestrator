@@ -1,16 +1,11 @@
-# Horacle Orchestrator — Claude Code
+# Horacle Orchestrator
 
 @instructions.md
 
-## Spécifique Claude Code
+## Outils
 
-- **Début de session** : `curl -s http://127.0.0.1:8700/api/ecosystem` (ou l'outil MCP `ecosystem_status`) pour
-  connaître l'état réel avant d'affirmer quoi que ce soit sur un service.
-- **MCP** (`.mcp.json`) : `horacle-orchestrator` (ce dépôt), `horacle-hub` et `research-platform` (serveurs du
-  Hub, `~/Projets/Horacle Hub/src/*_mcp`), `capitalis` (moteur de portefeuille). Préférer ces outils aux appels HTTP bruts.
-- **Skills du projet** (`.claude/skills/`) :
-  - `orchestrator-service` : ajouter ou modifier un service / un projet dans le registre ;
-  - `horacle-design` : règles visuelles et composants de l'UI ;
-  - `ecosystem-digest` : produire ou lire le digest quotidien.
-- **Prévisualisation** : `.claude/launch.json` (`orchestrator`, port 8700).
-- **Ton** : court, direct, en français. Pas de flatterie.
+- État d'un service : MCP `ecosystem_status` (ou `GET /api/ecosystem`) avant toute affirmation.
+- MCP (`.mcp.json`) : `horacle-orchestrator`, `horacle-hub`, `research-platform`, `capitalis`. Préférer aux appels HTTP.
+- Skills : `orchestrator-service` (registre), `horacle-design` (UI), `ecosystem-digest` (digest).
+- Prévisualisation : `.claude/launch.json` (`orchestrator`, :8700).
+- Ton : court, direct, français. Pas de flatterie.
