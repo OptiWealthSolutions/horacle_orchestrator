@@ -6,6 +6,12 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-12
 
+- **B** : **seuil du mouvement inhabituel porté de 2,5 à 3 σ** (orchestrateur · `refactor/doctrine-entonnoir`), décision de
+  Léo. Agent : Claude Code.
+  - Entre 2,5 et 3 σ : alerte, pas de thèse. Mesure et tableau dans `docs/macroanalysis.md` §5.2.
+  - `docs/prototypes/base_rate_scan.py` : scan des déclencheurs de prix et de COT (historique public de la CFTC), une seule
+    grille de niveaux pour tous.
+
 - **B** : **monnaie, réserves et matières premières** (Hub · `new_window`, orchestrateur · `refactor/doctrine-entonnoir`).
   Agent : Claude Code.
   - Hub, FX : section Liquidité. Masse monétaire et réserves de neuf zones, rang dans l'histoire, écarts entre zones, liens

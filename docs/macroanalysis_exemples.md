@@ -139,8 +139,8 @@ extrême, et un signal Brent qui dit l'inverse. Selon la méthode, elle passe à
 - **Le « nous » est le champ le plus dur.** Les déclencheurs de prix suivent le mouvement : il faut une vue
   chiffrée pour montrer en quoi on diffère du prix (positionnement non purgé, BoJ en mars, blocus). Sans
   Polymarket, deux fiches sur trois n'auraient pas de « pricé » chiffré.
-- **Le seuil reste à trancher.** Le document dit 2,5 σ, le scan a utilisé 2 σ. Il faut fixer la grille une fois,
-  avant de regarder les résultats.
+- **Le seuil est tranché : 3 σ** (Léo, 12 décembre 2026, `macroanalysis.md` §5.2). Le scan avait utilisé 2 σ : l'or
+  (−2,49 σ) et le WTI (−2,21 σ à la clôture) ne passeraient plus. Leurs fiches restent des exemples de forme.
 - **Les trois fiches parient sur la baisse.** Leurs moteurs diffèrent (Fed, BoJ et AUD, Iran), mais un retour
   général du goût du risque les toucherait toutes en même temps. La règle « un par moteur » ne suffit pas : il
   faut aussi regarder la corrélation des pertes.

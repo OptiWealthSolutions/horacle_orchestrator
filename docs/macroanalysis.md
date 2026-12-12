@@ -44,7 +44,7 @@ Chaque pilier répond à une question et joue un rôle précis dans la thèse. U
 |---|---|---|
 | Brief du matin | Qu'est-ce qui compte aujourd'hui ? | point de départ du scan |
 | World Monitor | Où dans le monde quelque chose sort de l'ordinaire ? | déclencheur géopolitique, risque |
-| Graphique et journal du Brief | Quel mouvement est inhabituel, et qu'est-ce qui est tombé avec ? | déclencheur (mouvement à plus de 2σ), explication |
+| Graphique et journal du Brief | Quel mouvement est inhabituel, et qu'est-ce qui est tombé avec ? | déclencheur (séance à 3σ ou plus), explication |
 | Macro (calendrier, surprise σ) | Qu'attend le marché, et que fait une surprise ? | catalyseur daté, moteur |
 | Banques centrales et Polymarket | Quel chemin de taux est pricé, et la foule le price-t-elle pareil ? | moteur (écart de politique monétaire), ce qui est pricé |
 | COT | Les spéculateurs sont-ils à un extrême, et qu'a-t-il suivi ? | carburant (débouclage possible) |
@@ -67,7 +67,7 @@ Le Hub dresse la liste des déclencheurs du jour, sans LLM. La liste des déclen
 
 | Déclencheur | Mesure | Source |
 |---|---|---|
-| Mouvement inhabituel | séance à 2,5σ ou plus, ou mouvement intraday entouré | `bars`, journal du Brief |
+| Mouvement inhabituel | séance à 3σ ou plus (§5.2), ou mouvement intraday entouré | `bars`, journal du Brief |
 | Extension | clôture à plus de 3 ATR de la moyenne 50 jours (premier jour) | `bars` |
 | Extrême de positionnement | net long au 90e centile ou au 10e sur 3 ans, ou bascule | `cot` |
 | Surprise macro | publication à 1,5σ ou plus | `macro` |
@@ -76,6 +76,8 @@ Le Hub dresse la liste des déclencheurs du jour, sans LLM. La liste des déclen
 | Tendance | quadrant qui bascule, ou quatre angles d'accord | `trend` |
 | Fenêtre saisonnière | fenêtre qui s'ouvre et bat le hasard | `seasonality` |
 | Question Polymarket | écart d'au moins 10 points entre le prix et notre juste valeur | Polymarket |
+
+Une séance entre 2,5 et 3σ est une alerte à surveiller : elle n'ouvre pas de thèse à elle seule.
 
 Pour chaque déclencheur actif, le Hub calcule le taux de base (§5) et classe les candidats.
 
@@ -235,6 +237,19 @@ Ce qu'on en tire :
 3. **Il faut des déclencheurs plus riches**, et ils sont dans le Hub : extrêmes COT, surprises macro, repricings de
    banque centrale. Il leur manque surtout de l'historique.
 
+**Pourquoi 3σ.** Mesure du 12 décembre 2026 sur 39 actifs : suivre la séance, cible 0,75 W, invalidation 1 W, 15
+séances ; écart de réussite avec le taux brut du même actif et du même sens, intervalle par mois d'évènement.
+
+| Taille de la séance | Cas | Écart avec le taux brut (IC 95 %) | Depuis 2021 |
+|---|---|---|---|
+| 1,5 à 2σ | 7 003 | +0,4 point (−1,1 à +1,9) | +0,5 |
+| 2 à 2,5σ | 3 727 | +0,6 point (−1,4 à +2,5) | −1,1 |
+| 2,5 à 3σ | 1 778 | +2,3 points (−0,7 à +5,3) | +1,5 |
+| Plus de 3σ | 1 529 | +6,3 points (+3,3 à +9,3) | +6,5 |
+
+Réserves : seuils comparés sur les mêmes données, frais non comptés. Environ trois séances par an et par actif passent
+3σ : les cas propres à un actif descendent souvent sous 30, et le taux de base est alors marqué fragile.
+
 ### 5.3 À construire dans le Hub
 
 Module `src/intel/base_rate.py` et routes `/api/intel/base_rate/*` :
@@ -320,11 +335,11 @@ Ils ne bloquent pas l'application. Un agent qui tombe dessus pose la question à
 4. Qui écrit la thèse : Claude, Gemini, ou les deux avec comparaison ?
 5. Sortie sur prémisse retirée : règle écrite par déclencheur, ou jugement de Léo noté au journal ?
 6. Polymarket : période d'observation sans argent, et sa durée.
-7. Seuil du mouvement inhabituel : 2,5 σ ici, 2 σ dans les exemples. D'ici là, 2,5 σ.
 
 ## Historique
 
 | Date | Changement |
 |---|---|
+| 2026-12-12 | Seuil du mouvement inhabituel porté de 2,5 à 3σ (décision de Léo, §5.2) ; 2,5 à 3σ devient une alerte |
 | 2026-12-12 | Adoptée par Léo ; §0 ajouté ; cadence fixée (§8) |
 | 2026-12-11 | Premier jet |
