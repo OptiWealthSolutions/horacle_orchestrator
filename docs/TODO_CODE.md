@@ -32,12 +32,14 @@ Tenue : chaque entrée porte sa date d'ouverture ; une entrée faite est supprim
 
 ## Ménage
 
-- [ ] **`instructions.md`** (2026-12-12) : 16 000 caractères chargés à chaque session ; sortir l'arbre du §3 vers un
-  document lu à la demande.
-- [ ] **Plugins et MCP inutiles par session** (2026-12-12) : désactiver les plugins claude.ai non utilisés et passer
-  `splicekit` en réglage local du projet vidéo.
-- [ ] **Anciens worktrees** (2026-12-12) : `Horacle Hub-stale` et `~/Projets/_prompt_hygiene_worktrees` portent encore
-  les anciennes consignes ; les retirer après commit.
+- [ ] **Plugins claude.ai** (2026-12-12, à faire par Léo) : désactiver lseg, daloopa, bigdata, brightdata, zocks, finance,
+  operations, engineering, product-management, enterprise-search, cowork-plugin-management (Customize › Plugins).
+- [ ] **Branches gardées, non fusionnées** (2026-12-12) : refontes `redesign/hero-b|c` et config Cloudflare (site), refonte
+  UI de mai (Capitalis), sauvegarde WIP (Horacle OS), deux branches distantes du Hub, ancien orchestrateur, `main` GitHub
+  de PropFirm. À supprimer quand Léo les juge mortes.
+- [ ] **Travail non commité laissé en place** (2026-12-12) : 36 pages modifiées du site (jugées mauvaises par Léo), EA
+  `HoraclePropfirm.mqh` modifié dans le worktree `vigorous-chatelet`, refonte de mai dans `naughty-pare`, caches du Hub
+  suivis par git (à sortir du suivi), `learning_hub` (dépôt public).
 - [ ] **Ruff** (2026-12-11) : 5 erreurs dans `orchestrator/agenda.py` et `tests/test_agenda.py`.
 - [ ] **Charte** (2026-12-11) : `scripts/design_sync.sh push` pour recopier Horacle UI dans les autres projets, à la
   demande de Léo.

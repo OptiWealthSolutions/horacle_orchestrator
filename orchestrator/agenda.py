@@ -114,13 +114,13 @@ def _classify_subject(ev: dict) -> str | None:
     subj = str(ev.get("subject") or "").upper()
     if "EXAM-" in src or title.startswith("[EXAM-"):
         return None
-    if src.startswith("EDHEC:PLAN:ANKI") or title.startswith("[ANKI") or src.startswith("LEARN:TOPIC:"):
+    if src.startswith(("EDHEC:PLAN:ANKI", "LEARN:TOPIC:")) or title.startswith("[ANKI"):
         return "ANKI"
     if src.startswith("EDHEC:PLAN:CLIM") or title.startswith("[CLIM") or "CLIMATE" in subj:
         return "CLIM"
-    if src.startswith("EDHEC:PLAN:FAV") or title.startswith("[FAV") or "FAV" in subj or "VALUATION" in subj or src.startswith("EDHEC:PLAN:PREP-01"):
+    if src.startswith(("EDHEC:PLAN:FAV", "EDHEC:PLAN:PREP-01")) or title.startswith("[FAV") or "FAV" in subj or "VALUATION" in subj:
         return "FAV"
-    if src.startswith("EDHEC:PLAN:ECO") or title.startswith("[ECO") or "ECONOMETRICS" in subj or src.startswith("EDHEC:PLAN:PREP-02"):
+    if src.startswith(("EDHEC:PLAN:ECO", "EDHEC:PLAN:PREP-02")) or title.startswith("[ECO") or "ECONOMETRICS" in subj:
         return "ECO"
     return None
 

@@ -6,13 +6,13 @@ quand il touche l'orchestrateur ; pour un autre dépôt, aussi par une note (`PO
 
 ## 2026-12-12
 
-- **Ménage des agents** : instructions allégées dans tous les dépôts (orchestrateur et autres dépôts, non commités à la
-  rédaction). Agent : Claude Code.
-  - Versions courtes de `feature/prompt-hygiene` (10/12, jamais fusionnées) reprises ; passages délégation et relecture
-    retirés ; `instructions.md` §2 ter supprimé ; 171 000 → 71 000 caractères d'instructions.
-  - `scripts/agent_rules.py` écrit désormais le bloc court, qui ne demande plus de lire `ECOSYSTEM.md`.
-  - Skills globaux, `aidesigner`, MCP morts et hooks graphify de capitalis retirés (copies dans
-    `~/Projets/_archive/nettoyage-2026-12-12/`).
+- **Ménage des agents** (tous les dépôts). Agent : Claude Code.
+  - `CLAUDE.md` court = source unique ; `GEMINI.md` l'importe. Orchestrateur : `instructions.md` court, architecture dans
+    `docs/ARCHITECTURE.md`. Plus de passages délégation ni relecture.
+  - `scripts/agent_rules.py` écrit un bloc court, une seule fois par dépôt.
+  - Branches `prompt-hygiene` closes ; Thanos : panier NQ et onglets plus rapides fusionnés ; Hub : relais TradingView
+    de l'agenda (ForexFactory répond 403) ; Capitalis : socle 5 à 7 fois plus rapide, sorties identiques.
+  - Skills globaux, `aidesigner`, `splicekit`, `claude-mem`, MCP morts et hooks graphify retirés ; dépôt Capitalis privé.
 
 - **Correctif** : **OOS vierge, plus de relance en boucle** (orchestrateur · `refactor/doctrine-entonnoir`). Agent : Claude Code.
   - Un backtest échoué était remis en file toutes les 5 min, avec une alerte Telegram à chaque fois. Deux essais au plus
