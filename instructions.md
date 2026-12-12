@@ -57,20 +57,6 @@ vigueur ; seules bloquent les limites de risque du §5. Un agent ne cherche pas 
 runbook) ; si la doctrine ne tranche pas, il demande à Léo. Edge Finder n'existe plus : la mesure de référence est la
 Tendance du Hub (`/api/intel/trend`).
 
-## 2 ter. Agents (`agents/`, liens `.claude/agents/*.md`)
-
-| Agent | Rôle | Modèle |
-|---|---|---|
-| `researcher` | Relève les faits du jour (Hub, agenda, squawk, articles Research) en fiches datées, sans verdict | léger |
-| `macro-researcher` | Relie et interprète : lecture par zone et classe d'actif, cartes causales, daily et weekly | principal |
-| `contradicteur` | Relit une analyse et dit quel maillon est faux, sans noter ni bloquer | distinct |
-| `quant-systematic-analyst` | Audite Thanos et PropFirm (DSR, PBO, fuite), moteur Edge, features de Tendance | principal |
-| `risk-portfolio-analyst` | Exposition et distance aux limites (doctrine générale §5) des comptes FX, prop firm, IBKR | principal |
-| `equities-indices-specialist` | Investissement IBKR : dossiers Socle, notes actions (doctrine d'investissement) | principal |
-
-Routage : collecte → `researcher` ; analyse → `macro-researcher` puis `contradicteur` ; systématique → `quant-…` ;
-risque → `risk-…` ; actions IBKR → `equities-…`. Les agents appliquent la doctrine sans y ajouter de règle (G-3, G-4).
-
 ## 3. Architecture
 
 ```

@@ -33,7 +33,7 @@ tagline = "Hub de recherche quant : hypothèse → significativité → backtest
 path = "/Users/leolombardini/Projets/Thanos"
 repo = "https://github.com/OptiWealthSolutions/Thanos"
 branch = "develop"
-flow = "feature/*, strategy/*, hypothesis/*, fix/*, engine/* partent de develop et y reviennent ; develop → main quand stable (CLAUDE.md §12)"
+flow = "feature/*, strategy/*, hypothesis/*, fix/*, engine/* partent de develop et y reviennent ; develop → main quand stable (CLAUDE.md §8)"
 
 [[project]]
 id = "proplab"

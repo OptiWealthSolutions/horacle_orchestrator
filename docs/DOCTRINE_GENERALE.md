@@ -143,7 +143,7 @@ fraicheur_max_h = 26
 | Contradicteur | Un agent distinct de l'analyste | Vérifie chaque chiffre et dit quel maillon il croit faux ; en trading il ne note ni ne bloque, en investissement il suit sa doctrine |
 | Contrôles automatiques | Garde de fraîcheur, moteur Edge | Bloquent ou signalent, sans décider |
 
-Le rôle d'Analyste est tenu par les agents de `agents/` (tableau : `instructions.md` §2 ter), sans jamais déroger aux règles
+Le rôle d'Analyste est tenu par les agents de `agents/`, sans jamais déroger aux règles
 `G-3` et `G-4`.
 
 ### 6.2 Changer une règle

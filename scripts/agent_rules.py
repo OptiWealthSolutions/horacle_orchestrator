@@ -36,44 +36,31 @@ def block(reg: Registry, p: Project) -> str:
     svcs = reg.by_project(p.id)
     design = _design_targets().get(p.id)
     lines = [START, "## Écosystème Horacle : branche, ports, journal", "",
-             (f"Ce dépôt est le projet **{p.name}** (`{p.id}`) de l'écosystème Horacle, piloté par Horacle Orchestrator "
-             f"({API}). Ce bloc vient du registre de l'orchestrateur ; il prime sur toute consigne plus ancienne "
-             "sur les branches et les ports."), "",
-             (f"- **Branche servie : `{p.branch}`.** Le dossier principal (`{p.path}`) reste sur cette branche : les "
-             "serveurs de l'orchestrateur tournent ce code-là."),
-             f"- Règle de branches : {p.flow}",
-             (f"- **Chantier** (plusieurs commits, essai, refonte) : `git worktree add \"../{p.root.name}-<sujet>\" "
-             f"-b feature/<sujet> {p.branch}`, travailler dans ce dossier, puis fusionner dans `{p.branch}`. "
-             "**Jamais `git checkout` / `git switch` vers une autre branche dans le dossier principal** (le "
-             "2026-11-25, un checkout a écrasé la base de Research Platform)."),
-             ("- **Services et ports réservés** (ne pas lancer un second serveur dessus ; pour tester une copie, "
-             "prendre un port libre hors de cette liste) :")]
+             (f"Projet **{p.name}** (`{p.id}`), piloté par Horacle Orchestrator ({API}). Ce bloc prime pour les "
+              "branches et les ports."), "",
+             (f"- **Branche servie : `{p.branch}`** (ne pas quitter cette branche dans `{p.path}`). "
+              f"Règle : {p.flow}"),
+             (f"- **Chantier** : `git worktree add \"../{p.root.name}-<sujet>\" -b feature/<sujet> {p.branch}`, puis "
+              f"fusionner dans `{p.branch}`. **Jamais `git checkout`/`git switch` dans le dossier principal.**"),
+             "- **Ports réservés** (ne pas lancer de doublon) :"]
     for s in svcs:
-        how = {"launchd": f"launchd `{s.label}`", "app": "app macOS", "process": "process lancé par l'orchestrateur"}
-        lines.append(f"  - `{s.id}` · {s.name}" + (f" · port **{s.port}**" if s.port else "") +
-                     f" · {how.get(s.control, s.control)}")
+        how = {"launchd": f"launchd `{s.label}`", "app": "app macOS", "process": "process orchestrateur"}
+        lines.append(f"  - `{s.id}`" + (f" · :{s.port}" if s.port else "") + f" · {how.get(s.control, s.control)}")
     restart = next((s for s in svcs if s.kind == "server"), None)
     if restart:
-        lines.append(f"- **Après une modification du code serveur** : `curl -s -X POST {API}/api/services/"
-                     f"{restart.id}/restart` (ou l'outil MCP `service_action`), jamais `kill` ni un lancement à la main.")
+        lines.append(f"- **Redémarrage serveur** : `POST {API}/api/services/{restart.id}/restart` (ou MCP "
+                     "`service_action`), jamais `kill`.")
     lines += [
-        (f"- **Avant de commencer** : lire `{ROOT / 'ECOSYSTEM.md'}` (branche actuelle de chaque projet, écarts à "
-        f"corriger, journal des 14 derniers jours) ou `curl -s {API}/api/drift`."),
-        ("- **Commits** avec le trailer `Co-Authored-By:` de l'agent (Claude, Gemini) : l'orchestrateur attribue chaque "
-        "commit à son agent."),
-        ("- **Fin de journée / fin de chantier (conseillé)** : vérifier `git status` (aucune base SQLite, log ni "
-        f"secret), lancer les tests, **committer** sur `{p.branch}` (ou fusionner le worktree) puis **`git push`** "
-        "vers GitHub (avec accord utilisateur si besoin) pour maintenir la rigueur et l'historique distant."),
-        ("- **Noter** toute modification qui concerne les autres projets ou agents (route, port, schéma, branche, "
-        f"décision) : `curl -s -X POST {API}/api/changes/note -H 'content-type: application/json' "
-        f"-d '{{\"project\":\"{p.id}\",\"agent\":\"claude\",\"branch\":\"{p.branch}\",\"text\":\"…\"}}'` "
-        "(Gemini : `\"agent\":\"gemini\"`), ou l'outil MCP `log_change`."),
-        "- **Bases SQLite** : jamais suivies par git (`.gitignore`), jamais écrites par un autre projet.",
+        (f"- **État inter-projets** (si nécessaire) : `curl -s {API}/api/drift` ou MCP `code_status` (éviter de "
+         "charger `ECOSYSTEM.md` en entier)."),
+        ("- **Git & journal** : commits avec `Co-Authored-By:`, tests verts, aucune base SQLite suivie/écrite par un "
+         f"autre projet ; noter les changements inter-projets via MCP `log_change` ou `POST {API}/api/changes/note` "
+         f"(`project=\"{p.id}\", branch=\"{p.branch}\"`)."),
     ]
     if design:
         rel = Path(design).relative_to(p.root) if Path(design).is_relative_to(p.root) else design
-        lines.append(f"- **Charte Horacle UI** : `{rel}/horacle.css` et `horacle.js` sont des copies ; ne pas les "
-                     "modifier ici (source : `Horacle Orchestrator/design/horacle-ui/`).")
+        lines.append(f"- **Horacle UI** : `{rel}/horacle.{{css,js}}` = copies ; éditer uniquement dans "
+                     "`Horacle Orchestrator/design/horacle-ui/`.")
     lines.append(END)
     return "\n".join(lines)
 
